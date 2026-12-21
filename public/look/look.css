@@ -1739,19 +1739,20 @@ button.killout.killed{color:#fff;border:2px solid var(--air);background:var(--ai
 .setshell{display:flex;align-items:flex-start;gap:0;min-height:100%}
 .setrail{flex:0 0 190px;display:flex;flex-direction:column;gap:6px;padding:8px;border-right:1px solid var(--line,#2a2e35);position:sticky;top:0}
 .setrail button{display:flex;justify-content:space-between;padding:12px 10px;text-align:left}
-.setrail .rs{display:none}
+.setrail .ri{display:none}
 .setrail.min{flex-basis:56px}
 .setrail.min .rl{display:none}
-.setrail.min .rs{display:inline}
+.setrail.min .ri{display:inline-flex}
 .setbody{flex:1;min-width:0}
-@media (max-width:700px){.setrail{flex-basis:56px}.setrail .rl{display:none}.setrail .rs{display:inline}}
+@media (max-width:700px){.setrail{flex-basis:56px}.setrail .rl{display:none}.setrail .ri{display:inline-flex}.setrail button{flex-direction:column;align-items:center;gap:2px;padding:8px 2px}.setrail .railtog{display:none}}
 .setrail button.sel{border-color:var(--sel);color:#cfe4ff;background:#12263d}
 .setpane+.setpane{margin-top:12px}
 
 .setrail button{border-left:5px solid hsl(var(--eh) 70% 55%)}
 .setrail button .tabno{font-size:.78em;opacity:.55;font-variant-numeric:tabular-nums}
 .setrail button.sel{background:hsl(var(--eh) 30% 18%);border-color:hsl(var(--eh) 70% 55%);border-left-width:5px;color:#fff}
-.setrail.min .tabno{display:none}
+.setrail.min button{flex-direction:column;align-items:center;gap:2px;padding:8px 2px;text-align:center}
+.setrail button.railtog{border-left-width:1px;justify-content:center;margin-top:auto;font-size:.8em;opacity:.7}
 .setshell .setbody{border-left:3px solid hsl(var(--eh) 70% 55%);padding-left:0}
 /* Row editors (TRIGGERS, TSL, ...): SAVE only on a row with unsaved edits, marked by an amber edge; the row's ⋯ only on the row in use (focus or hover).
    visibility, not display, so the columns do not jump. Right-click / long-press still opens the row menu. */
