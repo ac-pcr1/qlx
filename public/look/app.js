@@ -363,6 +363,9 @@
   Q.clock24 = () => store.get('qlx.clock') === '24';
   Q.setClock24 = on => { store.set('qlx.clock', on ? '24' : null); Q.feedback(`CLOCK · ${on ? '24H' : '12H'}`); Q.render(); };
   Q.clockText = (d = new Date()) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: Q.clock24() ? 'h23' : 'h12' }).replace(/^0(?=\d)/, '');
+  // Rail (AC, Dec 21): FULL or SHORT for every setup page, per browser. SHORT = 2 letters + TAB number. No per-page folding.
+  Q.railShort = () => store.get('qlx.rail') === 'short';
+  Q.setRailShort = on => { store.set('qlx.rail', on ? 'short' : null); Q.feedback(`RAIL · ${on ? 'SHORT' : 'FULL'}`); Q.render(true); };
   Q.operator = () => store.get('qlx.operator') || '';
   Q.setOperator = name => {
     const clean = String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
@@ -1650,19 +1653,19 @@
   }
 
   // ---------- SETUP rail ----------
-  // The page for a rail section: rail on the left, the section's pages stacked on the right. PATCH folds the rail to
-  // short labels so the grid gets the width. Member pages mount into their own pane and draw as before.
+  // The page for a rail section: rail on the left, the section's pages stacked on the right. SHORT rail (pref, all pages) keeps the width fixed. Member pages mount into their own pane and draw as before.
   const sectionPages = {};
   const sectionPage = ({ scope, sec }) => {
     const [sid, , ids] = sec;
     return sectionPages[sid] ||= {
       id: `section:${sid}`,
       mount(root) {
-        const rail = h('nav', { class: `setrail${sid === 'patch' ? ' min' : ''}`, 'aria-label': 'Setup sections' }, Q.SETUP_SECTIONS[scope].map(([id, label, pids]) =>
+        const rail = h('nav', { class: `setrail${Q.railShort() ? ' min' : ''}`, 'aria-label': 'Setup sections' }, [...Q.SETUP_SECTIONS[scope].map(([id, label, pids]) =>
           h('button', { class: id === sid ? 'sel' : '', 'data-s': id, title: label, onclick: () => Q.go(pids[0]) },
             h('span', { class: 'rl' }, label), h('span', { class: 'rs' }, label.slice(0, 2)),
-            h('span', { class: 'tabno', 'aria-hidden': 'true' }, Q.pageNumber(pids[0]) || ''))));
-        for (const b of rail.children) b.style.setProperty('--eh', SECTION_HUE[b.dataset.s]);
+            h('span', { class: 'tabno', 'aria-hidden': 'true' }, Q.pageNumber(pids[0]) || ''))),
+          h('button', { class: 'railtog', title: Q.railShort() ? 'FULL RAIL' : 'SHORT RAIL', 'aria-label': 'Rail size', onclick: () => Q.setRailShort(!Q.railShort()) }, Q.railShort() ? '»' : '« SHORT')]);
+        for (const b of rail.querySelectorAll('[data-s]')) b.style.setProperty('--eh', SECTION_HUE[b.dataset.s]);
         const panes = ids.map(pid => h('div', { class: 'setpane', 'data-pane': pid }));
         root.append(h('div', { class: 'setshell' }, rail, h('div', { class: 'setbody' }, panes)));
         root.firstChild.style.setProperty('--eh', SECTION_HUE[sid]);
