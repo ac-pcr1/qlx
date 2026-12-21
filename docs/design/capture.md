@@ -64,24 +64,27 @@ Uses, in order of value:
    the cue's timing fills the cue's fade.
 3. Live import-from-console option for the Eos importer (patch, groups, palettes, cue lists with labels).
 
-## Snapshot import into the show (proposed, Dec 21; not built)
+## Snapshot import into the show (built Dec 21)
 Goal: a SNAPSHOT (or one STEP cue) becomes a look in the show, so a running console's picture can be taken over.
 
-Flow: sACN page or LABS > CAPTURES > IMPORT on a capture cue. Pick cue, target space, look id and name, units. Preview lists
-what maps and what does not. Writes `looks.<id>` with `source: "capture <name> <cue n>"`, tag `captured`. Undoable (one look).
+Flow: sACN page, CAPTURE panel above the slot card (SNAPSHOT / STEP / TIMELINE / STOP and the capture list). IMPORT on a
+snapshot or STEP row opens a preview (units, ALL CUES or one cue); IMPORT n LOOKS writes. One look per cue (and per space
+if fixtures span spaces), id `cap-<capture>-<n>`, `source: "capture <name> cue <n>"`, tag `captured`. One undo step
+(Setup lock required). API: `POST /api/capture/import { id, unit: 255|100|pct, cue?, space?, apply }`; `apply:false` previews.
+Code: `look/capture_import.rs`, `look/levels.rs`.
 
 Mapping (levels are merged on the wire: priority, then HTP):
 - Address with a patched fixture: slots of that fixture's mode are decoded back to params (intensity, colour, pan/tilt...).
   Inverse of `profile::render_fixture`. 16-bit slots join coarse + fine. Slots with `points` use the nearest point.
   Slots with `fixed` are skipped. Emitter, bicolour and xy modes: decoded to the raw slot params only (no reverse colour
   maths); listed as RAW in the preview.
-- Fixture with all slots 0: left out of the look (base look carries intensity only where > 0).
-- Address with no fixture: kept as a raw address entry `{ universe, address, level }` so nothing is lost. Raw entries play
-  only if the show has a raw-address layer; if not, listed as UNMAPPED and dropped. Open: does the show model have one?
+- Fixture dark (intensity 0, or all emitters 0 with no dimmer slot): left out. Mode without a dimmer slot: intensity = brightest
+  emitter, emitters rescaled to it. Bicolour (warm/cool) modes: not decoded, listed as SKIPPED. Non-intensity params at home are left out.
+- Address with no patched fixture: dropped, counted and listed in the preview (AC, Dec 21).
 - Priority is not imported. The look plays at the show's own priority.
 - Universes the show does not own: listed, not imported.
 
-Level units (view and import share one converter, `public/lib/levels.js` + Rust twin):
+Level units (one Rust converter; the API returns the preview already converted, no JS twin):
 - DMX: 0-255 integer.
 - 100: 0-100 integer. `n100 = round_half_up(dmx * 100 / 255)`.
 - PCT: 0-100 with one decimal. `pct = round_half_up(dmx * 1000 / 255) / 10`.
@@ -90,7 +93,6 @@ Level units (view and import share one converter, `public/lib/levels.js` + Rust 
   view and on import. Look values in the show are 0-100 (PCT, as the engine uses). Import always stores PCT; the units
   choice sets display and rounding of the preview only. Hex stays a view option.
 
-Parity: Rust only. Converter has unit tests for 0, 1, 127, 128, 254, 255 and the three round trips.
+Tests: converter edges and every-byte PCT round trip; import round trip through `render_fixture` (dimmer + cct, RGB with no dimmer).
 
-Open for AC: (1) raw-address entries or drop unmapped; (2) one look per cue for STEP imports, or a cue list (the show has
-none in this repo yet).
+Not built: bicolour decode, xy/hue colour-model reverse, import of TIMELINE captures, CLI words.

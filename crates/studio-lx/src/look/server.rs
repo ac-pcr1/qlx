@@ -1091,6 +1091,27 @@ fn commit_keep_undo(sh: &Shared, eng: &mut LookEngine, before: Value, loaded: Sh
     eng.runtime.seq += 1;
 }
 
+/// Import a capture cue (or every cue) as looks. `apply` false: preview only.
+fn capture_import(sh: &Shared, b: &Value) -> Value {
+    let fail = |m: String| json!({ "ok": false, "message": m });
+    let unit = match b["unit"].as_str() { None => super::levels::Unit::Pct, Some(u) => match super::levels::Unit::parse(u) { Some(u) => u, None => return fail("UNITS: 255, 100 OR PCT".into()) } };
+    let cap = sh.capture.view(Some(b["id"].as_str().unwrap_or("")));
+    if cap["ok"] != true { return fail("NO SUCH CAPTURE".into()); }
+    let cue = b["cue"].as_u64().map(|n| n as usize);
+    let space = b["space"].as_str().filter(|s| !s.is_empty());
+    let mut eng = sh.engine.lock().unwrap();
+    let before = sh.doc.lock().unwrap().clone();
+    let plan = match super::capture_import::plan(&before, &cap["capture"], unit, cue, space) { Ok(p) => p, Err(e) => return fail(e) };
+    if !crate::util::truthy(&b["apply"]) { return json!({ "ok": true, "applied": false, "preview": plan.preview }); }
+    let mut doc = before.clone();
+    for (id, lk) in &plan.looks { doc["looks"][id.as_str()] = lk.clone(); }
+    let loaded = load_show(doc);
+    if let Some(e) = loaded.errors.first() { return fail(format!("REFUSED: {}", e.to_uppercase())); }
+    commit_keep_undo(sh, &mut eng, before, loaded, "CAPTURE IMPORT");
+    let ids: Vec<&str> = plan.looks.iter().map(|l| l.0.as_str()).collect();
+    json!({ "ok": true, "applied": true, "looks": ids, "preview": plan.preview, "message": format!("IMPORTED {} LOOKS: {}", ids.len(), ids.join(", ").to_uppercase()) })
+}
+
 fn native_patch_apply(sh: &Shared, b: &Value) -> Value {
     let fail = |m: &str| json!({ "ok": false, "message": m });
     if b["confirm"].is_null() || !crate::util::truthy(&b["confirm"]) {
@@ -2224,6 +2245,10 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let mut v = sh.capture.view(None);
             match r { Ok(m) => { v["message"] = json!(m); } Err(m) => { v["ok"] = json!(false); v["message"] = json!(m); } }
             (200, v)
+        }
+        "POST /api/capture/import" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, capture_import(sh, &body))
         }
         "GET /api/sacn" => (200, match &sh.mon {
             Some(m) => { let mut v = m.snapshot(q.get("universe").and_then(|u| u.parse::<u16>().ok()).filter(|u| *u > 0), q.get("mini").map(|s| s.as_str()) == Some("1")); v["ok"] = true.into(); v }
