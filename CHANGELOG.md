@@ -9,6 +9,7 @@
 - DEV NOTES (Cargo feature `dev-tools`, off by default): NOTE button / `NOTE text` saves panel image, state and text to `.dev-notes/inbox`; `/fix-notes` works through them. LABS > DEV NOTES. See docs/DEV-NOTES.md.
 
 ### Operator
+- Command line: `PAGE SACN`, `PAGE LOG`, `PAGE DIAGNOSTICS [OVERVIEW | SACN | LOG]` open DIAGNOSTICS on that tab. `DIAGNOSTICS SACN` works too.
 - Phone: SETTINGS, SHOW FILE and LABS are gone from the TOOLS menu, and setup pages do not open there (links, `PAGE` jumps, bookmarks). A phone has RUN only.
 - Clicking off an edited row or form (TRIGGERS, TSL, SPACES, PATCH fixture, KIOSKS, DECK, recipes) asks "Discard unsaved changes?": KEEP EDITING, DISCARD or SAVE (also on leaving a page). An invalid entry that fails SAVE returns to the field. Moving inside the form, to its own SAVE bar, the command line or the top bar does not ask.
 - Row editors (TRIGGERS, TSL and other rows with SAVE): SAVE shows only on a row with unsaved edits, marked by an amber edge. The row's ⋯ shows only on the row in focus or under the pointer; right-click still opens it.

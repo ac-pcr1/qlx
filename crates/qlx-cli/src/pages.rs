@@ -28,11 +28,28 @@ fn matches(w: &[String], levels: &[Option<String>], starts: &dyn Fn(&str, &str) 
     true
 }
 
+/// Trailing DIAGNOSTICS tab words: (tab id, words used).
+fn diag_tab(w: &[String]) -> Option<(&'static str, usize)> {
+    let last = w.last()?.as_str();
+    let two = w.len() >= 2 && w[w.len() - 2] == "TRIGGER" && last == "LOG";
+    if two { return Some(("log", 2)); }
+    match last { "SACN" => Some(("sacn", 1)), "LOG" | "TRIGGER" => Some(("log", 1)), "OVERVIEW" => Some(("overview", 1)), _ => None }
+}
+
 pub enum Hit { Go(Value), Back, Fail(String) }
 
 /// `resolvePage`: None when the words are not a page.
 pub fn resolve_page(words: &[String], ui: Option<&str>, exact_only: bool) -> Option<Hit> {
     let w: Vec<String> = words.iter().map(|x| x.to_uppercase()).collect();
+    // DIAGNOSTICS tabs: PAGE SACN, PAGE LOG, DIAGNOSTICS SACN, PAGE DIAGNOSTICS TRIGGER LOG.
+    if let Some((tab, n)) = diag_tab(&w) {
+        let head = &w[..w.len() - n];
+        let on_diag = if head.is_empty() { !exact_only } else { matches!(resolve_page(head, ui, exact_only), Some(Hit::Go(ref g)) if g["id"] == "diagnostics") };
+        if on_diag {
+            let label = match tab { "sacn" => "sACN", "log" => "TRIGGER LOG", _ => "OVERVIEW" };
+            return Some(Hit::Go(json!({ "id": "diagnostics", "mode": null, "scope": null, "num": null, "tab": tab, "text": format!("DIAGNOSTICS {}", label.to_uppercase()) })));
+        }
+    }
     if exact_only && w.len() == 1 && NOT_BARE.contains(&w[0].as_str()) { return None; }
     if w.is_empty() || (w.len() == 1 && w[0] == "BACK") { return if exact_only { None } else { Some(Hit::Back) }; }
     let pages = data()["pages"].as_array().unwrap();
@@ -115,4 +132,23 @@ pub fn page_choices(words: &[String], ui: Option<&str>) -> Vec<Value> {
     }
     items.sort_by(|a, b| a.2.cmp(&b.2).then(a.0.cmp(&b.0)));
     out(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn go(w: &[&str], exact: bool) -> Option<Value> {
+        match resolve_page(&w.iter().map(|x| x.to_string()).collect::<Vec<_>>(), None, exact) { Some(Hit::Go(g)) => Some(g), _ => None }
+    }
+    #[test]
+    fn diagnostics_tabs() {
+        for (w, tab) in [(vec!["SACN"], "sacn"), (vec!["LOG"], "log"), (vec!["TRIGGER", "LOG"], "log"), (vec!["DIAGNOSTICS", "SACN"], "sacn"), (vec!["DIAG", "SACN"], "sacn"), (vec!["DIAGNOSTICS", "TRIGGER", "LOG"], "log"), (vec!["DIAGNOSTICS", "OVERVIEW"], "overview")] {
+            let g = go(&w, false).unwrap_or_else(|| panic!("{w:?}"));
+            assert_eq!((g["id"].as_str(), g["tab"].as_str()), (Some("diagnostics"), Some(tab)), "{w:?}");
+        }
+        assert_eq!(go(&["DIAGNOSTICS", "SACN"], true).unwrap()["tab"], "sacn");
+        assert!(go(&["SACN"], true).is_none());
+        assert_eq!(go(&["DIAGNOSTICS"], true).unwrap()["id"], "diagnostics");
+        assert!(go(&["RUN", "SACN"], false).is_none());
+    }
 }
