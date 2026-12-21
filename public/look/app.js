@@ -363,7 +363,7 @@
   Q.clock24 = () => store.get('qlx.clock') === '24';
   Q.setClock24 = on => { store.set('qlx.clock', on ? '24' : null); Q.feedback(`CLOCK · ${on ? '24H' : '12H'}`); Q.render(); };
   Q.clockText = (d = new Date()) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: Q.clock24() ? 'h23' : 'h12' }).replace(/^0(?=\d)/, '');
-  // Rail (AC, Dec 21): FULL or SHORT for every setup page, per browser. SHORT = 2 letters + TAB number. No per-page folding.
+  // Rail (AC, Dec 21): FULL or SHORT for every setup page, per browser. SHORT = icon + TAB number. No per-page folding.
   Q.railShort = () => store.get('qlx.rail') === 'short';
   Q.setRailShort = on => { store.set('qlx.rail', on ? 'short' : null); Q.feedback(`RAIL · ${on ? 'SHORT' : 'FULL'}`); Q.render(true); };
   Q.operator = () => store.get('qlx.operator') || '';
@@ -1654,6 +1654,21 @@
 
   // ---------- SETUP rail ----------
   // The page for a rail section: rail on the left, the section's pages stacked on the right. SHORT rail (pref, all pages) keeps the width fixed. Member pages mount into their own pane and draw as before.
+  // SHORT rail icons: fixed 24px line glyphs (static markup, no user text).
+  const RAIL_ICON = {
+    file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+    spaces: '<rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="18" height="6"/>',
+    patch: '<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z"/>',
+    triggers: '<path d="M13 2 5 14h6l-1 8 8-12h-6z"/>',
+    devices: '<rect x="3" y="5" width="18" height="12" rx="1"/><path d="M8 21h8M12 17v4"/>',
+    server: '<rect x="4" y="3" width="16" height="7"/><rect x="4" y="14" width="16" height="7"/><path d="M8 6.5h.01M8 17.5h.01"/>',
+    outputs: '<path d="M3 12h12M11 7l5 5-5 5M20 4v16"/>',
+    failover: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+    storage: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    prefs: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    tools: '<path d="M14 6a4 4 0 0 0 5 5l-9 9-3-3 9-9a4 4 0 0 0-2-2z"/>',
+  };
+  const railIcon = id => { const el = h('span', { class: 'ri', 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${RAIL_ICON[id] || ''}</svg>`; return el; };
   const sectionPages = {};
   const sectionPage = ({ scope, sec }) => {
     const [sid, , ids] = sec;
@@ -1662,7 +1677,7 @@
       mount(root) {
         const rail = h('nav', { class: `setrail${Q.railShort() ? ' min' : ''}`, 'aria-label': 'Setup sections' }, [...Q.SETUP_SECTIONS[scope].map(([id, label, pids]) =>
           h('button', { class: id === sid ? 'sel' : '', 'data-s': id, title: label, onclick: () => Q.go(pids[0]) },
-            h('span', { class: 'rl' }, label), h('span', { class: 'rs' }, label.slice(0, 2)),
+            h('span', { class: 'rl' }, label), railIcon(id),
             h('span', { class: 'tabno', 'aria-hidden': 'true' }, Q.pageNumber(pids[0]) || ''))),
           h('button', { class: 'railtog', title: Q.railShort() ? 'FULL RAIL' : 'SHORT RAIL', 'aria-label': 'Rail size', onclick: () => Q.setRailShort(!Q.railShort()) }, Q.railShort() ? '»' : '« SHORT')]);
         for (const b of rail.querySelectorAll('[data-s]')) b.style.setProperty('--eh', SECTION_HUE[b.dataset.s]);
