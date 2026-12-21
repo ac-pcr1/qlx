@@ -361,7 +361,7 @@
     "TAB   (nothing after: the last page)",
     "PAGE name   |   PAGE [SETTINGS] [SHOW | SYSTEM | USER] name",
     "name   (a whole page name alone: FAILOVER, GROUPS; TALENT and FX need PAGE)",
-    "PAGE DIAGNOSTICS [OVERVIEW | SACN | LOG]   |   PAGE SACN   |   PAGE LOG"
+    "SACN   |   PAGE DIAGNOSTICS [OVERVIEW | SACN | LOG]   |   PAGE LOG"
    ],
    "examples": [
     [
@@ -389,7 +389,7 @@
      "EDIT > GROUPS"
     ],
     [
-     "PAGE SACN",
+     "SACN",
      "DIAGNOSTICS > sACN"
     ]
    ],

@@ -44,7 +44,7 @@ pub fn resolve_page(words: &[String], ui: Option<&str>, exact_only: bool) -> Opt
     // DIAGNOSTICS tabs: PAGE SACN, PAGE LOG, DIAGNOSTICS SACN, PAGE DIAGNOSTICS TRIGGER LOG.
     if let Some((tab, n)) = diag_tab(&w) {
         let head = &w[..w.len() - n];
-        let on_diag = if head.is_empty() { !exact_only } else { matches!(resolve_page(head, ui, exact_only), Some(Hit::Go(ref g)) if g["id"] == "diagnostics") };
+        let on_diag = if head.is_empty() { !exact_only || tab == "sacn" } else { matches!(resolve_page(head, ui, exact_only), Some(Hit::Go(ref g)) if g["id"] == "diagnostics") };
         if on_diag {
             let label = match tab { "sacn" => "sACN", "log" => "TRIGGER LOG", _ => "OVERVIEW" };
             return Some(Hit::Go(json!({ "id": "diagnostics", "mode": null, "scope": null, "num": null, "tab": tab, "text": format!("DIAGNOSTICS {}", label.to_uppercase()) })));
@@ -147,7 +147,8 @@ mod tests {
             assert_eq!((g["id"].as_str(), g["tab"].as_str()), (Some("diagnostics"), Some(tab)), "{w:?}");
         }
         assert_eq!(go(&["DIAGNOSTICS", "SACN"], true).unwrap()["tab"], "sacn");
-        assert!(go(&["SACN"], true).is_none());
+        assert_eq!(go(&["SACN"], true).unwrap()["tab"], "sacn");
+        assert!(go(&["LOG"], true).is_none());
         assert_eq!(go(&["DIAGNOSTICS"], true).unwrap()["id"], "diagnostics");
         assert!(go(&["RUN", "SACN"], false).is_none());
     }
