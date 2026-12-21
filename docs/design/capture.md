@@ -95,4 +95,6 @@ Level units (one Rust converter; the API returns the preview already converted, 
 
 Tests: converter edges and every-byte PCT round trip; import round trip through `render_fixture` (dimmer + cct, RGB with no dimmer).
 
+TIMELINE button hidden on the sACN page (Dec 21, AC): not useful for a full show (200 000 event cap is minutes of busy play). Code, API and LABS > PLAYER replay stay.
+
 Not built: bicolour decode, xy/hue colour-model reverse, import of TIMELINE captures, CLI words.
