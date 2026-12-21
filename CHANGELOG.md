@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- sACN feedback table: PRI column only shown where live sources on the universe differ in priority. Design for snapshot import and level units in docs/design/capture.md.
 - Setup unlock: password-manager and browser autofill blocked on PIN, name and code fields; NAME field hidden until an account exists.
 
 ### Development

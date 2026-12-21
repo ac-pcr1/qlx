@@ -246,6 +246,9 @@
     const el = $('#fbtab'); if (!el) return;
     const focus = hov >= 0 ? hov : pin;
     const rows = [];
+    // PRI only where live sources on this universe differ; otherwise it is one value already in the universe header.
+    const su = snap?.universes.find(x => x.universe === sel);
+    const showPri = !!su && new Set(su.sources.filter(x => x.live).map(x => x.priority)).size > 1;
     if (L) {
       for (let k = 0; k < 512; k++) {
         const w = L.wn[k], v = L.lv[k];
@@ -262,13 +265,13 @@
             cell(level, 'num'),
             cell(esc(s?.name || (cid ? shortCid(cid) : '—'))),
             cell(esc(fx ? `${fx.label} · #${fx.id}` : '—')),
-            num(w === 255 ? '—' : L.pr[k]),
+            ...(showPri ? [num(w === 255 ? '—' : L.pr[k])] : []),
           ],
         });
         if (rows.length >= 64) break;
       }
     }
-    liveTable(el, 'fb', [['ADDR', 'num'], ['LEVEL', 'num'], ['SOURCE'], ['FIXTURE'], ['PRI', 'num']], rows);
+    liveTable(el, showPri ? 'fb-pri' : 'fb', [['ADDR', 'num'], ['LEVEL', 'num'], ['SOURCE'], ['FIXTURE'], ...(showPri ? [['PRI', 'num']] : [])], rows);
   }
   function render() {
     if (!snap) return;

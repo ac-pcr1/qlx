@@ -63,3 +63,34 @@ Uses, in order of value:
 2. Cue-triggered STEP: the cue fire event adds the cue (with its Eos number and label) instead of a key press, and
    the cue's timing fills the cue's fade.
 3. Live import-from-console option for the Eos importer (patch, groups, palettes, cue lists with labels).
+
+## Snapshot import into the show (proposed, Dec 21; not built)
+Goal: a SNAPSHOT (or one STEP cue) becomes a look in the show, so a running console's picture can be taken over.
+
+Flow: sACN page or LABS > CAPTURES > IMPORT on a capture cue. Pick cue, target space, look id and name, units. Preview lists
+what maps and what does not. Writes `looks.<id>` with `source: "capture <name> <cue n>"`, tag `captured`. Undoable (one look).
+
+Mapping (levels are merged on the wire: priority, then HTP):
+- Address with a patched fixture: slots of that fixture's mode are decoded back to params (intensity, colour, pan/tilt...).
+  Inverse of `profile::render_fixture`. 16-bit slots join coarse + fine. Slots with `points` use the nearest point.
+  Slots with `fixed` are skipped. Emitter, bicolour and xy modes: decoded to the raw slot params only (no reverse colour
+  maths); listed as RAW in the preview.
+- Fixture with all slots 0: left out of the look (base look carries intensity only where > 0).
+- Address with no fixture: kept as a raw address entry `{ universe, address, level }` so nothing is lost. Raw entries play
+  only if the show has a raw-address layer; if not, listed as UNMAPPED and dropped. Open: does the show model have one?
+- Priority is not imported. The look plays at the show's own priority.
+- Universes the show does not own: listed, not imported.
+
+Level units (view and import share one converter, `public/lib/levels.js` + Rust twin):
+- DMX: 0-255 integer.
+- 100: 0-100 integer. `n100 = round_half_up(dmx * 100 / 255)`.
+- PCT: 0-100 with one decimal. `pct = round_half_up(dmx * 1000 / 255) / 10`.
+- Back to DMX: `dmx = round_half_up(v * 255 / 100)`, clamped 0-255. 100 -> 255, 50 -> 128, 1 -> 3.
+- Round trip DMX -> 100 -> DMX is lossy (255 steps vs 101). Stored capture levels stay DMX; conversion happens only on
+  view and on import. Look values in the show are 0-100 (PCT, as the engine uses). Import always stores PCT; the units
+  choice sets display and rounding of the preview only. Hex stays a view option.
+
+Parity: Rust only. Converter has unit tests for 0, 1, 127, 128, 254, 255 and the three round trips.
+
+Open for AC: (1) raw-address entries or drop unmapped; (2) one look per cue for STEP imports, or a cue list (the show has
+none in this repo yet).
