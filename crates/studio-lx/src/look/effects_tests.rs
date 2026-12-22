@@ -2,7 +2,8 @@
 
 use serde_json::{json, Value};
 
-use super::effects::mix::{mix, Blend, Colour};
+use super::effects::{mix, Blend, Colour, ColourPunch, ColourWave, WaveShape};
+use super::resolve::SpaceState;
 use super::show::{load_show, ShowLoad};
 
 pub(super) fn near(a: f64, b: f64, eps: f64) {
@@ -65,4 +66,72 @@ fn effects_section_refuses_no_colours_and_zero_time() {
         let bad = load_with(json!({ "p": { "space": "interview", "generator": "colour_punch", "settings": settings, "targets": ["bg-1"] } }));
         assert!(bad.errors.iter().any(|e| e.starts_with("Effect p:")), "{:?}", bad.errors);
     }
+}
+
+fn wave() -> ColourWave {
+    ColourWave { colours: vec![c(0.0, 100.0), c(240.0, 100.0)], blend: Blend::Straight, shape: WaveShape::Linear, reverse: false }
+}
+
+fn punch() -> ColourPunch {
+    let lit = |h| Colour { hue: h, sat: 100.0, intensity: Some(100.0) };
+    ColourPunch { colours: vec![lit(30.0), lit(240.0)], hits: 3, attack: 0.1, hold: 0.2, decay: 0.6, gap: 0.1 }
+}
+
+#[test]
+fn wave_quarters() {
+    for (cf, hue) in [(0.0, 0.0), (0.25, 300.0), (0.5, 240.0), (0.75, 300.0), (1.0, 0.0), (-0.5, 240.0)] {
+        near(wave().at(cf).hue % 360.0, hue, 0.01);
+    }
+}
+
+#[test]
+fn punch_envelope_and_colours() {
+    let p = punch(); // period 1.0 s, so cf is seconds within a hit
+    for (cf, env) in [(0.05, 0.5), (0.2, 1.0), (0.6, 0.5), (1.05, 0.5)] {
+        near(p.at(cf).unwrap().1, env, 0.001);
+    }
+    assert!(p.at(0.95).is_none() && p.at(-0.1).is_none() && p.at(3.0).is_none());
+    near(p.at(1.2).unwrap().0.hue, 240.0, 0.001);
+    near(p.at(2.2).unwrap().0.hue, 30.0, 0.001);
+}
+
+fn state_of(f: &str, values: &[(&str, f64)]) -> SpaceState {
+    let mut st = SpaceState::new();
+    st.insert(f.into(), values.iter().map(|(p, v)| (p.to_string(), *v)).collect());
+    st
+}
+
+fn one_punch(target: &str) -> ShowLoad {
+    let l = load_with(json!({ "p": { "space": "interview", "generator": "colour_punch",
+        "settings": { "colours": [{ "hue": 30, "sat": 100 }], "attack": 0.1, "hold": 0.2, "decay": 0.6, "gap": 0.1 },
+        "targets": [target] } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    l
+}
+
+#[test]
+fn punch_over_a_dark_look_is_visible() {
+    let l = one_punch("bg-1");
+    let mut st = state_of("bg-1", &[("intensity", 0.0), ("hue", 0.0), ("sat", 0.0)]);
+    l.show.effects["p"].apply(&l.show, &mut st, 0.2, 1.0);
+    near(st["bg-1"]["intensity"], 100.0, 0.001);
+    near(st["bg-1"]["hue"], 30.0, 0.001);
+    near(st["bg-1"]["sat"], 100.0, 0.001);
+}
+
+#[test]
+fn level_scales_the_punch_toward_what_is_under() {
+    let l = one_punch("bg-1");
+    let mut st = state_of("bg-1", &[("intensity", 20.0), ("hue", 0.0), ("sat", 0.0)]);
+    l.show.effects["p"].apply(&l.show, &mut st, 0.2, 0.5);
+    near(st["bg-1"]["intensity"], 60.0, 0.001);
+}
+
+#[test]
+fn fixtures_without_colour_are_left_alone() {
+    let l = one_punch("back-l");
+    let mut st = state_of("back-l", &[("intensity", 40.0)]);
+    let before = st.clone();
+    l.show.effects["p"].apply(&l.show, &mut st, 0.2, 1.0);
+    assert_eq!(st, before);
 }

@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::fx::{positions, RateSpec, ORDERS};
+use super::params::lerp_param;
+use super::resolve::{cm_tag, SpaceState};
 use super::show::Show;
 
 pub mod colour_punch;
@@ -13,7 +15,7 @@ pub mod mix;
 
 pub use colour_punch::ColourPunch;
 pub use colour_wave::{ColourWave, WaveShape};
-pub use mix::{Blend, Colour};
+pub use mix::{mix, Blend, Colour};
 
 #[derive(Debug, Clone)]
 pub enum Generator {
@@ -199,4 +201,52 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         clear_bus_on_cue_go: flag("clearBusOnCueGo"),
         rate,
     })
+}
+
+impl EffectDef {
+    /// Write this effect over `state` at `cycles`. `k` is its strength, 0..1: fade, level and FXGM together.
+    pub fn apply(&self, show: &Show, state: &mut SpaceState, cycles: f64, k: f64) {
+        if k <= 0.0 {
+            return;
+        }
+        let spread = self.spread / 100.0;
+        for f in &self.fixtures {
+            let Some(fixture) = show.fixtures.get(f) else { continue };
+            // Colour generators leave fixtures that cannot do colour alone.
+            if !fixture.params.contains("hue") {
+                continue;
+            }
+            let cf = cycles - self.pos.get(f).copied().unwrap_or(0.0) * spread;
+            let under = |p: &str| state.get(f).and_then(|s| s.get(p)).copied().unwrap_or(0.0);
+            let in_hs = state.get(f).and_then(|s| s.get("_cm")).map_or(true, |t| *t == cm_tag("hs"));
+            let was = Colour { hue: under("hue"), sat: if in_hs { under("sat") } else { 0.0 }, intensity: None };
+            let (colour, intensity) = match &self.generator {
+                Generator::ColourWave(w) => {
+                    let c = w.at(if w.reverse { -cycles - self.pos.get(f).copied().unwrap_or(0.0) * spread } else { cf });
+                    (c, c.intensity)
+                }
+                Generator::ColourPunch(p) => {
+                    let Some((c, env)) = p.at(cf) else { continue };
+                    let level = c.intensity.unwrap_or(100.0);
+                    let from = under("intensity");
+                    (mix(was, Colour { intensity: None, ..c }, env, Blend::Straight), Some(from + (level - from) * env))
+                }
+            };
+            let st = state.entry(f.clone()).or_default();
+            let mut put = |p: &str, v: f64| {
+                if !fixture.params.contains(p) {
+                    return;
+                }
+                let u = st.get(p).copied().unwrap_or(0.0);
+                let v = if self.htp && p == "intensity" { v.max(u) } else { v };
+                st.insert(p.into(), if k >= 1.0 { v } else { lerp_param(p, u, v, k) });
+            };
+            put("hue", colour.hue);
+            put("sat", colour.sat);
+            if let Some(i) = intensity {
+                put("intensity", i);
+            }
+            st.insert("_cm".into(), cm_tag("hs"));
+        }
+    }
 }

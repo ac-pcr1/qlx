@@ -41,3 +41,24 @@ impl ColourPunch {
         self.attack + self.hold + self.decay + self.gap
     }
 }
+
+impl ColourPunch {
+    /// The colour and envelope (0..1) at `cf` hits. None before the first, in the gap and after the last.
+    pub fn at(&self, cf: f64) -> Option<(Colour, f64)> {
+        if cf < 0.0 || (self.hits > 0 && cf >= self.hits as f64) {
+            return None;
+        }
+        let n = cf.floor();
+        let t = (cf - n) * self.period();
+        let env = if t < self.attack {
+            t / self.attack
+        } else if t <= self.attack + self.hold {
+            1.0
+        } else if t < self.attack + self.hold + self.decay {
+            1.0 - (t - self.attack - self.hold) / self.decay
+        } else {
+            return None;
+        };
+        Some((self.colours[n as usize % self.colours.len()], env))
+    }
+}

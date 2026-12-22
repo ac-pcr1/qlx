@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::mix::{Blend, Colour};
+use super::mix::{mix, Blend, Colour};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaveShape {
@@ -39,5 +39,20 @@ impl ColourWave {
             _ => return Err("direction must be forward or reverse".into()),
         };
         Ok(Self { colours, blend, shape, reverse })
+    }
+}
+
+impl ColourWave {
+    /// The colour at `cf` cycles. One cycle passes through every colour and back to the first.
+    pub fn at(&self, cf: f64) -> Colour {
+        let n = self.colours.len();
+        let x = (cf - cf.floor()) * n as f64;
+        let i = (x.floor() as usize).min(n - 1);
+        let f = match self.shape {
+            WaveShape::Step => 0.0,
+            WaveShape::Linear => x - i as f64,
+            WaveShape::Smooth => (1.0 - (std::f64::consts::PI * (x - i as f64)).cos()) / 2.0,
+        };
+        mix(self.colours[i], self.colours[(i + 1) % n], f, self.blend)
     }
 }
