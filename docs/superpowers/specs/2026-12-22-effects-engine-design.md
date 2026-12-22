@@ -26,7 +26,7 @@ QLX's effects are a work in progress. The effects bus stays: effects run over wh
 
 - The graph shows one thing and the lights do another.
 - An effect change breaks looks, overlays, TAKE, or a Stream Deck or RossTalk trigger.
-- Fire or Lightning differs between the two machines of a pair, or jumps when the rate changes or the follower takes over.
+- A wave or punch differs between the two machines of a pair, or jumps when the rate changes or the follower takes over.
 
 ## Constraints
 
