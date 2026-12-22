@@ -1294,6 +1294,11 @@ fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
         start_look_server(o).expect("start")
     };
     let (show_a, show_b) = (copy_with_capture(), sample_copy());
+    // A file left on the backup from some earlier show, under the id the new recording will get.
+    let old = show_b.parent().unwrap().join("show.recordings");
+    fs::create_dir_all(&old).unwrap();
+    let stale = crate::util::b64_encode(&[1u8; 512]);
+    fs::write(old.join("rec1.json"), json!({ "mode": "snapshot", "cues": [{ "levels": { "6": stale } }] }).to_string()).unwrap();
     let a = mk("A", pa, pb, show_a);
     let b = mk("B", pb, pa, show_b.clone());
     let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
@@ -1301,7 +1306,8 @@ fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
     let r = a.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "c1", "name": "Intro", "space": "interview" }))).1;
     let id = r["recording"].as_str().unwrap().to_string();
     let file = show_b.parent().unwrap().join("show.recordings").join(format!("{id}.json"));
-    wait_for("the follower has the levels", || file.exists());
+    let nine = crate::util::b64_encode(&[9u8; 512]);
+    wait_for("the follower has the levels", || fs::read_to_string(&file).is_ok_and(|t| t.contains(&nine)));
     a.close();
     b.close();
 }

@@ -2930,9 +2930,11 @@ fn save_recording(sh: &Shared, capture: &str, name: &str, space: &str, setup: bo
     if found["ok"] != true { return refuse("NO SUCH CAPTURE"); }
     let (lib, taken) = { let e = sh.engine.lock().unwrap(); if !e.show.spaces.contains_key(space) { return refuse("NO SUCH SPACE"); } (e.recordings.clone(), e.show.recordings.keys().cloned().collect::<Vec<_>>()) };
     let id = (1..).map(|n| format!("rec{n}")).find(|i| !taken.contains(i) && lib.raw(i).is_none()).unwrap_or_default();
-    if let Err(m) = lib.save(&id, &found["capture"]) { return refuse(&m); }
+    let (mut levels, stamp) = (found["capture"].clone(), now_ms() as u64);
+    levels["stamp"] = json!(stamp);
+    if let Err(m) = lib.save(&id, &levels) { return refuse(&m); }
     let name = if name.trim().is_empty() { found["capture"]["name"].as_str().unwrap_or(&id) } else { name.trim() };
-    let mut entry = json!({ "name": name, "space": space, "fadeIn": 0, "fadeOut": 1 });
+    let mut entry = json!({ "name": name, "space": space, "fadeIn": 0, "fadeOut": 1, "stamp": stamp });
     // How long was captured, for the editor's IN and OUT. A snapshot has none.
     let length = lib.get(&id).map_or(0.0, |d| d.duration_ms) / 1000.0;
     if length > 0.0 { entry["length"] = json!(length); }
@@ -2945,17 +2947,22 @@ fn save_recording(sh: &Shared, capture: &str, name: &str, space: &str, setup: bo
     json!({ "ok": r.ok, "message": r.message, "recording": id })
 }
 
-/// A paired copy asks the leader for the level data of any recording it does not have yet.
+/// A paired copy asks the leader for the level data of any recording it does not have, or has an older file for.
 fn fetch_recordings(sh: &Shared) {
     let Some(pair) = sh.pair.lock().unwrap().clone() else { return };
     let (lib, ids) = { let e = sh.engine.lock().unwrap(); (e.recordings.clone(), e.show.recordings.keys().cloned().collect::<Vec<_>>()) };
-    let missing: Vec<String> = ids.into_iter().filter(|i| lib.get(i).is_none()).collect();
+    let missing: Vec<String> = {
+        let doc = sh.doc.lock().unwrap();
+        ids.into_iter().filter(|i| lib.get(i).is_none_or(|d| d.stamp != doc["recordings"][i.as_str()]["stamp"].as_u64().unwrap_or(d.stamp))).collect()
+    };
     if missing.is_empty() || FETCHING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
     thread::spawn(move || {
         for id in missing {
             match pair.post_peer("/api/peer/recording", &json!({ "id": id }), 10_000) {
                 Ok(v) if v["ok"] == true => { let _ = lib.save(&id, &v["capture"]); }
-                _ => break,
+                // The leader has no levels for this one: the others can still come.
+                Ok(_) => {}
+                Err(_) => break,
             }
         }
         FETCHING.store(false, std::sync::atomic::Ordering::SeqCst);

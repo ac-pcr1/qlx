@@ -73,6 +73,8 @@ pub struct Data {
     base: Levels,
     events: Vec<(f64, u16, usize, u8)>,
     pub duration_ms: f64,
+    /// When it was saved, matching the show entry, so the other copy of a pair can tell a stale file.
+    pub stamp: u64,
 }
 
 fn decode(v: &Value) -> Levels {
@@ -100,8 +102,9 @@ impl Data {
                     (1..=512).contains(&s).then_some((t, u, s, v))
                 }).collect(),
                 duration_ms: c["durationMs"].as_f64().unwrap_or(0.0).max(0.0),
+                stamp: c["stamp"].as_u64().unwrap_or(0),
             },
-            Some("snapshot") => Data { base: decode(&c["cues"][0]["levels"]), events: vec![], duration_ms: 0.0 },
+            Some("snapshot") => Data { base: decode(&c["cues"][0]["levels"]), events: vec![], duration_ms: 0.0, stamp: c["stamp"].as_u64().unwrap_or(0) },
             _ => return Err("ONLY A TIMELINE OR SNAPSHOT CAN BE A RECORDING".into()),
         };
         if c["open"] == true {
