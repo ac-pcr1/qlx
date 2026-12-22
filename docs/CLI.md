@@ -148,6 +148,8 @@ Overlay fields: PRIORITY n, LTP, HTP, IN t, OUT t, EXCLUSIVE [name], HIT [hold],
 
 ### Effects
 
+`RECORD FX` makes a PULSE (WAVE), CHASE or RANDOM. COLOUR WAVE, COLOUR PUNCH, FIRE, FLICKER, LIGHTNING and TV are made on the BUS page; from the line they take the common fields only (SPREAD, ORDER, IN, OUT, PRIORITY, DURATION, ONTAKE, EXCLUSIVE, speed, LABEL).
+
 ```
 TAKE FX name
 RELEASE FX

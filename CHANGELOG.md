@@ -4,7 +4,7 @@
 
 ### Effects
 - One effects section, `effects`, replaces the show file's `fx` and `effectsBus`. The old sections are ignored with a warning and left in the file.
-- New generators: COLOUR WAVE and COLOUR PUNCH. PULSE, CHASE and RANDOM carry over. Each is edited on the BUS page with a live graph.
+- New generators: COLOUR WAVE and COLOUR PUNCH. PULSE, CHASE and RANDOM carry over, and FIRE, FLICKER, LIGHTNING and TV are new; those four shape intensity and keep the fixture's colour. Each is edited on the BUS page with a live graph.
 - RELEASE stops every effect. A new take leaves effects running unless they are marked stop-on-take; re-taking the live look, and BACK to an empty stage, stop them all. `survive` is gone for effects.
 - FXGM now scales every effect, however it was started.
 

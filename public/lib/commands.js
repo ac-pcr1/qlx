@@ -60,8 +60,8 @@ export const LAYER_OPS = new Set(['set', 'clear', 'parked', 'reset']);
 // A set or a restore that touches more fixtures than this asks first (AC, Dec 13). Saved deck keys and RossTalk /
 // OSC lines are set up in advance and run without the question.
 export const CONFIRM_OVER = 50;
-export const EDIT_OPS = new Set(['record', 'delete', 'copy', 'move', 'label', 'fields', 'convert', 'lookchannel', 'lookchannels', 'config', 'home', 'palvalue', 'place', 'recipe', 'undo', 'redo']);
-export export const MAX_PLACE_FIXTURES = 5000;
+export const EDIT_OPS = new Set(['record', 'delete', 'copy', 'move', 'label', 'fields', 'convert', 'lookchannel', 'lookchannels', 'config', 'home', 'palvalue', 'place', 'undo', 'redo']);
+export const MAX_PLACE_FIXTURES = 5000;
 export const ALL_OPS = new Set([...PLAYBACK_OPS, ...LAYER_OPS, ...EDIT_OPS]);
 export const LAYERS = ['programmer', 'manual'];
 export const KINDS = ['look', 'overlay', 'preset', 'group', 'fx'];

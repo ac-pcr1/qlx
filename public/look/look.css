@@ -1772,3 +1772,7 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .fxcolour{display:inline-flex;gap:3px;align-items:center}
 .fxnum{width:5rem}
 .fxspeed{display:grid;gap:4px}
+
+/* Nine generators: wrap onto more lines rather than under the next field. */
+.busfield:has(#fxgenerator){grid-column:1/-1}
+#fxgenerator{flex-wrap:wrap}

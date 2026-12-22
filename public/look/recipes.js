@@ -5,9 +5,10 @@
 (() => {
   const Q = window.QLX, { h, $ } = Q;
   const up = s => String(s ?? '').toUpperCase();
-  const GENERATORS = [['colour_wave', 'COLOUR WAVE'], ['colour_punch', 'COLOUR PUNCH'], ['pulse', 'PULSE'], ['chase', 'CHASE'], ['random', 'RANDOM']];
+  const GENERATORS = [['colour_wave', 'COLOUR WAVE'], ['colour_punch', 'COLOUR PUNCH'], ['pulse', 'PULSE'], ['chase', 'CHASE'], ['random', 'RANDOM'],
+    ['fire', 'FIRE'], ['flicker', 'FLICKER'], ['lightning', 'LIGHTNING'], ['tv', 'TV']];
   const PARAMS = ['intensity', 'hue', 'sat', 'cct'];
-  const PERIODS = { colour_wave: 6, pulse: 2, chase: 1.5, random: 1 };
+  const PERIODS = { colour_wave: 6, pulse: 2, chase: 1.5, random: 1, fire: 1, flicker: 0.15, lightning: 6 };
   const ORDERS = ['forward', 'reverse', 'out', 'in', 'random'];
   const RATE_KEYS = ['period', 'rate', 'bpm'];
   const NEW_SETTINGS = {
@@ -16,6 +17,10 @@
     pulse: { param: 'intensity', shape: 'sine', low: 0, high: 100 },
     chase: { steps: [{ intensity: 100, hue: 220, sat: 85 }, { intensity: 20, hue: 220, sat: 85 }], fade: 25, direction: 'forward' },
     random: { param: 'intensity', low: 40, high: 100, smooth: 50 },
+    fire: { amount: 60, shift: 0 },
+    flicker: { amount: 40, dips: 20 },
+    lightning: { flashes: 3, decay: 0.12, peak: 100 },
+    tv: { amount: 50, scene: 2.5, colour: 0 },
   };
 
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
@@ -148,6 +153,11 @@
       return [stepList(), speedField(), setting('fade', 'STEP FADE %', 0, { min: 0, max: 100 }),
         word('direction', 'DIRECTION', [['forward', 'FORWARD'], ['reverse', 'REVERSE'], ['bounce', 'BOUNCE'], ['random', 'RANDOM']])];
     }
+    const pct = (key, label, dflt) => setting(key, label, dflt, { min: 0, max: 100 });
+    if (draft.generator === 'fire') return [speedField(), pct('amount', 'AMOUNT %', 60), setting('shift', 'COLOUR SHIFT °', 0, { min: 0, max: 60 })];
+    if (draft.generator === 'flicker') return [speedField(), pct('amount', 'AMOUNT %', 40), pct('dips', 'HOW OFTEN %', 20)];
+    if (draft.generator === 'lightning') return [speedField(), setting('flashes', 'FLASHES', 3, { min: 0, max: 20 }), setting('decay', 'DECAY s', 0.12, { min: 0, max: 10, step: 0.01 }), pct('peak', 'PEAK %', 100)];
+    if (draft.generator === 'tv') return [pct('amount', 'AMOUNT %', 50), setting('scene', 'SCENE LENGTH s', 2.5, { min: 0.1, max: 600, step: 0.1 }), pct('colour', 'COLOUR %', 0)];
     if (draft.generator === 'colour_punch') {
       const time = { min: 0, max: 5, step: 0.05 };
       return [

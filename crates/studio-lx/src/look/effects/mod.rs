@@ -9,13 +9,22 @@ use super::fx::{positions, RateSpec, ORDERS};
 use super::params::{lerp_param, progress};
 use super::resolve::{cm_tag, SpaceState};
 use super::show::{compile_set_in, Show};
+use super::fx::hash01;
 
 pub mod colour_punch;
+pub mod fire;
+pub mod flicker;
+pub mod lightning;
+pub mod tv;
 pub mod colour_wave;
 pub mod mix;
 pub mod preview;
 
 pub use colour_punch::ColourPunch;
+pub use fire::Fire;
+pub use flicker::Flicker;
+pub use lightning::Lightning;
+pub use tv::Tv;
 pub use colour_wave::{ColourWave, WaveShape};
 pub use mix::{mix, Blend, Colour};
 
@@ -23,6 +32,10 @@ pub use mix::{mix, Blend, Colour};
 pub enum Generator {
     ColourWave(ColourWave),
     ColourPunch(ColourPunch),
+    Fire(Fire),
+    Flicker(Flicker),
+    Lightning(Lightning),
+    Tv(Tv),
     /// Pulse, chase and random: drawn by the wave / chase / random code in `fx`.
     Recipe(Box<BusRecipe>),
 }
@@ -101,9 +114,14 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
     let generator = match raw.get("generator").and_then(Value::as_str).unwrap_or("") {
         "colour_wave" => ColourWave::from_settings(settings).map(Generator::ColourWave),
         "colour_punch" => ColourPunch::from_settings(settings).map(Generator::ColourPunch),
+        "fire" => Fire::from_settings(settings).map(Generator::Fire),
+        "flicker" => Flicker::from_settings(settings).map(Generator::Flicker),
+        // Its flashes are timed in seconds, so it takes the cycle length once the speed is known.
+        "lightning" => Lightning::from_settings(settings, 6.0).map(Generator::Lightning),
+        "tv" => Tv::from_settings(settings).map(Generator::Tv),
         other => Err(format!("unknown generator \"{other}\"")),
     };
-    let generator = match generator {
+    let mut generator = match generator {
         Ok(g) => g,
         Err(m) => {
             bad(m);
@@ -155,15 +173,25 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         }
     }
 
-    // A punch's speed is its own times; a wave's is rate, bpm or period.
-    let rate = if let Generator::ColourPunch(p) = &generator {
-        RateSpec { hz: None, bpm: None, period: Some(p.period()) }
+    // A punch's speed is its own times and a TV's its scene length; the rest take rate, bpm or period.
+    let own = match &generator {
+        Generator::ColourPunch(p) => Some(p.period()),
+        Generator::Tv(tv) => Some(tv.scene),
+        _ => None,
+    };
+    let dflt = match &generator {
+        Generator::Fire(_) => 1.0,
+        Generator::Flicker(_) => 0.15,
+        _ => 6.0,
+    };
+    let rate = if let Some(period) = own {
+        RateSpec { hz: None, bpm: None, period: Some(period) }
     } else {
         let given: Vec<&str> = ["rate", "bpm", "period"].into_iter().filter(|k| raw.get(*k).is_some()).collect();
         if given.len() > 1 {
             bad("give one of rate, bpm or period".into());
         }
-        let mut r = RateSpec { hz: None, bpm: None, period: Some(6.0) };
+        let mut r = RateSpec { hz: None, bpm: None, period: Some(dflt) };
         if let Some(k) = given.first() {
             match raw.get(*k).and_then(Value::as_f64).filter(|n| *n > 0.0) {
                 Some(n) => {
@@ -179,6 +207,9 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         }
         r
     };
+    if let Generator::Lightning(l) = &mut generator {
+        l.period = rate.period.or_else(|| rate.hz.map(|h| 1.0 / h)).or_else(|| rate.bpm.map(|b| 60.0 / b)).unwrap_or(dflt);
+    }
     if fixtures.is_empty() {
         warnings.push(format!("Effect {id}: touches no fixtures"));
     }
@@ -227,6 +258,8 @@ impl EffectDef {
             }
             // Drawn by `apply_bus`.
             Generator::Recipe(_) => None,
+            // Intensity textures: see `texture`.
+            Generator::Fire(_) | Generator::Flicker(_) | Generator::Lightning(_) | Generator::Tv(_) => None,
         }
     }
 
@@ -234,6 +267,9 @@ impl EffectDef {
     pub fn apply(&self, show: &Show, state: &mut SpaceState, cycles: f64, k: f64) {
         if k <= 0.0 {
             return;
+        }
+        if self.is_texture() {
+            return self.apply_texture(show, state, cycles, k);
         }
         for f in &self.fixtures {
             let Some(fixture) = show.fixtures.get(f) else { continue };
@@ -294,10 +330,61 @@ pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
 }
 
 impl EffectDef {
+    /// Fire, flicker, lightning and TV: they shape intensity and leave the fixture's colour unless asked.
+    pub fn is_texture(&self) -> bool {
+        matches!(self.generator, Generator::Fire(_) | Generator::Flicker(_) | Generator::Lightning(_) | Generator::Tv(_))
+    }
+
+    /// Intensity over `under`, and a colour if the texture has one, for the fixture at `index` in the effect.
+    pub fn texture(&self, index: i32, cycles: f64, under: f64) -> Option<(f64, Option<Colour>)> {
+        let ((factor, colour), peak) = match &self.generator {
+            Generator::Fire(g) => (g.at(self.seed, index, cycles), None),
+            Generator::Flicker(g) => (g.at(self.seed, index, cycles), None),
+            Generator::Tv(g) => (g.at(self.seed, index, cycles), None),
+            Generator::Lightning(g) => (g.at(self.seed, index, cycles), Some(g.peak)),
+            _ => return None,
+        };
+        // Lightning lifts toward its peak, so it shows over a dark look; the others dim what is there.
+        let intensity = peak.map_or(under * factor, |peak| under + (peak - under) * factor);
+        Some((intensity, colour))
+    }
+
+    fn apply_texture(&self, show: &Show, state: &mut SpaceState, cycles: f64, k: f64) {
+        for (index, f) in self.fixtures.iter().enumerate() {
+            let Some(fixture) = show.fixtures.get(f) else { continue };
+            if !fixture.params.contains("intensity") {
+                continue;
+            }
+            let under = state.get(f).and_then(|s| s.get("intensity")).copied().unwrap_or(0.0);
+            let Some((intensity, colour)) = self.texture(index as i32, cycles, under) else { return };
+            let st = state.entry(f.clone()).or_default();
+            let mut put = |p: &str, v: f64| {
+                if !fixture.params.contains(p) {
+                    return;
+                }
+                let u = st.get(p).copied().unwrap_or(0.0);
+                let v = if self.htp && p == "intensity" { v.max(u) } else { v };
+                st.insert(p.into(), if k >= 1.0 { v } else { lerp_param(p, u, v, k) });
+            };
+            put("intensity", intensity);
+            if let Some(c) = colour {
+                put("hue", c.hue);
+                put("sat", c.sat);
+                if fixture.params.contains("hue") {
+                    st.insert("_cm".into(), cm_tag("hs"));
+                }
+            }
+        }
+    }
+
     pub fn kind(&self) -> &str {
         match &self.generator {
             Generator::ColourWave(_) => "colour_wave",
             Generator::ColourPunch(_) => "colour_punch",
+            Generator::Fire(_) => "fire",
+            Generator::Flicker(_) => "flicker",
+            Generator::Lightning(_) => "lightning",
+            Generator::Tv(_) => "tv",
             Generator::Recipe(r) => &r.kind,
         }
     }
@@ -423,4 +510,25 @@ fn compile_recipe_effect(id: &str, name: &str, raw: &Value, show: &Show, errors:
     let mut def = from_recipe(id, &recipe, show);
     def.number = raw.get("number").and_then(Value::as_f64);
     Some(def)
+}
+
+/// A setting from 0 to `max`, or `dflt` when it is left out.
+pub(crate) fn num(s: &Value, key: &str, dflt: f64, max: f64) -> Result<f64, String> {
+    match s.get(key) {
+        None => Ok(dflt),
+        Some(v) => v.as_f64().filter(|n| (0.0..=max).contains(n)).ok_or_else(|| format!("{key} must be a number from 0 to {max}")),
+    }
+}
+
+/// Repeatable 0..1 for a fixture, cycle and layer.
+pub(crate) fn hash(seed: i32, index: i32, cycle: i32, layer: i32) -> f64 {
+    hash01(&[seed, index, cycle, layer])
+}
+
+/// `hash` eased from one cycle's value to the next, so nothing steps at frame rate.
+pub(crate) fn noise(seed: i32, index: i32, layer: i32, cf: f64) -> f64 {
+    let n = cf.floor();
+    let t = cf - n;
+    let (a, b) = (hash(seed, index, n as i32, layer), hash(seed, index, n as i32 + 1, layer));
+    a + (b - a) * t * t * (3.0 - 2.0 * t)
 }

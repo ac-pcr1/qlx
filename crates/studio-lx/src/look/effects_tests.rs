@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::effects::{mix, Blend, Colour, ColourPunch, ColourWave, WaveShape};
+use super::effects::{mix, Blend, Colour, ColourPunch, ColourWave, WaveShape, Fire, Flicker, Lightning, Tv};
 use super::resolve::SpaceState;
 use super::bus::{apply_bus, BusInst};
 use super::effects::{preview::preview, rate_hz};
@@ -404,4 +404,105 @@ fn old_sections_warn_and_are_left_in_the_file() {
     }
     assert!(l.doc.get("fx").is_some() && l.doc.get("effectsBus").is_some());
     assert!(!l.show.effects.contains_key("old-wave") && !l.show.effects.contains_key("old-pulse"));
+}
+
+/// 1,000 samples over 20 cycles, the same on a second call and inside 0..1.
+fn factors(at: &dyn Fn(i32, f64) -> (f64, Option<Colour>), index: i32) -> Vec<f64> {
+    let run = || -> Vec<f64> { (0..1000).map(|i| at(index, i as f64 * 0.02).0).collect() };
+    let first = run();
+    assert_eq!(first, run(), "not repeatable");
+    assert!(first.iter().all(|f| (0.0..=1.0).contains(f)), "out of range");
+    // Nothing steps between samples this close together.
+    let fine: Vec<f64> = (0..20_000).map(|i| at(index, i as f64 * 0.001).0).collect();
+    assert!(fine.windows(2).all(|w| (w[1] - w[0]).abs() < 0.3), "steps");
+    first
+}
+
+#[test]
+fn fire_is_repeatable_and_in_range() {
+    let fire = Fire::from_settings(&json!({})).unwrap();
+    let at = |i: i32, cf: f64| fire.at(1, i, cf);
+    assert_ne!(factors(&at, 0), factors(&at, 1));
+    assert!(fire.at(1, 0, 3.5).1.is_none(), "no shift keeps the fixture's colour");
+    let still = Fire::from_settings(&json!({ "amount": 0 })).unwrap();
+    assert!(factors(&|i, cf| still.at(1, i, cf), 0).iter().all(|f| *f == 1.0));
+    let shifted = Fire::from_settings(&json!({ "shift": 40 })).unwrap().at(1, 0, 3.5).1.expect("a colour");
+    assert!((10.0..=50.0).contains(&shifted.hue), "{}", shifted.hue);
+}
+
+#[test]
+fn flicker_is_repeatable_and_in_range() {
+    let flicker = Flicker::from_settings(&json!({})).unwrap();
+    let at = |i: i32, cf: f64| flicker.at(1, i, cf);
+    let a = factors(&at, 0);
+    assert_ne!(a, factors(&at, 1));
+    assert!(a.iter().any(|f| *f < 0.9) && a.iter().any(|f| *f == 1.0), "dips some of the time");
+    let still = Flicker::from_settings(&json!({ "amount": 0 })).unwrap();
+    assert!(factors(&|i, cf| still.at(1, i, cf), 0).iter().all(|f| *f == 1.0));
+}
+
+#[test]
+fn lightning_is_repeatable_and_in_range() {
+    let strike = Lightning::from_settings(&json!({}), 6.0).unwrap();
+    let at = |i: i32, cf: f64| strike.at(1, i, cf);
+    // A 6 s cycle: sample finely enough to see the flashes.
+    let a: Vec<f64> = (0..6000).map(|i| at(0, i as f64 * 0.001).0).collect();
+    assert!(a.iter().all(|f| (0.0..=1.0).contains(f)));
+    assert_eq!(a, (0..6000).map(|i| at(3, i as f64 * 0.001).0).collect::<Vec<_>>(), "strikes together");
+    assert!(a.iter().any(|f| *f > 0.4) && a.iter().filter(|f| **f == 0.0).count() > 3000, "mostly dark between strikes");
+    let none = Lightning::from_settings(&json!({ "flashes": 0 }), 6.0).unwrap();
+    assert!((0..6000).all(|i| none.at(1, 0, i as f64 * 0.001).0 == 0.0));
+}
+
+#[test]
+fn tv_is_repeatable_and_in_range() {
+    let tv = Tv::from_settings(&json!({})).unwrap();
+    let at = |i: i32, cf: f64| tv.at(1, i, cf);
+    assert_ne!(factors(&at, 0), factors(&at, 1));
+    assert!(tv.at(1, 0, 3.5).1.is_none());
+    let still = Tv::from_settings(&json!({ "amount": 0 })).unwrap();
+    assert!(factors(&|i, cf| still.at(1, i, cf), 0).iter().all(|f| *f == 1.0));
+    assert_eq!(Tv::from_settings(&json!({ "colour": 60 })).unwrap().at(1, 0, 3.5).1.expect("a colour").sat, 60.0);
+}
+
+#[test]
+fn texture_effects_work_on_intensity_only_fixtures_and_keep_colour() {
+    for name in ["fire", "flicker", "tv"] {
+        let l = load_with(json!({ "x": { "space": "interview", "generator": name, "targets": ["back-l", "bg-1"] } }));
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        let def = &l.show.effects["x"];
+        let mut dimmed = false;
+        for step in 0..400 {
+            let mut st = state_of("back-l", &[("intensity", 80.0)]);
+            st.extend(state_of("bg-1", &[("intensity", 80.0), ("hue", 200.0), ("sat", 70.0)]));
+            def.apply(&l.show, &mut st, step as f64 * 0.05, 1.0);
+            dimmed |= st["back-l"]["intensity"] < 79.0;
+            assert!(st["back-l"]["intensity"] <= 80.0, "{name}: scales what is under");
+            assert_eq!((st["bg-1"]["hue"], st["bg-1"]["sat"]), (200.0, 70.0), "{name}: keeps the colour");
+        }
+        assert!(dimmed, "{name} did nothing");
+    }
+}
+
+#[test]
+fn lightning_lifts_a_dark_look_and_every_texture_previews() {
+    let l = load_with(json!({ "x": { "space": "interview", "generator": "lightning", "targets": ["back-l"], "settings": { "peak": 90 } } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    let mut top = 0.0_f64;
+    for step in 0..6000 {
+        let mut st = state_of("back-l", &[("intensity", 0.0)]);
+        l.show.effects["x"].apply(&l.show, &mut st, step as f64 * 0.001, 1.0);
+        top = top.max(st["back-l"]["intensity"]);
+    }
+    assert!(top > 35.0 && top <= 90.0, "{top}");
+    for (name, window) in [("fire", 6.0), ("flicker", 4.5), ("lightning", 6.0), ("tv", 15.0)] {
+        let l = load_with(json!({ "x": { "space": "interview", "generator": name, "targets": ["back-l", "back-r"] } }));
+        let p = preview(&l.show, &l.show.effects["x"]);
+        near(p.window, window, 1e-9);
+        assert_eq!(p.tracks.len(), 2, "{name}");
+        assert!(p.tracks[0].samples.iter().any(|s| (s[0] - p.tracks[0].samples[0][0]).abs() > 1.0), "{name} graph is flat");
+        // No targets yet: example places, so the pattern can be seen while setting up.
+        let l = load_with(json!({ "x": { "space": "interview", "generator": name } }));
+        assert_eq!(preview(&l.show, &l.show.effects["x"]).tracks.len(), 4, "{name}");
+    }
 }

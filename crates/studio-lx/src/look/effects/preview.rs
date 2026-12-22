@@ -45,7 +45,7 @@ pub fn preview(show: &Show, def: &EffectDef) -> Preview {
             .iter()
             .filter_map(|f| show.fixtures.get(f))
             // Colour generators only reach fixtures that can do colour.
-            .filter(|f| matches!(def.generator, Generator::Recipe(_)) || f.params.contains("hue"))
+            .filter(|f| matches!(def.generator, Generator::Recipe(_)) || def.is_texture() || f.params.contains("hue"))
             .map(|f| (f.id.clone(), f.label.clone(), def.pos.get(&f.id).copied().unwrap_or(0.0)))
             .collect()
     };
@@ -56,6 +56,9 @@ pub fn preview(show: &Show, def: &EffectDef) -> Preview {
         }
         // Random holds one value a cycle, so several are needed to see it move.
         Generator::Recipe(r) if r.fx.type_ == "random" => 8.0,
+        // Noise needs a few cycles to show its character.
+        Generator::Fire(_) | Generator::Tv(_) => 6.0,
+        Generator::Flicker(_) => 30.0,
         _ => 1.0,
     };
     let window = cycles / hz;
@@ -66,6 +69,13 @@ pub fn preview(show: &Show, def: &EffectDef) -> Preview {
         .map(|(id, label, pos)| {
             let samples = match &def.generator {
                 Generator::Recipe(r) => recipe_samples(show, &r.fx, &id, hz, step),
+                _ if def.is_texture() => {
+                    let index = def.fixtures.iter().position(|f| f == &id).unwrap_or_else(|| id.parse::<usize>().unwrap_or(1) - 1) as i32;
+                    (0..SAMPLES)
+                        .filter_map(|i| def.texture(index, i as f64 * step * hz, UNDER_INTENSITY))
+                        .map(|(intensity, c)| [intensity, c.map_or(0.0, |c| c.hue), c.map_or(0.0, |c| c.sat)])
+                        .collect()
+                }
                 _ => (0..SAMPLES)
                     .map(|i| match def.sample(i as f64 * step * hz, pos, was, UNDER_INTENSITY) {
                         Some((c, intensity)) => [intensity.unwrap_or(UNDER_INTENSITY), c.hue, c.sat],

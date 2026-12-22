@@ -97,7 +97,7 @@ async function effectEditor(port) {
     const colours = await page.locator('.fxcolour').count();
     if (errors.length || colours !== 3) throw new Error(`effect editor: colours=${colours} errors=${JSON.stringify(errors)}`);
     // Every other generator draws a graph on real targets, with nothing refused.
-    for (const g of ['pulse', 'chase', 'random', 'colour_wave']) {
+    for (const g of ['pulse', 'chase', 'random', 'fire', 'flicker', 'lightning', 'tv', 'colour_wave']) {
       await page.click('[data-action="new-effect"]');
       await redrawn();
       await page.fill('#fxtargets', 'bg-1 bg-2');
