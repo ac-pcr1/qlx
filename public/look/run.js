@@ -10,7 +10,7 @@
   const previewPending = new Map(), blackoutRequests = new Set();
   let filter = Q.store.get('qlx.play.filter') || 'all';
   // Live layers (zone D): one tab per kind the space has. The pick is kept per space in this browser.
-  const LAYERS = [['ov', 'OVERLAYS'], ['fx', 'FX'], ['bus', 'FX BUS']];
+  const LAYERS = [['ov', 'OVERLAYS'], ['fx', 'FX']];
   const layerKey = sid => `qlx.play.layer.${sid}`;
   // Channel preview (zone F): open or collapsed for every board. Default: collapsed in CONTROL ROOM.
   const previewOpen = () => {
@@ -72,7 +72,6 @@
   };
 
   const pct = v => `${Math.round(v)}%`;
-  const busKind = R => String(R?.kind || 'fx').toUpperCase();
   // A level readout that keeps its width when off: the placeholder holds the space, hidden.
   const lv = (text, room, cls = '') => h('span', { class: `lv ${cls}` + (text ? '' : ' ghost') }, text || room);
   const setLv = (el, text, room) => {
@@ -230,8 +229,7 @@
     const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived).map(([id]) => id).join(',');
     const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid).map(([id, O]) => `${id}:${O.hit ? 1 : 0}`).join(',');
     const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid).map(([id]) => id).join(',');
-    const bus = Object.entries(Q.show.bus || {}).filter(([, R]) => R.space === sid).map(([id]) => id).join(',');
-    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${bus}|${S.hasSafe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
+    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${S.hasSafe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
   }
 
   function paintBoard(el, S) {
@@ -303,7 +301,7 @@
       backBtn.title = st.back !== undefined ? `BACK to ${Q.name('look', st.back)}` : 'Nothing to go back to';
     }
 
-    for (const [kind, n] of [['ov', st.overlays?.length || 0], ['fx', st.fx?.length || 0], ['bus', st.bus?.length || 0]]) {
+    for (const [kind, n] of [['ov', st.overlays?.length || 0], ['fx', st.fx?.length || 0]]) {
       const tab = el.querySelector(`.layer-tab[data-layer="${kind}"]`);
       if (!tab) continue;
       tab.classList.toggle('live', n > 0);
@@ -319,7 +317,7 @@
 
     for (const wrap of el.querySelectorAll('.fx-controls .fxb')) {
       const btn = wrap.querySelector('button[data-run^="fx:"]');
-      const bpm = wrap.querySelector('button.mini');
+      const kill = wrap.querySelector('button.kill');
       if (!btn) continue;
       const id = btn.dataset.run.split(':')[2];
       const on = st.fx?.find(o => o.fx === id);
@@ -327,44 +325,20 @@
       const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
       btn.className = on ? 'run-layer on' : 'run-layer';
       setLv(btn.querySelector('.lv'), on && `${pct(on.level)} · ${rate}`, '100% · 0.0 HZ');
-      if (bpm) {
-        bpm.classList.toggle('ghost', !on);
-        bpm.disabled = !on;
-        if (on) bpm.removeAttribute('tabindex'); else bpm.tabIndex = -1;
-      }
-    }
-    const stopFx = el.querySelector('.fx-controls .stop-fx');
-    if (stopFx) {
-      const n = st.fx?.length || 0;
-      stopFx.disabled = !n;
-      stopFx.classList.toggle('armed', !!n);
-      stopFx.textContent = n ? `STOP ALL FX · ${n}` : 'STOP ALL FX';
-      stopFx.title = n ? `Stop all ${n} running FX now` : 'No FX running';
-      stopFx.setAttribute('aria-label', n ? `Stop all ${n} running FX` : 'Stop all FX (none running)');
-    }
-
-    for (const wrap of el.querySelectorAll('.bus-controls .fxb')) {
-      const btn = wrap.querySelector('button[data-run^="bus:"]');
-      const kill = wrap.querySelector('button.kill');
-      if (!btn) continue;
-      const id = btn.dataset.run.split(':')[2], R = Q.show.bus?.[id];
-      const on = st.bus?.find(o => o.recipe === id);
-      btn.className = on ? 'run-layer on' : 'run-layer';
-      setLv(btn.querySelector('.lv'), on && `${pct(on.level)} · ${busKind(R)}`, `100% · ${busKind(R)}`);
       if (kill) {
         kill.classList.toggle('ghost', !on);
         kill.disabled = !on;
         if (on) kill.removeAttribute('tabindex'); else kill.tabIndex = -1;
       }
     }
-    const busN = st.bus?.length || 0;
-    const busFade = el.querySelector('.bus-controls .bus-fade');
-    if (busFade) busFade.disabled = !busN;
-    const busOff = el.querySelector('.bus-controls .bus-off');
-    if (busOff) {
-      busOff.disabled = !busN;
-      busOff.classList.toggle('armed', !!busN);
-      busOff.textContent = busN ? `FX OFF · ${busN}` : 'FX OFF';
+    const fxN = st.fx?.length || 0;
+    const fxFade = el.querySelector('.fx-controls .fx-fade');
+    if (fxFade) fxFade.disabled = !fxN;
+    const fxOff = el.querySelector('.fx-controls .fx-off');
+    if (fxOff) {
+      fxOff.disabled = !fxN;
+      fxOff.classList.toggle('armed', !!fxN);
+      fxOff.textContent = fxN ? `FX OFF · ${fxN}` : 'FX OFF';
     }
     const fxgmInput = el.querySelector('.fxgm input[type=range]');
     if (fxgmInput && document.activeElement !== fxgmInput) fxgmInput.value = String(st.fxgm ?? 100);
@@ -406,10 +380,10 @@
     updateChannelPreview(S);
   }
 
-  // Zone D: OVERLAYS / FX / FX BUS as tabs over one pane slot. The selected tab is outlined (folder tab); a hidden tab
+  // Zone D: OVERLAYS / FX as tabs over one pane slot. The selected tab is outlined (folder tab); a hidden tab
   // with live layers shows a dot.
   function layers(S, st, panes) {
-    const counts = { ov: st.overlays?.length || 0, fx: st.fx?.length || 0, bus: st.bus?.length || 0 };
+    const counts = { ov: st.overlays?.length || 0, fx: st.fx?.length || 0 };
     const kinds = LAYERS.map(([kind, label], i) => ({ kind, label, pane: panes[i] })).filter(k => k.pane);
     if (!kinds.length) return null;
     const stored = Q.store.get(layerKey(S.id));
@@ -431,11 +405,11 @@
     const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived);
     const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid);
     const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid);
-    const buses = Object.entries(Q.show.bus || {}).filter(([, R]) => R.space === sid);
     const nx = next[sid];
     const live = st.look || null;
     const send = c => Q.send({ ...c, space: c.space ?? sid });
-    const busUp = id => Q.spaceState(sid).bus?.some(o => o.recipe === id && o.run?.dir !== 'out');
+    // Up means running and not already fading out: a second tap then brings it back rather than stopping it again.
+    const fxUp = id => Q.spaceState(sid).bus?.some(o => o.recipe === id && o.run?.dir !== 'out');
     const clearPreview = () => {
       delete next[sid]; delete preview[sid];
       previewPending.delete(sid);
@@ -504,52 +478,32 @@
             h('span', { class: 'fx-name' }, O.name.toUpperCase()), lv(on && pct(on.level), '100%'));
         }))) : null,
       fx:
-      fxs.length ? h('div', { class: 'sub layer-pane fx-controls', 'data-layer': 'fx' },
+      fxs.length ? h('div', { class: 'sub layer-pane fx-controls', 'data-layer': 'fx', title: 'Effects run over the look; FXGM scales them' },
         h('div', { class: 'layer-grid' }, fxs.map(([id, X]) => {
           const on = st.fx?.find(o => o.fx === id);
           const hz = Number(on?.hz);
           const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
           return h('span', { class: 'fxb' },
-            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}${X.stopOnTake ? ', stops on TAKE' : ''}`, 'data-run': `fx:${sid}:${id}`, onclick: () => send({ op: 'fx', fx: id, on: X.oneShot || !on }),
-              ...Q.contextMenu(() => libMenu('fx', id, [{ label: on ? 'STOP' : 'START', run: () => send({ op: 'fx', fx: id, on: !on }) }])) },
+            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}: tap to fire, tap again to fade out`, 'data-run': `fx:${sid}:${id}`,
+              onclick: () => send({ op: 'fx', fx: id, on: X.oneShot || !fxUp(id) }),
+              ...Q.contextMenu(() => libMenu('fx', id, [
+                { label: fxUp(id) ? 'FADE OUT' : 'FIRE', run: () => send({ op: 'fx', fx: id, on: !fxUp(id) }) },
+                ...(fxUp(id) ? [{ label: 'RATE (BPM)', run: async () => {
+                  const v = await Q.prompt(`${X.name}: rate in BPM (blank = show file rate)`, '');
+                  if (v !== null) send({ op: 'fxrate', fx: id, rate: v === '' ? null : { bpm: Number(v) } });
+                } }] : []),
+              ])) },
               h('span', { class: 'fx-name' }, X.name.toUpperCase()), lv(on && `${pct(on.level)} · ${rate}`, '100% · 0.0 HZ', 'fxlv')),
-            // The BPM key stays in the cell when the FX is off, so the row does not reflow.
-            h('button', { class: 'mini' + (on ? '' : ' ghost'), disabled: !on, tabindex: on ? null : '-1', title: 'Rate in BPM (blank = show file rate)', onclick: async () => {
-              const v = await Q.prompt(`${X.name}: rate in BPM (blank = show file rate)`, '');
-              if (v === null) return;
-              send({ op: 'fxrate', fx: id, rate: v === '' ? null : { bpm: Number(v) } });
-            } }, 'BPM'));
+            // The KILL key stays in the cell when the effect is off, so the row does not reflow.
+            h('button', { class: 'mini kill' + (on ? '' : ' ghost'), disabled: !on, tabindex: on ? null : '-1', title: 'KILL: cut this effect now (no fade)',
+              onclick: () => send({ op: 'fx', fx: id, on: false, cut: true }) }, 'KILL'));
         })),
-        h('div', { class: 'layer-acts' }, h('button', {
-          class: 'mini stop-fx' + (st.fx?.length ? ' armed' : ''),
-          disabled: !st.fx?.length,
-          title: st.fx?.length ? `Stop all ${st.fx.length} running FX now` : 'No FX running',
-          'aria-label': st.fx?.length ? `Stop all ${st.fx.length} running FX` : 'Stop all FX (none running)',
-          // cut: true — panel STOP is emergency (no OUT fade), same as STOP ALL FX!
-          onclick: () => send({ op: 'fx', fx: 'all', on: false, cut: true }),
-        }, st.fx?.length ? `STOP ALL FX · ${st.fx.length}` : 'STOP ALL FX'))) : null,
-      bus:
-      buses.length ? h('div', { class: 'sub layer-pane bus-controls', 'data-layer': 'bus', title: 'FX bus: paints over the look; FXGM rides it without touching show FX' },
-        h('div', { class: 'layer-grid' }, buses.map(([id, R]) => {
-          const on = st.bus?.find(o => o.recipe === id);
-          return h('span', { class: 'fxb' },
-            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${R.kind}${R.stopOnTake ? ', stops on TAKE' : ''}: tap to fire, tap again to fade out`, 'data-run': `bus:${sid}:${id}`,
-              onclick: () => send({ op: 'bus', recipe: id, on: R.oneShot || !busUp(id) }),
-              ...Q.contextMenu(() => [
-                { label: busUp(id) ? 'FADE OUT' : 'FIRE', run: () => send({ op: 'bus', recipe: id, on: !busUp(id) }) },
-                ...(on ? [{ label: 'KILL', danger: true, run: () => send({ op: 'bus', recipe: id, on: false, cut: true }) }] : []),
-                { label: 'EDIT', run: async () => { if (Q.mode !== 'edit' && !await Q.setMode('edit')) return; Q.go('bus'); } },
-              ]) },
-              h('span', { class: 'fx-name' }, R.name.toUpperCase()), lv(on && `${pct(on.level)} · ${busKind(R)}`, `100% · ${busKind(R)}`, 'fxlv')),
-            h('button', { class: 'mini kill' + (on ? '' : ' ghost'), disabled: !on, tabindex: on ? null : '-1', title: 'KILL: cut this recipe now (no OUT fade)',
-              onclick: () => send({ op: 'bus', recipe: id, on: false, cut: true }) }, 'KILL'));
-        })),
-        h('div', { class: 'layer-acts' }, h('button', { class: 'mini bus-fade', disabled: !st.bus?.length, title: 'Fade the whole FX bus out (each recipe\'s OUT time); the look stays',
-          onclick: () => send({ op: 'bus', recipe: 'all', on: false }) }, 'FX FADE'),
-        h('button', { class: 'mini bus-off' + (st.bus?.length ? ' armed' : ''), disabled: !st.bus?.length, title: 'Cut the whole FX bus now; the look stays',
-          onclick: () => send({ op: 'bus', recipe: 'all', on: false, cut: true }) }, st.bus?.length ? `FX OFF · ${st.bus.length}` : 'FX OFF'))) : null,
+        h('div', { class: 'layer-acts' }, h('button', { class: 'mini fx-fade', disabled: !st.fx?.length, title: 'Fade every effect out over its own OUT time; the look stays',
+          onclick: () => send({ op: 'fx', fx: 'all', on: false }) }, 'FX FADE'),
+        h('button', { class: 'mini fx-off' + (st.fx?.length ? ' armed' : ''), disabled: !st.fx?.length, title: 'Cut every effect now; the look stays',
+          onclick: () => send({ op: 'fx', fx: 'all', on: false, cut: true }) }, st.fx?.length ? `FX OFF · ${st.fx.length}` : 'FX OFF'))) : null,
       fxgm:
-      buses.length ? h('div', { class: 'gm fxgm', title: 'Effects grand master: scales the FX bus only, never show FX or the look' },
+      fxs.length ? h('div', { class: 'gm fxgm', title: 'Effects grand master: scales effects only, never the look' },
         h('span', { class: 'k' }, 'FXGM'),
         h('input', { type: 'range', min: 0, max: 100, value: st.fxgm ?? 100, 'aria-label': `${S.name} effects grand master`,
           oninput: e => gm(sid, +e.target.value, false, 'fxgm'), onchange: e => gm(sid, +e.target.value, true, 'fxgm') }),
@@ -580,13 +534,13 @@
       'aria-label': st.blackout ? `${S.name} · BLACKOUT` : null,
     }, parts.bh, parts.status,
       h('div', { class: 'play-shots' }, parts.lk, parts.go),
-      layers(S, st, [parts.ov, parts.fx, parts.bus]),
+      layers(S, st, [parts.ov, parts.fx]),
       h('div', { class: 'play-masters' }, parts.gm, parts.fxgm, parts.foot),
       channelPreview(S));
     if (section.querySelector('.play-layers')) showLayer(section, section.querySelector('.play-layers').dataset.tab);
     return section;
   }
-  // A fader drag sends at most every 80 ms, and the last value always. op: 'gm' or 'fxgm' (FX bus master).
+  // A fader drag sends at most every 80 ms, and the last value always. op: 'gm' or 'fxgm' (effects master).
   const gmT = {};
   function gm(space, level, last = false, op = 'gm') {
     const key = `${op}:${space}`;

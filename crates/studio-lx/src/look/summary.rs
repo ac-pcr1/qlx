@@ -173,7 +173,7 @@ pub fn show_summary(eng: &LookEngine, doc: &Value, show_seq: u64, warnings: &[St
     let mut fx: Map<String, Value> = Map::new();
     let mut recipes: Map<String, Value> = Map::new();
     for (id, e) in &s.effects {
-        fx.insert(id.clone(), json!({ "name": e.name, "space": e.space, "number": e.number.map(|n| n as i64), "type": e.kind(), "exclusive": e.exclusive, "stopOnTake": e.stop_on_take, "param": null }));
+        fx.insert(id.clone(), json!({ "name": e.name, "space": e.space, "number": e.number.map(super::cli_view::number), "type": e.kind(), "exclusive": e.exclusive, "param": null }));
         recipes.insert(id.clone(), json!({ "name": e.name, "space": e.space, "kind": e.kind(), "type": e.kind(), "exclusive": e.exclusive, "param": null }));
     }
 

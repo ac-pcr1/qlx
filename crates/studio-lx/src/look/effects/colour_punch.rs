@@ -45,6 +45,11 @@ impl ColourPunch {
 impl ColourPunch {
     /// The colour and envelope (0..1) at `cf` hits. None before the first, in the gap and after the last.
     pub fn at(&self, cf: f64) -> Option<(Colour, f64)> {
+        self.at_of(&self.colours, cf)
+    }
+
+    /// `at` with one fixture's own colours.
+    pub fn at_of(&self, colours: &[Colour], cf: f64) -> Option<(Colour, f64)> {
         if cf < 0.0 || (self.hits > 0 && cf >= self.hits as f64) {
             return None;
         }
@@ -59,6 +64,6 @@ impl ColourPunch {
         } else {
             return None;
         };
-        Some((self.colours[n as usize % self.colours.len()], env))
+        Some((colours[n as usize % colours.len()], env))
     }
 }

@@ -9,6 +9,9 @@ use super::fx::{positions, RateSpec, ORDERS};
 use super::params::{lerp_param, progress};
 use super::resolve::{cm_tag, SpaceState};
 use super::show::{compile_set_in, Show};
+use super::colour::{native_xy, xy_to_hs};
+use super::resolve::{cm_from_tag, FixState};
+use indexmap::IndexMap;
 use super::fx::hash01;
 
 pub mod colour_punch;
@@ -47,6 +50,8 @@ pub struct EffectDef {
     pub space: String,
     pub number: Option<f64>,
     pub generator: Generator,
+    /// Each fixture's colours, where a saved palette gives them their own.
+    pub own: HashMap<String, Vec<Colour>>,
     pub fixtures: Vec<String>,
     /// Where each fixture sits along the spread, 0..1.
     pub pos: HashMap<String, f64>,
@@ -60,7 +65,6 @@ pub struct EffectDef {
     pub htp: bool,
     pub level: f64,
     pub exclusive: Option<String>,
-    pub stop_on_take: bool,
     pub clear_bus_on_cue_go: bool,
     pub rate: RateSpec,
 }
@@ -111,6 +115,14 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
     }
     let none = Value::Object(Default::default());
     let settings = raw.get("settings").unwrap_or(&none);
+    let (settings, sources) = match palette_colours(settings, show) {
+        Ok(x) => x,
+        Err(m) => {
+            bad(m);
+            return None;
+        }
+    };
+    let settings = &settings;
     let generator = match raw.get("generator").and_then(Value::as_str).unwrap_or("") {
         "colour_wave" => ColourWave::from_settings(settings).map(Generator::ColourWave),
         "colour_punch" => ColourPunch::from_settings(settings).map(Generator::ColourPunch),
@@ -223,6 +235,11 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         space: space.into(),
         number: raw.get("number").and_then(Value::as_f64),
         generator,
+        own: if sources.iter().any(|c| matches!(c, Source::Palette(..))) {
+            fixtures.iter().map(|f| (f.clone(), sources.iter().map(|c| c.on(show, f)).collect())).collect()
+        } else {
+            HashMap::new()
+        },
         pos: positions(&fixtures, &order, seed),
         fixtures,
         spread,
@@ -235,7 +252,6 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         htp: merge == "htp",
         level,
         exclusive: raw.get("exclusive").and_then(Value::as_str).map(str::to_string),
-        stop_on_take: flag("stopOnTake"),
         clear_bus_on_cue_go: flag("clearBusOnCueGo"),
         rate,
     })
@@ -244,15 +260,15 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
 impl EffectDef {
     /// What the generator puts on the fixture at `pos` (0..1 along the spread): a colour and, if it drives level,
     /// an intensity. None leaves the fixture as it is. The output and the graph both come from here.
-    pub fn sample(&self, cycles: f64, pos: f64, was: Colour, under_intensity: f64) -> Option<(Colour, Option<f64>)> {
+    pub fn sample(&self, fixture: &str, cycles: f64, pos: f64, was: Colour, under_intensity: f64) -> Option<(Colour, Option<f64>)> {
         let lag = pos * self.spread / 100.0;
         match &self.generator {
             Generator::ColourWave(w) => {
-                let c = w.at(if w.reverse { -cycles - lag } else { cycles - lag });
+                let c = w.at_of(self.own.get(fixture).unwrap_or(&w.colours), if w.reverse { -cycles - lag } else { cycles - lag });
                 Some((c, c.intensity))
             }
             Generator::ColourPunch(p) => {
-                let (c, env) = p.at(cycles - lag)?;
+                let (c, env) = p.at_of(self.own.get(fixture).unwrap_or(&p.colours), cycles - lag)?;
                 let level = c.intensity.unwrap_or(100.0);
                 Some((mix(was, Colour { intensity: None, ..c }, env, Blend::Straight), Some(under_intensity + (level - under_intensity) * env)))
             }
@@ -278,16 +294,20 @@ impl EffectDef {
                 continue;
             }
             let under = |p: &str| state.get(f).and_then(|s| s.get(p)).copied().unwrap_or(0.0);
-            let in_hs = state.get(f).and_then(|s| s.get("_cm")).map_or(true, |t| *t == cm_tag("hs"));
-            let was = Colour { hue: under("hue"), sat: if in_hs { under("sat") } else { 0.0 }, intensity: None };
+            // What is there, in hue and saturation, so a warm white is faded from and back to as itself.
+            let was = state.get(f).map_or(Colour { hue: 0.0, sat: 0.0, intensity: None }, as_hs);
             let pos = self.pos.get(f).copied().unwrap_or(0.0);
-            let Some((colour, intensity)) = self.sample(cycles, pos, was, under("intensity")) else { continue };
+            let Some((colour, intensity)) = self.sample(f, cycles, pos, was, under("intensity")) else { continue };
             let st = state.entry(f.clone()).or_default();
             let mut put = |p: &str, v: f64| {
                 if !fixture.params.contains(p) {
                     return;
                 }
-                let u = st.get(p).copied().unwrap_or(0.0);
+                let u = match p {
+                    "hue" => was.hue,
+                    "sat" => was.sat,
+                    _ => st.get(p).copied().unwrap_or(0.0),
+                };
                 let v = if self.htp && p == "intensity" { v.max(u) } else { v };
                 st.insert(p.into(), if k >= 1.0 { v } else { lerp_param(p, u, v, k) });
             };
@@ -322,9 +342,9 @@ pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
         htp: r.merge == "htp",
         level: r.level,
         exclusive: x.exclusive.clone(),
-        stop_on_take: x.stop_on_take,
         clear_bus_on_cue_go: r.clear_bus_on_cue_go,
         rate: x.rate.clone(),
+        own: HashMap::new(),
         generator: Generator::Recipe(Box::new(r.clone())),
     }
 }
@@ -541,3 +561,77 @@ pub(crate) fn noise(seed: i32, index: i32, layer: i32, cf: f64) -> f64 {
     let (a, b) = (hash(seed, index, n as i32, layer), hash(seed, index, n as i32 + 1, layer));
     a + (b - a) * t * t * (3.0 - 2.0 * t)
 }
+
+/// The colour a fixture's state shows, as hue and saturation.
+fn as_hs(state: &FixState) -> Colour {
+    let cm = state.get("_cm").and_then(|t| cm_from_tag(*t));
+    let get = |p: &str| state.get(p).copied().unwrap_or(0.0);
+    if cm.is_none() || cm == Some("hs") {
+        return Colour { hue: get("hue"), sat: get("sat"), intensity: None };
+    }
+    let values = state.iter().filter(|(p, _)| p.as_str() != "_cm").map(|(p, v)| (p.to_string(), *v)).collect();
+    native_xy(cm, &values).map_or(Colour { hue: 0.0, sat: 0.0, intensity: None }, |[x, y]| {
+        let hs = xy_to_hs(x, y);
+        Colour { hue: hs.hue, sat: hs.sat, intensity: None }
+    })
+}
+
+/// Where one of an effect's colours comes from.
+enum Source {
+    Own(Value),
+    /// A saved palette, and a level that overrides the palette's own.
+    Palette(String, Option<f64>),
+}
+
+/// The colour a palette holds for one fixture's values, whether saved as hue/sat, xy or white temperature.
+fn palette_colour(values: &IndexMap<String, f64>) -> Option<Colour> {
+    let intensity = values.get("intensity").copied();
+    if let (Some(&hue), Some(&sat)) = (values.get("hue"), values.get("sat")) {
+        return Some(Colour { hue, sat, intensity });
+    }
+    let cm = values.contains_key("x").then_some("xy");
+    let values = values.iter().map(|(p, v)| (p.clone(), *v)).collect();
+    let [x, y] = native_xy(cm, &values)?;
+    let hs = xy_to_hs(x, y);
+    Some(Colour { hue: hs.hue, sat: hs.sat, intensity })
+}
+
+impl Source {
+    /// This colour as `fixture` shows it. A fixture the palette leaves out takes its first colour.
+    fn on(&self, show: &Show, fixture: &str) -> Colour {
+        let mut c = match self {
+            Source::Own(v) => colours(&serde_json::json!({ "colours": [v] }), 1).map_or(Colour { hue: 0.0, sat: 0.0, intensity: None }, |c| c[0]),
+            Source::Palette(id, level) => {
+                let preset = &show.presets[id.as_str()];
+                let mine = preset.values.get(fixture).and_then(palette_colour).or_else(|| preset.values.values().find_map(palette_colour));
+                let mut c = mine.unwrap_or(Colour { hue: 0.0, sat: 0.0, intensity: None });
+                c.intensity = level.or(c.intensity);
+                c
+            }
+        };
+        c.intensity.get_or_insert(100.0);
+        c
+    }
+}
+
+/// `settings` with palette colours written out as their first colour, and where each colour came from.
+fn palette_colours(settings: &Value, show: &Show) -> Result<(Value, Vec<Source>), String> {
+    let mut out = settings.clone();
+    let mut sources = vec![];
+    for c in out.get_mut("colours").and_then(Value::as_array_mut).into_iter().flatten() {
+        let Some(id) = c.get("preset").and_then(Value::as_str).map(str::to_string) else {
+            sources.push(Source::Own(c.clone()));
+            continue;
+        };
+        let preset = show.presets.get(&id).ok_or_else(|| format!("no palette \"{id}\""))?;
+        if !preset.values.values().any(|v| palette_colour(v).is_some()) {
+            return Err(format!("palette \"{id}\" has no colour"));
+        }
+        let source = Source::Palette(id, c.get("intensity").and_then(Value::as_f64).filter(|n| (0.0..=100.0).contains(n)));
+        let first = source.on(show, "");
+        *c = serde_json::json!({ "hue": first.hue, "sat": first.sat, "intensity": first.intensity });
+        sources.push(source);
+    }
+    Ok((out, sources))
+}
+

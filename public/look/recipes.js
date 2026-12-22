@@ -63,9 +63,10 @@
   }
 
   // ---- colours ----
-  const toHex = ({ hue = 0, sat = 0 }) => {
+  // The swatch shows the level too, so a dark colour looks dark.
+  const toHex = ({ hue = 0, sat = 0, intensity = 100 }) => {
     const s = sat / 100;
-    const ch = n => { const k = (n + hue / 60) % 6; return Math.round(255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, '0'); };
+    const ch = n => { const k = (n + hue / 60) % 6; return Math.round(255 * (intensity / 100) * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, '0'); };
     return `#${ch(5)}${ch(3)}${ch(1)}`;
   };
   const fromHex = hex => {
@@ -73,7 +74,7 @@
     const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
     let hue = 0;
     if (d) hue = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    return { hue: Math.round(hue * 60), sat: max ? Math.round((d / max) * 100) : 0 };
+    return { hue: Math.round(hue * 60), sat: max ? Math.round((d / max) * 100) : 0, intensity: Math.round(max * 100) };
   };
 
   // ---- form pieces ----
@@ -94,16 +95,30 @@
     const list = draft.settings.colours ||= [];
     const min = draft.generator === 'colour_wave' ? 2 : 1;
     const move = (i, to) => change(() => { [list[i], list[to]] = [list[to], list[i]]; });
+    // Palettes that hold a colour (hue and saturation, xy or white temperature).
+    const palettes = Object.entries(bag(Q.doc?.presets)).filter(([id, P]) => !id.startsWith('_') && ['color', 'all'].includes(P?.palette ?? 'all')
+      && Object.values(bag(P?.values)).some(v => v && (v.hue != null || v.cct != null || v.x != null)));
     const rows = list.map((c, i) => {
+      const level = c.intensity ?? 100;
       const pickColour = h('input', { type: 'color', class: 'buspick', value: toHex(c), 'aria-label': `colour ${i + 1}` });
-      pickColour.addEventListener('input', () => { Object.assign(c, fromHex(pickColour.value)); touch(); });
-      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), pickColour,
+      const range = h('input', { type: 'range', min: 0, max: 100, value: level, 'aria-label': `colour ${i + 1} level slider` });
+      const box = h('input', { class: 'm fxnum', type: 'number', min: 0, max: 100, value: level, 'aria-label': `colour ${i + 1} level` });
+      const setLevel = v => { c.intensity = v; if (!c.preset) pickColour.value = toHex(c); touch(); };
+      range.addEventListener('input', () => { box.value = range.value; setLevel(Number(range.value)); });
+      box.addEventListener('input', () => { if (box.value === '') return; range.value = box.value; setLevel(Number(box.value)); });
+      pickColour.addEventListener('input', () => { Object.assign(c, fromHex(pickColour.value)); range.value = box.value = c.intensity; touch(); });
+      const source = h('select', { class: 'm', 'aria-label': `colour ${i + 1} source`, onchange: e => change(() => {
+        const keep = c.intensity ?? 100;
+        list[i] = e.target.value ? { preset: e.target.value, intensity: keep } : { hue: c.hue ?? 210, sat: c.sat ?? 100, intensity: keep };
+      }) }, h('option', { value: '', selected: !c.preset }, 'OWN COLOUR'),
+        palettes.map(([id, P]) => h('option', { value: id, selected: c.preset === id }, up(P.name || id))));
+      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), c.preset ? null : pickColour, source, range, box,
         h('button', { type: 'button', class: 'mini', disabled: i === 0, title: 'Earlier', onclick: () => move(i, i - 1) }, '▲'),
         h('button', { type: 'button', class: 'mini', disabled: i === list.length - 1, title: 'Later', onclick: () => move(i, i + 1) }, '▼'),
         h('button', { type: 'button', class: 'mini danger', disabled: list.length <= min, title: 'Remove', onclick: () => change(() => list.splice(i, 1)) }, '✕'));
     });
     return field('COLOURS', h('span', { class: 'fxcolours' }, ...rows,
-      h('button', { type: 'button', class: 'mini', 'data-action': 'add-colour', onclick: () => change(() => list.push({ hue: 210, sat: 100 })) }, '+ COLOUR')));
+      h('button', { type: 'button', class: 'mini', 'data-action': 'add-colour', onclick: () => change(() => list.push({ hue: 210, sat: 100, intensity: 100 })) }, '+ COLOUR')));
   }
 
   function stepList() {
@@ -245,7 +260,7 @@
     if (r.ok) { await loadDoc(); pick(null); } else remount();
   }
   async function run(on) {
-    const r = await Q.send({ op: 'bus', space: spaceId(), recipe: selected, on });
+    const r = await Q.send({ op: 'fx', space: spaceId(), fx: selected, on });
     Q.actionResult('FX TEST', r);
   }
 
@@ -325,9 +340,7 @@
           [['ltp', 'LTP · LATEST WINS'], ['htp', 'HTP · HIGHEST INTENSITY']].map(([v, l]) => h('option', { value: v, selected: (draft.merge ?? 'ltp') === v }, l)))),
         field('NUMBER', number('number', '—'), 'library number'),
         field('STOP AFTER s', number('duration', '—'), 'blank runs until released'),
-        field('EXCLUSIVE', text('exclusive', '—'), 'one effect per name runs at a time'),
-        field('ON TAKE', h('label', { class: 'busrow' }, h('input', { type: 'checkbox', checked: !!draft.stopOnTake, onchange: e => { draft.stopOnTake = e.target.checked; touch(); } }), 'STOP ON TAKE'),
-          'RELEASE always stops effects')),
+        field('EXCLUSIVE', text('exclusive', '—'), 'one effect per name runs at a time')),
       h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
     Q.watchForm({ id: 'busrecipe', label: `EFFECT ${up(draft.name || selected)}`, scope: section, bar: head, compact: true,
       save, dirty: () => dirty, discard: () => { dirty = false; message = null; draft = null; if (!saved()[selected]) selected = null; sig = ''; } });

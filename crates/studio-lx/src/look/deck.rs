@@ -242,9 +242,11 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
         for (id, l) in o { v.insert(format!("look_{id}"), json!((st.get(s(l, "space")).map_or(false, |x| x["look"] == id.as_str())) as i32)); }
     }
     if let Some(o) = doc.get("overlays").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("overlay_{id}"), json!(on(s(l, "space"), "overlays", "overlay", id) as i32)); } }
-    if let Some(o) = doc.get("effects").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("fx_{id}"), json!(on(s(l, "space"), "fx", "fx", id) as i32)); } }
-    if let Some(o) = doc.get("effectsBus").and_then(|x| x.get("recipes")).and_then(|x| x.as_object()) {
-        for (id, l) in o { v.insert(format!("bus_{id}"), json!(on(s(l, "space"), "bus", "recipe", id) as i32)); }
+    // `bus_` is the older name for the same effect, kept so existing buttons still light.
+    for (id, l) in doc.get("effects").and_then(|x| x.as_object()).into_iter().flatten() {
+        let up = json!(on(s(l, "space"), "fx", "fx", id) as i32);
+        v.insert(format!("fx_{id}"), up.clone());
+        v.insert(format!("bus_{id}"), up);
     }
     v
 }
@@ -252,6 +254,13 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn companion_lights_effects_under_both_names() {
+        let doc = json!({ "spaces": { "main": {} }, "effects": { "w": { "space": "main", "number": 1.5 } } });
+        let st = json!({ "main": { "fx": [{ "fx": "w" }], "bus": [{ "recipe": "w" }] } });
+        let v = companion_vars(&doc, &st);
+        assert_eq!((v.get("fx_w"), v.get("bus_w")), (Some(&json!(1)), Some(&json!(1))));
+    }
     #[test]
     fn keys() {
         let doc = json!({ "spaces": { "main": { "name": "Main" } }, "looks": { "main.am": { "name": "AM", "space": "main" } } });

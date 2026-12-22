@@ -21,7 +21,10 @@ pub struct ColourWave {
 
 impl ColourWave {
     pub fn from_settings(s: &Value) -> Result<Self, String> {
-        let colours = super::colours(s, 2)?;
+        let mut colours = super::colours(s, 2)?;
+        for c in &mut colours {
+            c.intensity.get_or_insert(100.0);
+        }
         let blend = match super::word(s, "blend", "straight") {
             "straight" => Blend::Straight,
             "wheel" => Blend::Wheel,
@@ -45,7 +48,12 @@ impl ColourWave {
 impl ColourWave {
     /// The colour at `cf` cycles. One cycle passes through every colour and back to the first.
     pub fn at(&self, cf: f64) -> Colour {
-        let n = self.colours.len();
+        self.at_of(&self.colours, cf)
+    }
+
+    /// `at` with one fixture's own colours (a saved palette gives each its own).
+    pub fn at_of(&self, colours: &[Colour], cf: f64) -> Colour {
+        let n = colours.len();
         let x = (cf - cf.floor()) * n as f64;
         let i = (x.floor() as usize).min(n - 1);
         let f = match self.shape {
@@ -53,6 +61,6 @@ impl ColourWave {
             WaveShape::Linear => x - i as f64,
             WaveShape::Smooth => (1.0 - (std::f64::consts::PI * (x - i as f64)).cos()) / 2.0,
         };
-        mix(self.colours[i], self.colours[(i + 1) % n], f, self.blend)
+        mix(colours[i], colours[(i + 1) % n], f, self.blend)
     }
 }

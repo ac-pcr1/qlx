@@ -1776,3 +1776,11 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 /* Nine generators: wrap onto more lines rather than under the next field. */
 .busfield:has(#fxgenerator){grid-column:1/-1}
 #fxgenerator{flex-wrap:wrap}
+
+/* One colour a line: swatch or palette, level, order. */
+.fxcolours .fxcolour{width:100%}
+.fxcolour input[type=range]{flex:1;min-width:80px}
+.fxcolour select{width:auto}
+.busgrid>:has(>.fxcolours){grid-column:1/-1}
+.fxcolours .fxcolour{max-width:640px}
+.fxcolour input[type=number]{width:72px;flex:none}

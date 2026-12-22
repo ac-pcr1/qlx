@@ -128,7 +128,7 @@ RELEASE [ALL]   (back to HOME)
 | `BACK` | undo the last TAKE |
 | `RELEASE` | release to HOME |
 
-A TAKE clears MANUAL unless the space keeps it. Effects keep running unless set ONTAKE STOP.
+A TAKE clears MANUAL unless the space keeps it. TAKE, BACK and RELEASE end every running effect over the look's fade; `!!` (`TAKE 3!!`, `BACK!!`, `RELEASE!!`) cuts them.
 
 ### Overlays and hits
 
@@ -172,7 +172,7 @@ FX name field...
 | `STOP ALL FX!!` | cut FX in every studio now |
 | `FX pulse SHAPE SQUARE SPREAD 50` | change its shape and spread |
 
-RELEASE FX / STOP FX / STOP ALL FX stop effects in the home space (OUT fade). ! cuts that space immediately (no fade). !! cuts every space. The panel STOP ALL FX button cuts the board’s space. EFFECT/EFFECTS are accepted as FX. FX fields: WAVE CHASE RANDOM, PARAM p, SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW, LOW n, HIGH n, SIZE n, RATE n, BPM n, PERIOD t, SPREAD n, ORDER, DIRECTION, FADE n, SMOOTH n, SEED n, IN t, OUT t, PRIORITY n, DURATION t, LOOP, ONTAKE STOP|KEEP, EXCLUSIVE, STEPS ..., LABEL text.
+RELEASE FX / STOP FX / STOP ALL FX stop effects in the home space (OUT fade). ! cuts that space immediately (no fade). !! cuts every space. The panel STOP ALL FX button cuts the board’s space. EFFECT/EFFECTS are accepted as FX. FX fields: WAVE CHASE RANDOM, PARAM p, SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW, LOW n, HIGH n, SIZE n, RATE n, BPM n, PERIOD t, SPREAD n, ORDER, DIRECTION, FADE n, SMOOTH n, SEED n, IN t, OUT t, PRIORITY n, DURATION t, LOOP, EXCLUSIVE, STEPS ..., LABEL text.
 
 ### Pages: TAB n, PAGE name
 

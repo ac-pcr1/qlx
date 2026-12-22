@@ -376,7 +376,6 @@
         ['IN', raw.in != null ? `${sayNum(raw.in)}s` : null],
         ['OUT', raw.out != null ? `${sayNum(raw.out)}s` : null],
         ['RUNS', raw.duration != null ? `${sayNum(raw.duration)}s` : 'LOOPS'],
-        ['TAKE', raw.stopOnTake ? 'STOPS' : null],
         ['EXCLUSIVE', raw.exclusive ? U(raw.exclusive) : null],
         ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
       ])

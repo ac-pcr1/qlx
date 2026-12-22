@@ -200,7 +200,7 @@ impl LookEngine {
     /// dropped, BACK forgotten. Masters, SAFE, BLACKOUT, ON AIR and talent stay. A copy of the state is kept first.
     fn _reset(&mut self, cmd: &Value, now: f64) -> ExecResult {
         if cmd.get("confirm").map_or(true, |c| !crate::util::truthy(c)) {
-            let question = "RESET STATE \u{b7} PROGRAMMER, MANUAL, OVERLAYS, FX, BUS TO HOME?".to_string();
+            let question = "RESET STATE \u{b7} PROGRAMMER, MANUAL, OVERLAYS, FX TO HOME?".to_string();
             let mut c2 = cmd.clone();
             c2["confirm"] = json!(true);
             return ExecResult { ok: false, message: question.clone(), ignored: false, ask: Some(json!({ "question": question, "options": [{ "label": "RESET", "cmd": c2 }] })) };
@@ -208,7 +208,7 @@ impl LookEngine {
         let kept = match &self.on_reset { Some(h) => match h(&self.state_json()) { Ok(f) => Some(f), Err(m) => return fail(m) }, None => None };
         let spaces: Vec<String> = self.runtime.spaces.keys().cloned().collect();
         for s in spaces {
-            self.release(&s, now);
+            self.release(&s, now, false);
             let rt = self.rt(&s);
             rt.parked.clear();
             rt.prev = None;
@@ -563,7 +563,7 @@ impl LookEngine {
             "fire" => {
                 let look = cmd.get("look").and_then(|v| v.as_str()).unwrap_or("");
                 let fade = cmd.get("fade").and_then(|v| v.as_f64());
-                self.fire(look, at, fade)
+                self.fire(look, at, fade, cmd.get("cutFx") == Some(&Value::Bool(true)))
             }
             "overlay" => {
                 let on = cmd.get("on").and_then(|v| v.as_bool()).unwrap_or(true);
@@ -577,7 +577,7 @@ impl LookEngine {
             "release" => {
                 let space = cmd.get("space").and_then(|v| v.as_str()).unwrap_or("");
                 for s in self.spaces_of(space) {
-                    self.release(&s, at);
+                    self.release(&s, at, cmd.get("cutFx") == Some(&Value::Bool(true)));
                 }
                 ok_msg(format!("RELEASED {}", space.to_uppercase()))
             }
@@ -699,7 +699,7 @@ impl LookEngine {
         r
     }
 
-    fn fire(&mut self, look_id: &str, now: f64, fade: Option<f64>) -> ExecResult {
+    fn fire(&mut self, look_id: &str, now: f64, fade: Option<f64>, cut_fx: bool) -> ExecResult {
         let Some(lk_) = self.show.looks.get(look_id).cloned() else {
             return fail(format!("NO LOOK {look_id}"));
         };
@@ -715,8 +715,8 @@ impl LookEngine {
         let retake = self.rt_ref(&lk_.space).and_then(|rt| rt.base.as_ref()).and_then(|b| b.look.as_deref()) == Some(look_id);
         let auto = self.cur_auto;
         let fade_len = self.look_fade(&lk_, fade);
-        // A new look leaves effects running; re-taking the live one stops them.
-        let n_fx = self.release_effects(&lk_.space, now, retake, auto, fade_len);
+        // A look change ends every effect with it.
+        let n_fx = self.release_effects(&lk_.space, now, auto && !retake, if cut_fx { 0.0 } else { fade_len });
         let (n_ov, n_tal) = self.release_layers(&lk_.space, now, retake, auto, fade_len);
         let rt = self.rt(&lk_.space);
         rt.prev = Some(rt.base.as_ref().and_then(|b| b.look.clone()));
@@ -781,7 +781,7 @@ impl LookEngine {
         }
     }
 
-    fn release(&mut self, space: &str, now: f64) {
+    fn release(&mut self, space: &str, now: f64, cut_fx: bool) {
         let snap = self.snapshot(space, now);
         let rel_overlays: Vec<(usize, f64)> = {
             let rt = self.runtime.spaces.get(space);
@@ -830,7 +830,7 @@ impl LookEngine {
             Some(super::params::TimingVal::Split { up, down }) => down.or(*up).unwrap_or(0.0),
             _ => 0.0,
         };
-        self.release_effects(space, now, true, false, fade);
+        self.release_effects(space, now, false, if cut_fx { 0.0 } else { fade });
     }
 
     fn back(&mut self, cmd: &Value, now: f64) -> ExecResult {
@@ -865,8 +865,8 @@ impl LookEngine {
             };
             let auto = self.cur_auto;
             self.release_layers(&s, now, false, auto, fade_cmd.unwrap_or(back_fade));
-            // Back to an empty stage releases the look, so effects go with it.
-            self.release_effects(&s, now, to.is_none(), auto, fade_cmd.unwrap_or(back_fade));
+            let fx_fade = if cmd.get("cutFx") == Some(&Value::Bool(true)) { 0.0 } else { fade_cmd.unwrap_or(back_fade) };
+            self.release_effects(&s, now, auto && to.is_some(), fx_fade);
             let rt = self.rt(&s);
             rt.prev = Some(rt.base.as_ref().and_then(|b| b.look.clone()));
             rt.base = Some(BaseRec {
@@ -1175,10 +1175,10 @@ impl LookEngine {
         }
     }
 
-    /// Release running effects in a space; `every` false takes only those marked stopOnTake, and not the surface hits
-    /// an automation take keeps.
-    fn release_effects(&mut self, space: &str, now: f64, every: bool, auto: bool, fade: f64) -> usize {
-        let keep_hits = auto && self.manual_after_auto && !every;
+    /// End the running effects in a space over `fade` seconds. `keep_hits` spares the surface hits an automation
+    /// take keeps (MANUAL AFTER AUTO).
+    fn release_effects(&mut self, space: &str, now: f64, keep_hits: bool, fade: f64) -> usize {
+        let keep_hits = keep_hits && self.manual_after_auto;
         let show = &self.show;
         let Some(rt) = self.runtime.spaces.get_mut(space) else { return 0 };
         let mut n = 0;
@@ -1186,7 +1186,7 @@ impl LookEngine {
         // Effects already stopping on their own OUT are included: they must not outlast the look either.
         for i in rt.bus.iter_mut().filter(|i| i.let_go.is_none()) {
             let Some(def) = show.effects.get(&i.recipe) else { continue };
-            if !(every || def.stop_on_take) || keep_hits && kept.iter().any(|(f, r, a)| *f && r == &i.recipe && *a == i.at as u64) {
+            if keep_hits && kept.iter().any(|(f, r, a)| *f && r == &i.recipe && *a == i.at as u64) {
                 continue;
             }
             let level = bus_inst_level(def, i, now);

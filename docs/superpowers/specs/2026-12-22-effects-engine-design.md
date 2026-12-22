@@ -4,11 +4,11 @@ Status: approved by AC, 2026-12-22. The demonstration centres on Colour Wave and
 
 ## Intent
 
-QLX's effects are a work in progress. The effects bus stays: effects run over whatever look is on air, with their own master. Behind it, build one new engine that takes the good ideas from DMX Core 100: named generators with their own sliders, and a graph that shows what an effect will do before it reaches the rig. QLX stays a broadcast controller driven by automation.
+QLX's effects are a work in progress. The old effects bus becomes the one effects layer, called FX: effects run over the look on air, with their own master, until the look changes. Behind it, build one new engine that takes the good ideas from DMX Core 100: named generators with their own sliders, and a graph that shows what an effect will do before it reaches the rig. QLX stays a broadcast controller driven by automation.
 
 ## Goals
 
-- Every effect runs on the effects bus. The separate show FX (wave, chase, random) goes away; bus recipes (pulse, wash, chase) become effects of the new engine.
+- There is one kind of effect and one list of them, FX. The separate show FX (wave, chase, random) goes away; bus recipes (pulse, wash, chase) become effects of the new engine.
 - First use: colour waves, and colour punches for special events (a local team's win, the Super Bowl).
 - Room for other venues to get different effects by adding generators.
 - A graph that redraws as sliders move and matches the real output.
@@ -62,9 +62,11 @@ Saved in the show under `effects`, edited in one place, undoable:
 | `spread`, `order` | Phase offset across the targets |
 | `in`, `out`, `duration` | Fade in, fade out, stop by itself (empty loops) |
 | `priority`, `merge` | Stacking; HTP or LTP |
-| `exclusive`, `stopOnTake` | As today |
+| `exclusive` | As today |
 
-`RELEASE` stops every running effect. No effect outlives a released look (AC, 2026-12-22), so `survive` is dropped. A new take leaves effects running unless `stopOnTake` is set.
+`RELEASE` stops every running effect. No effect outlives a released look (AC, 2026-12-22), so `survive` is dropped. A take or BACK ends every effect too, with the look's fade; `!!` cuts them; `stopOnTake` has no effect (AC, 2026-12-22). Overlays leave effects alone.
+
+Colour Wave and Colour Punch colours are hue and saturation or a saved palette (`{ "preset": id }`), each with its own level (default 100). A palette is read per fixture; a fixture it leaves out takes its first colour.
 
 Targets are saved with the effect, as today. Running one effect on whatever is selected is not in this version.
 
@@ -105,7 +107,7 @@ Each generator is a pure function in Rust: settings, seed, fixture position and 
 
 ### Running
 
-The effects bus holds the one list of running effects per space; the show FX list is removed. The FX grand master (`FXGM`) scales all of them. TEST in the editor runs the saved effect on stage, as it does now.
+Each space holds one list of running effects; the show FX list is removed. The FX grand master (`FXGM`) scales all of them. TEST in the editor runs the saved effect on stage, as it does now.
 
 ### Controls
 

@@ -77,7 +77,7 @@ pub fn preview(show: &Show, def: &EffectDef) -> Preview {
                         .collect()
                 }
                 _ => (0..SAMPLES)
-                    .map(|i| match def.sample(i as f64 * step * hz, pos, was, UNDER_INTENSITY) {
+                    .map(|i| match def.sample(&id, i as f64 * step * hz, pos, was, UNDER_INTENSITY) {
                         Some((c, intensity)) => [intensity.unwrap_or(UNDER_INTENSITY), c.hue, c.sat],
                         None => [UNDER_INTENSITY, 0.0, 0.0],
                     })

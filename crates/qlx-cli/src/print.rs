@@ -76,10 +76,11 @@ pub fn print_command(show: &Value, cmd: &Value, ctx: &PCtx) -> String {
     let num_pre = |id: &str| if numeric_id(id) { pre.clone() } else { String::new() };
     let op = s(&cmd["op"]);
     let on_false = cmd["on"] == false;
+    let cut_fx = if cmd["cutFx"] == true { "!!" } else { "" };
     match op {
-        "fire" => format!("{}TAKE {}{}", num_pre(s(&cmd["look"])), object_text(show, "look", s(&cmd["look"]), None, None), if cmd["fade"].is_null() { String::new() } else { format!(" TIME {}", fv(&cmd["fade"])) }),
+        "fire" => format!("{}TAKE {}{}{cut_fx}", num_pre(s(&cmd["look"])), object_text(show, "look", s(&cmd["look"]), None, None), if cmd["fade"].is_null() { String::new() } else { format!(" TIME {}", fv(&cmd["fade"])) }),
         "overlay" => format!("{}{} {}", num_pre(s(&cmd["overlay"])), if on_false { "RELEASE" } else { "TAKE" }, object_text(show, "overlay", s(&cmd["overlay"]), None, None)),
-        "release" => format!("{pre}RELEASE{all}"),
+        "release" => format!("{pre}RELEASE{all}{cut_fx}"),
         "fx" => {
             let bang = if cmd["cut"].as_bool().unwrap_or(false) { if sp == "all" { "!!" } else { "!" } } else { "" };
             if s(&cmd["fx"]) == "all" {
@@ -97,7 +98,7 @@ pub fn print_command(show: &Value, cmd: &Value, ctx: &PCtx) -> String {
         }
         "fxgm" | "gm" => format!("{pre}{}{all} {}{}", if op == "gm" { "GM" } else { "FXGM" }, if cmd["level"].as_f64() == Some(100.0) { "FULL".to_string() } else { fv(&cmd["level"]) }, if cmd["time"].is_null() { String::new() } else { format!(" TIME {}", fv(&cmd["time"])) }),
         "buskill" => format!("{pre}KILL BUS {}", js_str(&cmd["id"])),
-        "back" => format!("{pre}BACK{all}{}", if cmd["fade"].is_null() { String::new() } else { format!(" TIME {}", fv(&cmd["fade"])) }),
+        "back" => format!("{pre}BACK{all}{}{cut_fx}", if cmd["fade"].is_null() { String::new() } else { format!(" TIME {}", fv(&cmd["fade"])) }),
         "panic" => format!("{pre}SAFE{all}{}", if on_false { " OFF" } else { "" }),
         "blackout" => format!("{pre}BLACKOUT{all}{}", if on_false { " OFF" } else { "" }),
         "onair" => format!("{pre}ONAIR{all}{}", if cmd["on"].as_bool().unwrap_or(false) { "" } else { " OFF" }),

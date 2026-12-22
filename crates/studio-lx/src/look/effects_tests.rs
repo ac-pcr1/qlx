@@ -273,21 +273,6 @@ fn release_stops_every_effect() {
 }
 
 #[test]
-fn a_new_take_leaves_effects_unless_stop_on_take() {
-    let mut fx = both();
-    fx["team-punch"]["stopOnTake"] = json!(true);
-    fx["team-punch"]["settings"]["hits"] = json!(0);
-    let (clock, mut e) = rig_with(fx);
-    take(&mut e, "team-wave");
-    take(&mut e, "team-punch");
-    e.exec(&json!({ "op": "fire", "look": "night" }));
-    clock.at(20_000.0);
-    let rows = e.status(None)["interview"]["bus"].clone();
-    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
-    assert_eq!(rows[0]["recipe"], "team-wave");
-}
-
-#[test]
 fn retaking_the_live_look_stops_effects() {
     let (clock, mut e) = rig_with(both());
     take(&mut e, "team-wave");
@@ -527,8 +512,7 @@ fn a_trigger_or_kiosk_key_naming_an_old_effect_does_not_stop_the_show_loading() 
 
 #[test]
 fn effects_fade_out_with_the_released_look() {
-    let mut fx = both();
-    fx["team-wave"]["stopOnTake"] = json!(true);
+    let fx = both();
     let (clock, mut e) = rig_with(fx);
     take(&mut e, "team-wave");
     clock.at(11_000.0);
@@ -607,4 +591,92 @@ fn starter_effects_load_and_include_a_wave_and_a_punch() {
     for kind in ["colour_wave", "colour_punch"] {
         assert!(l.show.effects.values().any(|e| e.kind() == kind && !e.fixtures.is_empty()), "no {kind}");
     }
+}
+
+#[test]
+fn a_look_take_or_back_ends_every_effect_with_the_look() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    clock.at(11_000.0);
+    e.exec(&json!({ "op": "fire", "look": "night", "fade": 4 }));
+    clock.at(12_000.0);
+    assert_eq!(bus_rows(&e), 1, "still fading");
+    clock.at(15_100.0);
+    assert_eq!(bus_rows(&e), 0, "take");
+    take(&mut e, "team-wave");
+    e.exec(&json!({ "op": "back", "space": "interview", "fade": 2 }));
+    clock.at(17_200.0);
+    assert_eq!(bus_rows(&e), 0, "back");
+}
+
+#[test]
+fn a_double_bang_take_cuts_effects() {
+    for op in ["fire", "back", "release"] {
+        let (_clock, mut e) = rig_with(both());
+        e.exec(&json!({ "op": "fire", "look": "night" }));
+        take(&mut e, "team-wave");
+        e.exec(&json!({ "op": op, "look": "day", "space": "interview", "cutFx": true }));
+        assert_eq!(bus_rows(&e), 0, "{op}");
+    }
+}
+
+#[test]
+fn a_wave_carries_level_with_colour() {
+    let l = load_with(json!({ "w": { "space": "interview", "generator": "colour_wave", "targets": ["bg-1"], "spread": 0,
+        "settings": { "shape": "linear", "colours": [{ "hue": 0, "sat": 100, "intensity": 80 }, { "hue": 240, "sat": 100, "intensity": 20 }] } },
+        "d": { "space": "interview", "generator": "colour_wave", "targets": ["bg-1"], "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 240, "sat": 100 }] } } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    let at = |id: &str, cycles: f64| {
+        let mut st = state_of("bg-1", &[("intensity", 0.0), ("hue", 0.0), ("sat", 0.0)]);
+        l.show.effects[id].apply(&l.show, &mut st, cycles, 1.0);
+        st["bg-1"]["intensity"]
+    };
+    near(at("w", 0.0), 80.0, 0.001);
+    near(at("w", 0.25), 50.0, 0.001);
+    near(at("w", 0.5), 20.0, 0.001);
+    near(at("d", 0.0), 100.0, 0.001);
+}
+
+fn with_palette(effects: Value) -> ShowLoad {
+    let mut doc = sample_doc();
+    doc["presets"]["team"] = json!({ "name": "Team", "palette": "color", "values": { "bg-1": { "hue": 120, "sat": 90 }, "bg-2": { "cct": 3200 } } });
+    let mut own = effects;
+    own["win"] = doc["effects"]["win"].clone();
+    doc["effects"] = own;
+    load_show(doc)
+}
+
+#[test]
+fn wave_and_punch_take_their_colours_from_a_saved_palette() {
+    let effect = |g: &str, preset: &str| json!({ "space": "interview", "generator": g, "targets": ["bg-1", "bg-2", "bg-3"], "spread": 0,
+        "settings": { "colours": [{ "preset": preset }, { "preset": preset }], "attack": 0 } });
+    for g in ["colour_wave", "colour_punch"] {
+        let l = with_palette(json!({ "x": effect(g, "team") }));
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        let mut st = SpaceState::new();
+        for f in ["bg-1", "bg-2", "bg-3"] {
+            st.extend(state_of(f, &[("intensity", 30.0), ("hue", 0.0), ("sat", 0.0)]));
+        }
+        l.show.effects["x"].apply(&l.show, &mut st, 0.05, 1.0);
+        near(st["bg-1"]["hue"], 120.0, 0.001);
+        near(st["bg-1"]["sat"], 90.0, 0.001);
+        // A white-temperature entry comes across as the matching warm colour.
+        assert!((10.0..60.0).contains(&st["bg-2"]["hue"]) && st["bg-2"]["sat"] > 20.0, "{:?}", st["bg-2"]);
+        // A fixture the palette leaves out takes its first colour.
+        near(st["bg-3"]["hue"], 120.0, 0.001);
+        assert!(preview(&l.show, &l.show.effects["x"]).tracks.iter().any(|t| (t.samples[5][1] - 120.0).abs() < 0.001));
+    }
+    assert!(with_palette(json!({ "x": effect("colour_wave", "nope") })).errors.iter().any(|e| e.contains("nope")));
+}
+
+#[test]
+fn a_punch_over_warm_white_fades_back_without_changing_colour_on_the_way() {
+    let l = one_punch("bg-1");
+    let mut st = state_of("bg-1", &[("intensity", 40.0), ("cct", 3200.0), ("_cm", super::resolve::cm_tag("cct"))]);
+    // Nearly over: the envelope is at about 2%.
+    l.show.effects["p"].apply(&l.show, &mut st, 0.89, 1.0);
+    let [x, y] = super::colour::cct_to_xy(3200.0, 0.0);
+    let warm = super::colour::xy_to_hs(x, y);
+    near(st["bg-1"]["hue"], warm.hue, 3.0);
+    near(st["bg-1"]["sat"], warm.sat, 3.0);
 }

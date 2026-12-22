@@ -96,6 +96,26 @@ async function effectEditor(port) {
     await page.waitForSelector('svg.fxgraph path.fxline', { timeout: 8000 });
     const colours = await page.locator('.fxcolour').count();
     if (errors.length || colours !== 3) throw new Error(`effect editor: colours=${colours} errors=${JSON.stringify(errors)}`);
+    // Each colour has a level and can come from a saved palette; a dark pick stays dark.
+    const level = page.locator('.fxcolour input[type=number][aria-label="colour 1 level"]');
+    await page.locator('.fxcolour input[type=color]').first().evaluate(el => { el.value = '#000000'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    if (await level.inputValue() !== '0') throw new Error(`effect editor: black gave level ${await level.inputValue()}`);
+    await page.selectOption('.fxcolour select[aria-label="colour 2 source"]', 'bg-blue');
+    await redrawn();
+    await page.click('[data-action="save-effect"]');
+    await page.waitForFunction(() => document.querySelector('[data-action="save-effect"]')?.disabled, null, { timeout: 8000 });
+    const stored = await page.evaluate(async () => (await (await fetch('/api/show')).json()));
+    const saved = JSON.stringify((stored.show || stored).effects['goal-punch'].settings.colours);
+    if (!saved.includes('"preset":"bg-blue"') || !saved.includes('"intensity":0')) throw new Error(`effect editor saved ${saved}`);
+    // One FX list on RUN: nothing called a bus.
+    await page.evaluate(async () => { await window.QLX.setMode('run'); window.QLX.go('playback'); });
+    await redrawn();
+    await page.waitForSelector('.layer-tab[data-layer="fx"]', { timeout: 8000 });
+    const tabs = await page.locator('.layer-tab .lt').allInnerTexts();
+    if (tabs.some(x => /BUS/i.test(x)) || await page.locator('[data-run^="bus:"]').count()) throw new Error(`RUN still has a bus list: ${tabs}`);
+    await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
+    await page.click('.busitem[data-effect="goal-punch"]');
+    await redrawn();
     for (const f of ['number', 'duration', 'exclusive', 'merge']) {
       if (!await page.locator(`.busgrid [aria-label="${f}"]`).count()) throw new Error(`effect editor: no ${f} field`);
     }

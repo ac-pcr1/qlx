@@ -21,7 +21,7 @@ pub fn api_preview(eng: &LookEngine, space: &str, look: Option<&str>) -> Value {
         next.overlays.clear(); next.bus.clear(); next.manual.clear(); next.programmer.clear();
     } else {
         if sp_.manual_on_take != "keep" { next.manual.clear(); }
-        next.bus.retain(|i| !eng.show.effects.get(&i.recipe).map_or(false, |x| x.stop_on_take));
+        next.bus.clear();
     }
     let r = resolve_space(&eng.show, sp_, &next, now, &ResolveOpts { preview: true, ..ResolveOpts::default() });
     let cur = resolve_space(&eng.show, sp_, rt0, now, &ResolveOpts::default());

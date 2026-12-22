@@ -8,6 +8,11 @@ fn array_index(k: &str) -> Option<u64> {
     if k == "0" || (!k.is_empty() && !k.starts_with('0') && k.bytes().all(|c| c.is_ascii_digit())) { k.parse().ok().filter(|n| *n < 4_294_967_295) } else { None }
 }
 
+/// A library number as it was typed: 2 stays 2, 1.5 stays 1.5.
+pub(super) fn number(n: f64) -> Value {
+    if n.fract() == 0.0 { json!(n as i64) } else { json!(n) }
+}
+
 /// Whole-number keys first, ascending; the rest in the order given.
 pub(super) fn js_order(items: Vec<(String, Value)>) -> Value {
     let (mut nums, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|(k, _)| array_index(k).is_some());
@@ -41,7 +46,7 @@ pub fn parse_view(eng: &LookEngine, doc: &Value) -> Value {
         (id.clone(), json!({ "id": id, "name": l.name, "space": l.space, "number": r.get("number").cloned().unwrap_or(Value::Null), "archived": r["archived"] == true }))
     }).collect());
     let overlays = js_order(s.overlays.iter().map(|(id, o)| (id.clone(), json!({ "id": id, "name": o.name, "space": o.space, "number": raw(doc, "overlays", id).get("number").cloned().unwrap_or(Value::Null) }))).collect());
-    let effects = || s.effects.iter().map(|(id, e)| (id.clone(), json!({ "id": id, "name": e.name, "space": e.space, "number": e.number.map(|n| n as i64) })));
+    let effects = || s.effects.iter().map(|(id, e)| (id.clone(), json!({ "id": id, "name": e.name, "space": e.space, "number": e.number.map(number) })));
     let fx = js_order(effects().collect());
     let recipes = js_order(effects().collect());
     json!({ "name": s.name, "spaces": spaces, "fixtures": fixtures, "groups": groups, "presets": presets, "looks": looks, "overlays": overlays, "fx": fx,

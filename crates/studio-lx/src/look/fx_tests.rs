@@ -175,7 +175,7 @@ fn random_bg_flicker_deterministic() {
 }
 
 #[test]
-fn stop_on_take_and_exclusive() {
+fn a_take_ends_effects_and_exclusive() {
     let (clock, mut e) = day_rig();
     e.exec(&json!({ "op": "fx", "fx": "win", "on": true }));
     e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": true }));
@@ -208,10 +208,10 @@ fn stop_on_take_and_exclusive() {
     e.exec(&json!({ "op": "fire", "look": "night" }));
     clock.at(24_000.0);
     let fx = e.status(None)["interview"]["fx"].as_array().unwrap().clone();
-    // stopOnTake: leaves over the look's fade (4 s), 1 s in; back-pulse is left running
+    // Both leave over the look's fade (4 s), 1 s in.
     assert_eq!(fx.iter().find(|f| f["fx"] == "win").unwrap()["level"], 75);
     let running: Vec<_> = e.rt_ref("interview").unwrap().bus.iter().filter(|i| i.rel.is_none()).map(|i| i.recipe.clone()).collect();
-    assert_eq!(running, vec!["back-pulse".to_string()]);
+    assert!(running.is_empty(), "{running:?}");
 
     // exclusive
     let (clock, mut e) = day_rig();
@@ -295,18 +295,15 @@ fn live_fx(e: &LookEngine) -> usize {
 }
 
 #[test]
-fn look_change_releases_only_stop_on_take_effects_and_retake_releases_all() {
+fn every_look_change_ends_every_effect() {
     let (clock, mut e) = day_rig();
     e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": true }));
     e.exec(&json!({ "op": "fx", "fx": "win", "on": true }));
     assert_eq!(live_fx(&e), 2);
     clock.at(11_000.0);
     let r = e.exec(&json!({ "op": "fire", "look": "night" }));
-    assert!(r.message.contains("RELEASED 0 OVL 1 FX 0 TALENT"), "{}", r.message);
-    assert_eq!(live_fx(&e), 1, "back-pulse stays");
-    clock.at(12_000.0);
-    e.exec(&json!({ "op": "fire", "look": "night" }));
-    assert_eq!(live_fx(&e), 0, "re-take releases every effect");
+    assert!(r.message.contains("RELEASED 0 OVL 2 FX 0 TALENT"), "{}", r.message);
+    assert_eq!(live_fx(&e), 0);
 }
 
 #[test]

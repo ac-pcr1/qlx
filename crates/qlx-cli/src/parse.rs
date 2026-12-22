@@ -125,7 +125,13 @@ impl<'a> P<'a> {
         true
     }
 
-    fn out(&self, c: Vec<Value>) -> Value {
+    fn out(&self, mut c: Vec<Value>) -> Value {
+        // A look change ends effects over the look's fade; `!!` cuts them.
+        if self.bangs >= 2 {
+            for cmd in c.iter_mut().filter(|x| matches!(x["op"].as_str(), Some("fire" | "back" | "release"))) {
+                cmd["cutFx"] = json!(true);
+            }
+        }
         let commands: Vec<Value> = if self.force {
             c.into_iter().map(|mut cmd| {
                 if cmd["op"] != "fx" || cmd["on"] != false { return cmd; }
@@ -1055,6 +1061,15 @@ mod tests {
             "looks": { "day": { "id": "day", "name": "Day", "space": "main", "number": 1 } }, "overlays": {}, "fx": {}, "groups": {}, "presets": {}, "effectsBus": { "recipes": {} } })
     }
     fn ctx() -> Ctx { Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() } }
+    #[test]
+    fn a_double_bang_on_a_look_change_cuts_effects() {
+        for (line, echo) in [("TAKE day !!", "TAKE LOOK day!!"), ("BACK!!", "BACK!!"), ("RELEASE !!", "RELEASE!!")] {
+            let r = parse(line, &ctx(), &show());
+            assert_eq!(r["commands"][0]["cutFx"], json!(true), "{line}: {r}");
+            assert_eq!(r["echo"], echo, "{line}");
+        }
+        assert!(parse("TAKE day !", &ctx(), &show())["commands"][0].get("cutFx").is_none());
+    }
     #[test]
     fn take_and_set() {
         let r = parse("take day time 3", &ctx(), &show());

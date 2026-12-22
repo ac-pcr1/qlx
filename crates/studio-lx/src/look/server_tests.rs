@@ -1213,3 +1213,17 @@ fn the_graph_refuses_an_oversized_effect() {
     let (_, r) = s.request("POST", "/api/fx/preview", Some(json!({ "effect": { "space": "interview", "generator": "chase", "targets": ["bg-1"], "settings": { "steps": steps } } })));
     assert_eq!(r["ok"], false, "{}", r.to_string().chars().take(200).collect::<String>());
 }
+
+#[test]
+fn effect_numbers_keep_their_decimal_point() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let effect = json!({ "name": "Half", "space": "interview", "generator": "colour_punch", "number": 1.5, "targets": ["bg-1"], "settings": { "colours": [{ "hue": 1, "sat": 100 }] } });
+    let r = run(json!({ "op": "effect", "id": "half", "effect": effect }));
+    assert_eq!(r["ok"], true, "{r}");
+    let (_, body) = s.request("GET", "/api/look", None);
+    assert_eq!(body["show"]["fx"]["half"]["number"], json!(1.5));
+    let r = s.request("POST", "/api/cmd", Some(json!({ "client": "test", "line": "TAKE FX 1.5" }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+}
