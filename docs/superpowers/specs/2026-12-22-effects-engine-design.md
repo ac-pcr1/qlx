@@ -4,12 +4,13 @@ Status: draft for AC's approval. 2026-12-22.
 
 ## Intent
 
-QLX's effects are a work in progress. Replace them with one effect system that takes the good ideas from DMX Core 100: named generators with their own sliders, and a graph that shows what an effect will do before it reaches the rig. QLX stays a broadcast controller driven by automation.
+QLX's effects are a work in progress. The effects bus stays: effects run over whatever look is on air, with their own master. Behind it, build one new engine that takes the good ideas from DMX Core 100: named generators with their own sliders, and a graph that shows what an effect will do before it reaches the rig. QLX stays a broadcast controller driven by automation.
 
 ## Goals
 
-- One effect system in place of today's two: show FX (wave, chase, random) and FX bus recipes (pulse, wash, chase).
-- Ready-made generators usable on a set: Fire, Flicker, Lightning, TV.
+- Every effect runs on the effects bus. The separate show FX (wave, chase, random) goes away; bus recipes (pulse, wash, chase) become effects of the new engine.
+- First use: colour waves, and colour punches for special events (a local team's win, the Super Bowl).
+- Room for other venues to get different effects by adding generators.
 - A graph that redraws as sliders move and matches the real output.
 - Operators and automation start and stop effects the way they do now.
 - The A/B pair draws the same frame.
@@ -44,7 +45,7 @@ QLX's effects are a work in progress. Replace them with one effect system that t
 
 AC picked C: existing effects do not need to be kept, which removes most of the reason to prefer B.
 
-`RATE FX` sets speed for every generator; for Lightning that is how often it strikes.
+`RATE FX` sets speed for every generator; for a punch that is how fast the hits repeat.
 
 ## Design
 
@@ -67,52 +68,55 @@ Targets are saved with the effect, as today. Running one effect on whatever is s
 
 ### Generators
 
-| Generator | Sliders | Changes |
-|---|---|---|
-| Wave | parameter, shape, low/high or size, speed | one parameter |
-| Chase | steps (levels, colour or palettes), crossfade, direction, speed | what the steps hold |
-| Random | parameter, low/high or size, smoothing, speed | one parameter |
-| Fire | amount, speed, warmth shift | intensity; colour optionally |
-| Flicker | amount, speed, how often it dips | intensity |
-| Lightning | strikes per minute, flashes per strike, decay, peak | intensity |
-| TV | amount, scene length, colour amount | intensity; colour optionally |
+First, for the KGO show:
 
-Pulse becomes Wave on intensity. Wash becomes Wave on hue, or Chase. Fixtures lacking a parameter are skipped for it. Intensity-only generators keep the fixture's own colour.
+| Generator | Sliders |
+|---|---|
+| Colour Wave | 2 or more colours, blend (straight across, or round the colour wheel), shape, speed, spread, direction |
+| Colour Punch | 1 or more colours, number of hits, attack, hold, decay, time between hits, spread |
+
+**Colour Wave** takes a list of colours, so two team colours can alternate without passing through colours in between. Loops until released.
+
+**Colour Punch** is a hit: it comes up over the look and any running wave, plays its count, and releases to what was underneath without a `RELEASE`. A count of 0 repeats until released. It defaults to a higher priority than a wave.
+
+Also carried over, so nothing the bus does today is lost: Pulse (intensity) and Chase (steps). Fixtures that cannot do colour are left alone by the colour generators.
+
+Later, when a venue asks: Random, Fire, Flicker, Lightning, TV. They are not part of this build.
 
 ### One calculation
 
 Each generator is a pure function in Rust: settings, seed, fixture position and time in; values out. The output loop and the graph both call it. The browser does no effect arithmetic.
 
 - `POST /api/fx/preview` takes an unsaved effect and returns sampled values for a time window. It changes nothing and sends no DMX.
-- The panel draws level against time as a graph, with a colour strip under it when the effect changes colour. A marker sweeps while previewing.
+- The panel draws level against time as a graph, and, for colour effects, a colour strip per target over the same time window. For a punch the window covers all its hits and the release. A marker sweeps while previewing.
 - The graph shows up to four of the targets, so spread is visible.
 
 ### Running
 
-One list of running effects per space replaces the show FX list and the FX bus list. The FX grand master (`FXGM`) scales all of them. TEST in the editor runs the saved effect on stage, as it does now.
+The effects bus holds the one list of running effects per space; the show FX list is removed. The FX grand master (`FXGM`) scales all of them. TEST in the editor runs the saved effect on stage, as it does now.
 
 ### Controls
 
-`TAKE FX`, `RELEASE FX`, `STOP ALL FX`, `RATE FX`, `RECORD FX` and `FXGM` keep their words. `BUS name` stays as an alias of `TAKE FX` / `RELEASE FX`, so existing triggers and keys work when an effect has the same name. Stream Deck, Companion export, kiosk and phone pages list the new effects.
+`TAKE FX`, `RELEASE FX`, `STOP ALL FX`, `RATE FX`, `RECORD FX` and `FXGM` keep their words. `BUS name` keeps working, the same as `TAKE FX` / `RELEASE FX`, so existing triggers and keys work when an effect has the same name. Stream Deck, Companion export, kiosk and phone pages list the new effects.
 
 ### Old show data
 
-A show that still has `fx` or `effectsBus` loads. Those sections are ignored with a warning and left in the file as they are; nothing reads them. Looks, overlays, groups and palettes are untouched. The sample show and demos get new effects.
+A show that still has `fx` or `effectsBus` loads. Those sections are ignored with a warning and left in the file as they are; nothing reads them. Looks, overlays, groups and palettes are untouched. The sample show and demos get new effects, including one wave and one punch.
 
 ## Testing
 
 - Each generator: same inputs give the same output; output stays within range; rate change does not jump.
+- A punch releases by itself and leaves the look, and any wave under it, as it was.
 - Preview samples equal the engine's frame values at the same times.
 - Two copies of the pair draw the same frame for each generator.
 - Command parser corpus updated for the changed effect lines.
-- Browser check of the editor and graph. Real fixtures are needed to judge whether Fire, TV and Lightning look right.
+- Browser check of the editor and graph. Real fixtures are needed to judge how waves and punches look, including on camera.
 
 ## Build order
 
-1. Generator interface, with Wave, Chase and Random.
+1. Generator interface, with Colour Wave and Colour Punch on the existing bus.
 2. Preview route and graph editor.
-3. Running list, commands and triggers moved over; old code removed.
-4. Fire, Flicker, Lightning, TV, one at a time.
+3. Pulse and Chase moved over, commands and triggers checked, show FX and old code removed.
 
 ## Left to the builder
 
