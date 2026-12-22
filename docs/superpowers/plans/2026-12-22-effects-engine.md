@@ -59,14 +59,14 @@ All paths under `crates/studio-lx/src/look/` unless given in full.
 - Produces:
   - `mix::Colour { hue: f64, sat: f64, intensity: Option<f64> }`
   - `mix::Blend { Straight, Wheel }`, `mix::mix(a: Colour, b: Colour, f: f64, blend: Blend) -> Colour`. `Straight` mixes full-value RGB and returns hue/sat; `Wheel` uses `lerp_param("hue", ..)` and linear sat.
-  - `EffectDef { id, name, space: String, number: Option<f64>, generator: Generator, fixtures: Vec<String>, pos: HashMap<String,f64>, spread: f64, order: String, seed: i32, inn: f64, out: f64, duration: Option<f64>, priority: i64, htp: bool, level: f64, exclusive: Option<String>, stop_on_take: bool, survive: bool, clear_bus_on_cue_go: bool, rate: RateSpec }`
+  - `EffectDef { id, name, space: String, number: Option<f64>, generator: Generator, fixtures: Vec<String>, pos: HashMap<String,f64>, spread: f64, order: String, seed: i32, inn: f64, out: f64, duration: Option<f64>, priority: i64, htp: bool, level: f64, exclusive: Option<String>, stop_on_take: bool, clear_bus_on_cue_go: bool, rate: RateSpec }`
   - `enum Generator { ColourWave(ColourWave), ColourPunch(ColourPunch) }` (more variants added later)
   - `ColourWave { colours: Vec<Colour>, blend: Blend, shape: WaveShape /* Smooth, Linear, Step */, reverse: bool }`
   - `ColourPunch { colours: Vec<Colour>, hits: u32, attack: f64, hold: f64, decay: f64, gap: f64 }` with `period() -> f64`
   - `effects::compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>) -> Option<EffectDef>`
   - `Show.effects: IndexMap<String, EffectDef>`
 
-Show JSON (`effects.<id>`): `name, number, space, generator ("colour_wave" | "colour_punch"), settings, targets, spread, order, in, out, duration, priority, merge ("htp"|"ltp"), level, seed, exclusive, stopOnTake, survive, clearBusOnCueGo, rate|bpm|period`.
+Show JSON (`effects.<id>`): `name, number, space, generator ("colour_wave" | "colour_punch"), settings, targets, spread, order, in, out, duration, priority, merge ("htp"|"ltp"), level, seed, exclusive, stopOnTake, clearBusOnCueGo, rate|bpm|period`.
 Settings: wave `colours, blend ("straight"|"wheel"), shape ("smooth"|"linear"|"step"), direction ("forward"|"reverse")`; punch `colours, hits, attack, hold, decay, gap`. A colour is `{hue, sat, intensity?}`.
 Defaults: wave period 6, blend straight, shape smooth, spread 100, priority 0. Punch hits 3, attack 0.05, hold 0.2, decay 0.6, gap 0.15, spread 0, priority 100, out 0.5, colour intensity 100. A punch's rate is `period: attack+hold+decay+gap`; `rate`/`bpm`/`period` in the file are ignored for it.
 
@@ -184,7 +184,7 @@ Write `apply_punch_to` and the body of the last test against a sample fixture wh
   - Ops `{"op":"bus","recipe":id,"on":bool}` and `{"op":"fx","fx":id,"on":bool}` both reach any effect in `Show.effects`; `fxrate` re-anchors it; `fx:"all"` stops all bus entries.
   - `cli_view` and `summary` list every effect under both `fx` and `effectsBus.recipes`; `show.js` does the same with id, name, space and number only. Status keeps `bus` rows and also lists them under `fx` as `{fx, level, hz, run}`.
 
-Release rules (show FX rules now apply to everything): TAKE releases `stopOnTake` entries; RELEASE releases all without `survive`; RESET STATE releases all.
+Release rules: TAKE releases `stopOnTake` entries only; RELEASE and RESET STATE release **every** effect, including kept surface hits and punches. There is no `survive` for effects: omit the field from `EffectDef`, and ignore it if present.
 
 - [ ] **Step 1: Write the failing tests.** `rig_with(effects)` = `day_rig` on the doc from `load_with`.
 
@@ -224,11 +224,11 @@ fn deleting_or_editing_a_running_effect_does_not_panic() {
     // reload with the effect removed: no bus rows; reload with one colour instead of two: still resolves.
 }
 ```
-Also add `release_drops_effects_without_survive`.
+Also add `release_stops_every_effect` (a wave with `"survive": true` and a punch are both gone after RELEASE and its fade).
 
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement. `TAKE FX` on an effect already running and not releasing is still ignored for waves; for a punch with `hits > 0` it replaces the instance with a fresh one (`p0 = 0`). Messages for op `fx` keep the `FX <NAME> ...` wording, op `bus` keeps `BUS <NAME> ...`.
-- [ ] **Step 4:** `cargo test --workspace --locked` → PASS (existing bus and FX tests unchanged except any that assumed RELEASE leaves bus effects running; update those to set `survive`).
+- [ ] **Step 4:** `cargo test --workspace --locked` → PASS (existing bus and FX tests unchanged except any that assumed RELEASE leaves bus effects running; update those to the new rule).
 - [ ] **Step 5:** Commit `feat(effects): run effects on the bus`.
 
 ---

@@ -62,7 +62,9 @@ Saved in the show under `effects`, edited in one place, undoable:
 | `spread`, `order` | Phase offset across the targets |
 | `in`, `out`, `duration` | Fade in, fade out, stop by itself (empty loops) |
 | `priority`, `merge` | Stacking; HTP or LTP |
-| `exclusive`, `stopOnTake`, `survive` | As today |
+| `exclusive`, `stopOnTake` | As today |
+
+`RELEASE` stops every running effect. No effect outlives a released look (AC, 2026-12-22), so `survive` is dropped. A new take leaves effects running unless `stopOnTake` is set.
 
 Targets are saved with the effect, as today. Running one effect on whatever is selected is not in this version.
 
