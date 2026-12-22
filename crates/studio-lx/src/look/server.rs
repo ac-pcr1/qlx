@@ -225,6 +225,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         ..
     } = loaded;
     let mut engine = LookEngine::new(show);
+    engine.recordings.set_dir(sibling(&show_path, "recordings"));
     let persist = Arc::new(super::persist::Persist::new(&show_path, &base_of(&show_path), opts.persist, opts.state_file.clone(), opts.log_file.clone(), opts.no_log_file));
     {
         let p = persist.clone();
@@ -2013,6 +2014,11 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let role = sh.pair.lock().unwrap().as_ref().map(|p| super::peer::role_name(p.role()));
             (200, json!({ "ok": true, "node": cfg["node"], "role": role, "version": VERSION, "show": name, "peer": cfg["peer"], "instance": sh.instance, "host": super::pair::hostname() }))
         }
+        "POST /api/peer/recording" => {
+            if !super::pair::key_matches(ctx.pair_key.as_deref(), sh.pair_cfg.lock().unwrap()["key"].as_str().unwrap_or("")) { return (403, json!({ "ok": false, "message": "PAIR KEY" })); }
+            let lib = engine.lock().unwrap().recordings.clone();
+            match lib.raw(body["id"].as_str().unwrap_or("")) { Some(c) => (200, json!({ "ok": true, "capture": c })), None => (200, json!({ "ok": false, "message": "NO LEVELS" })) }
+        }
         "POST /api/peer/sync" | "POST /api/peer/kill" | "POST /api/peer/apply" | "POST /api/peer/promote" | "POST /api/peer/frames" | "POST /api/peer/handover" => {
             let Some(p) = sh.pair.lock().unwrap().clone() else { return (503, json!({ "ok": false, "paired": false, "message": "NOT PAIRED" })) };
             if !super::pair::key_matches(ctx.pair_key.as_deref(), sh.pair_cfg.lock().unwrap()["key"].as_str().unwrap_or("")) { return (403, json!({ "ok": false, "message": "PAIR KEY" })); }
@@ -2236,6 +2242,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 "stop" => sh.capture.stop().map(|c| format!("STOPPED {}", c["name"].as_str().unwrap_or(""))),
                 "delete" => sh.capture.delete(id).map(|_| "DELETED".to_string()),
                 "rename" => sh.capture.rename(id, name).map(|_| "RENAMED".to_string()),
+                "save" => return (200, save_recording(sh, id, name, body["space"].as_str().unwrap_or(""), is_setup(false))),
                 _ => Err("UNKNOWN OP".into()),
             };
             let mut v = sh.capture.view(None);
@@ -2901,7 +2908,7 @@ fn api_cmd(sh: &Shared, b: &Value, setup: bool) -> Value {
 }
 
 /// The show-file edits: record, update, delete, copy, move, label, fields, convert, lookchannel(s), palvalue, home, and UNDO / REDO.
-const EDIT_OPS: [&str; 15] = ["effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
+const EDIT_OPS: [&str; 16] = ["recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
 
 fn up_(s: &str) -> String { s.to_uppercase() }
 
@@ -2914,6 +2921,43 @@ fn swap_in(eng: &mut LookEngine, loaded: ShowLoad, doc: &Arc<Mutex<Value>>, show
     *doc.lock().unwrap() = loaded.doc;
     m
 }
+
+/// SAVE AS RECORDING: keep a capture's levels, then add its settings to the show.
+fn save_recording(sh: &Shared, capture: &str, name: &str, space: &str, setup: bool) -> Value {
+    let refuse = |m: &str| json!({ "ok": false, "message": m });
+    if sh.pair.lock().unwrap().as_ref().is_some_and(|p| !p.leading()) { return refuse("SAVE ON THE LEADER"); }
+    let found = sh.capture.view(Some(capture));
+    if found["ok"] != true { return refuse("NO SUCH CAPTURE"); }
+    let (lib, taken) = { let e = sh.engine.lock().unwrap(); if !e.show.spaces.contains_key(space) { return refuse("NO SUCH SPACE"); } (e.recordings.clone(), e.show.recordings.keys().cloned().collect::<Vec<_>>()) };
+    let id = (1..).map(|n| format!("rec{n}")).find(|i| !taken.contains(i) && lib.raw(i).is_none()).unwrap_or_default();
+    if let Err(m) = lib.save(&id, &found["capture"]) { return refuse(&m); }
+    let name = if name.trim().is_empty() { found["capture"]["name"].as_str().unwrap_or(&id) } else { name.trim() };
+    let cmd = json!({ "op": "recording", "id": id, "recording": { "name": name, "space": space, "fadeIn": 0, "fadeOut": 1 } });
+    let mut eng = sh.engine.lock().unwrap();
+    eng.setup = setup;
+    let r = exec_one(&mut eng, &cmd, &sh.doc, &sh.show_seq, &sh.warnings, &sh.files, "SAVE AS RECORDING", "api", false);
+    eng.setup = false;
+    if !r.ok { lib.remove(&id); }
+    json!({ "ok": r.ok, "message": r.message, "recording": id })
+}
+
+/// A paired copy asks the leader for the level data of any recording it does not have yet.
+fn fetch_recordings(sh: &Shared) {
+    let Some(pair) = sh.pair.lock().unwrap().clone() else { return };
+    let (lib, ids) = { let e = sh.engine.lock().unwrap(); (e.recordings.clone(), e.show.recordings.keys().cloned().collect::<Vec<_>>()) };
+    let missing: Vec<String> = ids.into_iter().filter(|i| lib.get(i).is_none()).collect();
+    if missing.is_empty() || FETCHING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+    thread::spawn(move || {
+        for id in missing {
+            match pair.post_peer("/api/peer/recording", &json!({ "id": id }), 10_000) {
+                Ok(v) if v["ok"] == true => { let _ = lib.save(&id, &v["capture"]); }
+                _ => break,
+            }
+        }
+        FETCHING.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+}
+static FETCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn run_edit(
     eng: &mut LookEngine,
@@ -2947,8 +2991,9 @@ fn run_edit(
         return ExecResult { ok: true, message: format!("{word}: {}", up_(if step.label.is_empty() { "EDIT" } else { &step.label })), ignored: false, ask: None };
     }
     let current = doc.lock().unwrap().clone();
-    if op == "effect" {
-        let (next, mut message) = match super::effects::effect_edit(&current, cmd) { Ok(r) => r, Err(m) => return refuse(m) };
+    if op == "effect" || op == "recording" {
+        let edit = if op == "effect" { super::effects::effect_edit } else { super::recordings::edit };
+        let (next, mut message) = match edit(&current, cmd) { Ok(r) => r, Err(m) => return refuse(m) };
         let loaded = load_show(next);
         if let Some(e) = loaded.errors.first() { return refuse(format!("REFUSED: {}", up_(e))); }
         eng.undo.push(super::engine::UndoStep { doc: current, label: message.clone(), setup: false });
@@ -3458,6 +3503,7 @@ impl super::peer::Env for ServerEnv {
             }
         }
         if let Some(rt) = snap.get("runtime") { sh.engine.lock().unwrap().load_state(rt, true); }
+        fetch_recordings(sh);
     }
     fn exec(&self, env: &Value) -> Value {
         let mut e = self.sh.engine.lock().unwrap();

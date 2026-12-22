@@ -1247,3 +1247,61 @@ fn a_companion_effect_key_fires_the_effect_and_lights() {
     let body = r["download"]["body"].as_str().unwrap();
     assert!(body.contains("fx_team-wave") && body.contains("fx_team-punch"), "keys light from the effect");
 }
+
+/// A show folder with one snapshot capture (universe 6 at 9) beside it.
+fn copy_with_capture() -> PathBuf {
+    let show = sample_copy();
+    let frame = crate::util::b64_encode(&[9u8; 512]);
+    let caps = json!({ "captures": [{ "id": "c1", "name": "Wipe", "mode": "snapshot", "cues": [{ "levels": { "6": frame } }] }] });
+    fs::write(show.parent().unwrap().join("show.captures.json"), caps.to_string()).unwrap();
+    show
+}
+
+#[test]
+fn a_capture_is_saved_edited_and_played_as_a_recording() {
+    let show = copy_with_capture();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let cmd = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let doc = || s.request("GET", "/api/show", None).1;
+    let r = s.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "c1", "name": "Intro", "space": "interview" }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    let id = r["recording"].as_str().unwrap().to_string();
+    assert_eq!(doc()["recordings"][&id]["name"], "Intro");
+    assert_eq!(s.request("POST", "/api/capture", Some(json!({ "op": "delete", "id": "c1" }))).1["ok"], true);
+    let r = cmd(json!({ "op": "rec", "rec": id, "on": true }));
+    assert_eq!(r["ok"], true, "the recording keeps its own levels: {r}");
+
+    let mut entry = doc()["recordings"][&id].clone();
+    entry["loop"] = json!(true);
+    entry["number"] = json!(7);
+    assert_eq!(cmd(json!({ "op": "recording", "id": id, "recording": entry }))["message"], "UPDATED REC INTRO");
+    assert_eq!(cmd(json!({ "op": "recording", "id": id, "recording": null }))["message"], "DELETED REC INTRO");
+    wait_for("a deleted recording stops", || s.request("GET", "/api/state", None).1["spaces"]["interview"]["rec"].is_null());
+    assert_eq!(cmd(json!({ "op": "undo" }))["ok"], true);
+    assert_eq!(cmd(json!({ "op": "rec", "rec": id, "on": true }))["ok"], true, "undo brings it back whole");
+    let bad = s.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "nope", "space": "interview" }))).1;
+    assert_eq!(bad["ok"], false);
+}
+
+#[test]
+fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
+    let (pa, pb) = (free_port(), free_port());
+    let key = "pairkey-0123456789abcdef";
+    let mk = |node: &str, port: u16, peer: u16, show: PathBuf| {
+        let mut o = LookServerOpts::for_tests(show);
+        o.port = port;
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 500, "pollMs": 100 });
+        start_look_server(o).expect("start")
+    };
+    let (show_a, show_b) = (copy_with_capture(), sample_copy());
+    let a = mk("A", pa, pb, show_a);
+    let b = mk("B", pb, pa, show_b.clone());
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    wait_for("A leads, B follows", || role(&a) == "leader" && role(&b) == "follower");
+    let r = a.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "c1", "name": "Intro", "space": "interview" }))).1;
+    let id = r["recording"].as_str().unwrap().to_string();
+    let file = show_b.parent().unwrap().join("show.recordings").join(format!("{id}.json"));
+    wait_for("the follower has the levels", || file.exists());
+    a.close();
+    b.close();
+}

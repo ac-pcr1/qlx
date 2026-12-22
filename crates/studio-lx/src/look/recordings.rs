@@ -47,6 +47,27 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>) -> 
     })
 }
 
+/// `{ op: "recording", id, recording }`: add or change a recording's settings, or delete with null. The level data
+/// is left in place, so UNDO brings a deleted one back whole.
+pub fn edit(doc: &Value, cmd: &Value) -> Result<(Value, String), String> {
+    let id = cmd.get("id").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.starts_with('_')).ok_or("REC NEEDS AN ID")?;
+    let entry = cmd.get("recording").ok_or("REC NEEDS SETTINGS, OR NULL TO DELETE")?;
+    let mut next = doc.clone();
+    let all = next.as_object_mut().ok_or("SHOW MUST BE AN OBJECT")?.entry("recordings").or_insert_with(|| Value::Object(Default::default()))
+        .as_object_mut().ok_or("\"recordings\" must be an object")?;
+    let had = all.get(id).cloned();
+    let (word, named) = if entry.is_null() {
+        let old = had.ok_or_else(|| format!("NO REC {}", id.to_uppercase()))?;
+        all.remove(id);
+        ("DELETED", old)
+    } else {
+        all.insert(id.into(), entry.clone());
+        (if had.is_some() { "UPDATED" } else { "RECORDED" }, entry.clone())
+    };
+    let name = named.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id);
+    Ok((next, format!("{word} REC {}", name.to_uppercase())))
+}
+
 /// The levels of one recording.
 pub struct Data {
     base: Levels,
