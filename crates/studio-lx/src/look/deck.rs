@@ -154,7 +154,9 @@ pub fn key_command(doc: &Value, status: &Value, key: &Value) -> Option<Value> {
         "fx" => {
             let e = &doc["effects"][s(key, "id")];
             let one_shot = e["generator"] == "colour_punch" && e["settings"]["hits"].as_u64() != Some(0);
-            json!({ "op": "fx", "space": sp, "fx": id, "on": one_shot || !live })
+            // A press during the fade-out brings it back, as on RUN.
+            let fading = st["bus"].as_array().into_iter().flatten().any(|o| o["recipe"] == id && o["run"]["dir"] == "out");
+            json!({ "op": "fx", "space": sp, "fx": id, "on": one_shot || !live || fading })
         }
         "fxstop" => json!({ "op": "fx", "space": sp, "fx": "all", "on": false }),
         "release" => json!({ "op": "release", "space": sp }),
@@ -260,6 +262,16 @@ mod tests {
         let st = json!({ "main": { "fx": [{ "fx": "w" }], "bus": [{ "recipe": "w" }] } });
         let v = companion_vars(&doc, &st);
         assert_eq!((v.get("fx_w"), v.get("bus_w")), (Some(&json!(1)), Some(&json!(1))));
+    }
+    #[test]
+    fn an_effect_key_brings_back_an_effect_that_is_fading_out() {
+        let doc = json!({ "effects": { "w": { "space": "main" } } });
+        let key = json!({ "do": "fx", "id": "w" });
+        let press = |dir: &str| {
+            let st = json!({ "main": { "fx": [{ "fx": "w" }], "bus": [{ "recipe": "w", "run": { "dir": dir } }] } });
+            key_command(&doc, &st, &key).unwrap()["on"].clone()
+        };
+        assert_eq!((press("hold"), press("out")), (json!(false), json!(true)));
     }
     #[test]
     fn keys() {
