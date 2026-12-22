@@ -23,7 +23,7 @@ pub use mix::{mix, Blend, Colour};
 pub enum Generator {
     ColourWave(ColourWave),
     ColourPunch(ColourPunch),
-    /// Pulse, chase and random, and old `effectsBus` recipes: drawn by the wave / chase / random code in `fx`.
+    /// Pulse, chase and random: drawn by the wave / chase / random code in `fx`.
     Recipe(Box<BusRecipe>),
 }
 
@@ -50,8 +50,6 @@ pub struct EffectDef {
     pub stop_on_take: bool,
     pub clear_bus_on_cue_go: bool,
     pub rate: RateSpec,
-    /// From the old `effectsBus` section, not from `effects`.
-    pub legacy: bool,
 }
 
 pub(crate) fn word<'a>(s: &'a Value, key: &str, dflt: &'a str) -> &'a str {
@@ -209,7 +207,6 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         stop_on_take: flag("stopOnTake"),
         clear_bus_on_cue_go: flag("clearBusOnCueGo"),
         rate,
-        legacy: false,
     })
 }
 
@@ -292,7 +289,6 @@ pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
         stop_on_take: x.stop_on_take,
         clear_bus_on_cue_go: r.clear_bus_on_cue_go,
         rate: x.rate.clone(),
-        legacy: true,
         generator: Generator::Recipe(Box::new(r.clone())),
     }
 }
@@ -304,10 +300,6 @@ impl EffectDef {
             Generator::ColourPunch(_) => "colour_punch",
             Generator::Recipe(r) => &r.kind,
         }
-    }
-
-    pub fn is_legacy(&self) -> bool {
-        self.legacy
     }
 
     /// A punch with a hit count: it ends by itself, and firing it again starts it over.
@@ -429,7 +421,6 @@ fn compile_recipe_effect(id: &str, name: &str, raw: &Value, show: &Show, errors:
     }
     recipe.kind = name.into();
     let mut def = from_recipe(id, &recipe, show);
-    def.legacy = false;
     def.number = raw.get("number").and_then(Value::as_f64);
     Some(def)
 }

@@ -1,4 +1,4 @@
-//! Demo shows (`examples/`), the empty show and the show wizard. Port of `demos.js` and `bus-starters.js`.
+//! Demo shows (`examples/`), the empty show and the show wizard. Port of `demos.js`, with starter effects.
 //! The list is read at run time: `examples/demos.json` if present, otherwise every `examples/*.qlx.json`.
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -141,7 +141,7 @@ pub fn empty_show(o: EmptyShow) -> Value {
     doc.insert("qlx".into(), json!(1));
     doc.insert("name".into(), json!(if name.is_empty() { "New show" } else { name }));
     doc.insert("output".into(), json!({ "rateHz": 40, "sourceName": "QLX", "priority": 100 }));
-    for k in ["spaces", "profiles", "fixtures", "groups", "presets", "looks", "overlays", "fx"] { doc.insert(k.into(), json!({})); }
+    for k in ["spaces", "profiles", "fixtures", "groups", "presets", "looks", "overlays", "effects"] { doc.insert(k.into(), json!({})); }
     doc.insert("triggers".into(), json!({ "gpi": {}, "rosstalk": {}, "closures": {} }));
     let kind = o.show_kind.trim();
     if !kind.is_empty() { doc.insert("showKind".into(), json!(kind)); }
@@ -171,33 +171,33 @@ pub fn empty_show(o: EmptyShow) -> Value {
     Value::Object(doc)
 }
 
-pub fn starter_bus_recipes(space: &str) -> Value {
+pub fn starter_effects(space: &str) -> Value {
     json!({
-        "intensity-pulse": { "name": "Intensity pulse", "space": space, "kind": "pulse", "targets": [], "param": "intensity", "shape": "sine", "low": 0, "high": 100, "period": 1.5, "spread": 0, "in": 0.5, "out": 1 },
-        "strobe-pulse": { "name": "Strobe pulse", "space": space, "kind": "pulse", "targets": [], "param": "intensity", "shape": "square", "low": 0, "high": 100, "period": 0.35, "spread": 0, "in": 0, "out": 0.25 },
-        "color-wash": { "name": "Color wash", "space": space, "kind": "wash", "targets": [], "param": "hue", "shape": "sine", "low": 200, "high": 240, "period": 18, "spread": 0, "in": 1, "out": 1.5, "exclusive": "color-wash" },
-        "step-chase": { "name": "Step chase", "space": space, "kind": "chase", "targets": [],
-            "steps": [{ "intensity": 100 }, { "intensity": 0 }, { "intensity": 100, "hue": 220, "sat": 80 }, { "intensity": 0, "weight": 0.5 }],
-            "period": 1.25, "fade": 15, "spread": 100, "direction": "forward", "in": 0.35, "out": 0.75 },
-        "rainbow-chase": { "name": "Rainbow chase", "space": space, "kind": "chase", "targets": [],
-            "steps": [{ "intensity": 100, "hue": 0, "sat": 100 }, { "intensity": 100, "hue": 120, "sat": 100 }, { "intensity": 100, "hue": 240, "sat": 100 }],
-            "period": 2, "fade": 25, "spread": 100, "direction": "forward", "in": 0.5, "out": 1 },
-        "bounce-chase": { "name": "Bounce chase", "space": space, "kind": "chase", "targets": [],
-            "steps": [{ "intensity": 100, "hue": 220, "sat": 85 }, { "intensity": 50, "hue": 220, "sat": 50 }],
-            "period": 1.5, "fade": 30, "spread": 80, "direction": "bounce", "in": 0.5, "out": 1 },
+        "intensity-pulse": { "name": "Intensity pulse", "space": space, "generator": "pulse", "period": 1.5, "spread": 0, "in": 0.5, "out": 1,
+            "settings": { "param": "intensity", "shape": "sine", "low": 0, "high": 100 } },
+        "strobe-pulse": { "name": "Strobe pulse", "space": space, "generator": "pulse", "period": 0.35, "spread": 0, "in": 0, "out": 0.25,
+            "settings": { "param": "intensity", "shape": "square", "low": 0, "high": 100 } },
+        "color-wash": { "name": "Color wash", "space": space, "generator": "pulse", "period": 18, "spread": 0, "in": 1, "out": 1.5, "exclusive": "color-wash",
+            "settings": { "param": "hue", "shape": "sine", "low": 200, "high": 240 } },
+        "step-chase": { "name": "Step chase", "space": space, "generator": "chase", "period": 1.25, "spread": 100, "in": 0.35, "out": 0.75,
+            "settings": { "steps": [{ "intensity": 100 }, { "intensity": 0 }, { "intensity": 100, "hue": 220, "sat": 80 }, { "intensity": 0, "weight": 0.5 }], "fade": 15, "direction": "forward" } },
+        "rainbow-chase": { "name": "Rainbow chase", "space": space, "generator": "chase", "period": 2, "spread": 100, "in": 0.5, "out": 1,
+            "settings": { "steps": [{ "intensity": 100, "hue": 0, "sat": 100 }, { "intensity": 100, "hue": 120, "sat": 100 }, { "intensity": 100, "hue": 240, "sat": 100 }], "fade": 25, "direction": "forward" } },
+        "bounce-chase": { "name": "Bounce chase", "space": space, "generator": "chase", "period": 1.5, "spread": 80, "in": 0.5, "out": 1,
+            "settings": { "steps": [{ "intensity": 100, "hue": 220, "sat": 85 }, { "intensity": 50, "hue": 220, "sat": 50 }], "fade": 30, "direction": "bounce" } },
     })
 }
 
-pub fn attach_starter_bus_recipes(doc: &mut Value) {
+pub fn attach_starter_effects(doc: &mut Value) {
     let ids: Vec<String> = doc.get("spaces").and_then(|s| s.as_object()).map(|m| m.keys().filter(|k| !k.starts_with('_')).cloned().collect()).unwrap_or_default();
     if ids.is_empty() { return; }
-    let mut recipes = Map::new();
+    let mut effects = Map::new();
     for sid in &ids {
-        for (id, r) in starter_bus_recipes(sid).as_object().unwrap() {
-            recipes.insert(if ids.len() > 1 { format!("{sid}__{id}") } else { id.clone() }, r.clone());
+        for (id, r) in starter_effects(sid).as_object().unwrap() {
+            effects.insert(if ids.len() > 1 { format!("{sid}__{id}") } else { id.clone() }, r.clone());
         }
     }
-    doc["effectsBus"] = json!({ "recipes": recipes });
+    doc["effects"] = Value::Object(effects);
 }
 
 fn clip(v: &Value, n: usize) -> String { v.as_str().unwrap_or("").trim().chars().take(n).collect() }
@@ -222,7 +222,7 @@ pub fn wizard_show(name: &str, show_kind: &str, location: Option<Value>, from_de
     if let Some(p) = wizard_spaces_problem(spaces) { return Err(p); }
     let mut doc = empty_show(EmptyShow { show_name, space_name: "", first_start: false, show_kind: kind, location: loc, spaces });
     doc["_about"] = json!(format!("Show wizard{}.", if kind.is_empty() { String::new() } else { format!(" ({kind})") }));
-    attach_starter_bus_recipes(&mut doc);
+    attach_starter_effects(&mut doc);
     Ok((doc, None))
 }
 

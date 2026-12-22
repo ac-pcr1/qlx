@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Effects
+- One effects section, `effects`, replaces the show file's `fx` and `effectsBus`. The old sections are ignored with a warning and left in the file.
+- New generators: COLOUR WAVE and COLOUR PUNCH. PULSE, CHASE and RANDOM carry over. Each is edited on the BUS page with a live graph.
+- RELEASE stops every effect. A new take leaves effects running unless they are marked stop-on-take; re-taking the live look, and BACK to an empty stage, stop them all. `survive` is gone for effects.
+- FXGM now scales every effect, however it was started.
+
 ### Changed
 - Setup rail: FULL or SHORT on every page (toggle on the rail, SYSTEM > PREFS > RAIL, per browser). PATCH no longer folds it alone; SHORT shows an icon and the TAB number.
 - Setup unlock: password-manager and browser autofill blocked on PIN, name and code fields; NAME field hidden until an account exists.

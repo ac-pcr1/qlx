@@ -18,10 +18,10 @@ pub fn api_preview(eng: &LookEngine, space: &str, look: Option<&str>) -> Value {
     let mut next = rt0.clone();
     next.base = Some(BaseRec { look: look.map(String::from), at: now - 864e5, from: None, fade: None, via: "take".into() });
     if look.is_none() {
-        next.overlays.clear(); next.fx.clear(); next.manual.clear(); next.programmer.clear();
+        next.overlays.clear(); next.bus.clear(); next.manual.clear(); next.programmer.clear();
     } else {
         if sp_.manual_on_take != "keep" { next.manual.clear(); }
-        next.fx.retain(|i| !eng.show.fx.get(&i.fx).map_or(false, |x| x.stop_on_take));
+        next.bus.retain(|i| !eng.show.effects.get(&i.recipe).map_or(false, |x| x.stop_on_take));
     }
     let r = resolve_space(&eng.show, sp_, &next, now, &ResolveOpts { preview: true, ..ResolveOpts::default() });
     let cur = resolve_space(&eng.show, sp_, rt0, now, &ResolveOpts::default());

@@ -28,8 +28,7 @@
 //   (LOOK n AS OVERLAY / OVERLAY n AS LOOK, program.js convert: fields only the other type has wait on the object as
 //    "asLook": { timing, archived } on an overlay or "asOverlay": { priority, merge, in, out, exclusive, hit } on a
 //    look, and come back on the move back. Neither is read here.)
-//     "fx":       { "<id>": { "name", "space", "type": "wave"|"chase"|"random", "targets": [...], ... see fx.js } },
-//     "effectsBus": { "recipes": { "<id>": { "name", "space", "kind": "pulse"|"wash"|"chase", ... fx.js fields } } },
+//     "effects": { "<id>": { "name", "space", "generator", "targets", "settings", ... } },   compiled by the engine
 //     "triggers": { "gpi": { "1": <command> }, "rosstalk": { "<exact text>": <command> }, "closures": { "3": <command> } } }
 //   (a trigger may also be a list of commands, run in order; a closure may carry "onOpen": <command or list>)
 // A <target> is a fixture id or a group id (one name space). A value is a number in physical units or
@@ -42,8 +41,6 @@
 import { normMode, modeParams } from './profile.js';
 import { PARAMS, rangeOf, classOf } from './params.js';
 import { checkCommand, PLAYBACK_OPS, ALL_OPS } from './commands.js';
-import { compileFx } from './fx.js';
-import { compileRecipe } from './bus.js';
 import { deckProblems } from './deck.js';
 import { fillLibraryNumbers, libraryNumberOk } from './library-numbers.js';
 import { compileTalent, compileTalentPositions } from './talent.js';
@@ -447,34 +444,12 @@ export function compileShow(raw) {
   });
   dupes(Object.values(show.overlays), O => O.space, 'Overlay number');
 
-  each('fx', (id, X) => {
-    const fx = compileFx(id, X, { show, err, warn, targetFixtures, compileSet: (set, space, where) => compileSet(set, space, where, null, true), checkValue });
-    if (fx) show.fx[id] = { ...fx, number: libraryNumber(X, `FX ${id}`) };
-  });
-  dupes(Object.values(show.fx), X => X.space, 'FX number');
-
-  // Live effects bus recipes (SPEC 2026-12-10): templates only; live instances are runtime.
-  const busRaw = raw.effectsBus;
-  if (busRaw != null) {
-    if (!isObj(busRaw)) err('"effectsBus" must be an object');
-    else if (busRaw.recipes != null && !isObj(busRaw.recipes)) err('"effectsBus.recipes" must be an object');
-    else {
-      const fxCtx = { show, err, warn, targetFixtures, compileSet: (set, space, where) => compileSet(set, space, where, null, true), checkValue };
-      for (const [id, R] of Object.entries(busRaw.recipes || {})) {
-        if (id.startsWith('_')) continue;
-        if (!ID.test(id)) { err(`Bus recipe id "${id}" is not a plain name`); continue; }
-        const recipe = compileRecipe(id, R, fxCtx);
-        if (recipe) show.effectsBus.recipes[id] = recipe;
-      }
-    }
-  }
-
   // Effects (`effects` section): the engine compiles them; the panel only needs to list them.
   for (const [id, E] of Object.entries(isObj(raw.effects) ? raw.effects : {})) {
     if (id.startsWith('_') || !isObj(E)) continue;
     const row = { id, name: E.name || id, space: E.space, number: E.number ?? null };
-    show.fx[id] ??= row;
-    show.effectsBus.recipes[id] ??= row;
+    show.fx[id] = row;
+    show.effectsBus.recipes[id] = row;
   }
 
   const t = raw.triggers ?? {};

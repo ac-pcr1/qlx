@@ -668,7 +668,7 @@ fn new_show_and_wizard_replace_the_show_and_keep_a_copy() {
     assert!(r["kept"].is_string());
     let (_, show) = s.request("GET", "/api/show", None);
     assert_eq!(show["name"], "W");
-    assert!(show["effectsBus"]["recipes"]["studio-1__step-chase"].is_object());
+    assert!(show["effects"]["studio-1__step-chase"].is_object());
     let (_, r) = s.request_as("POST", "/api/show/demo", Some(json!({ "id": "no-such-demo" })), ctx());
     assert_eq!(r["message"], "NO SUCH DEMO");
 }
@@ -1082,25 +1082,24 @@ fn output_command_needs_pin_asks_then_kills_and_releases() {
 }
 
 #[test]
-fn survive_is_set_on_overlays_and_fx_and_checked() {
+fn survive_is_set_on_overlays_and_checked() {
     let show = sample_copy();
     let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
     let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
     let (_, doc) = s.request("GET", "/api/show", None);
     let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
     let ov = sh["overlays"].as_object().unwrap().keys().next().unwrap().clone();
-    let fx = sh["fx"].as_object().unwrap().keys().next().unwrap().clone();
-    for (kind, id) in [("overlay", ov.as_str()), ("fx", fx.as_str())] {
+    for (kind, id) in [("overlay", ov.as_str())] {
         let r = run(json!({ "op": "fields", "kind": kind, "id": id, "set": { "survive": true } }));
         assert_eq!(r["ok"], true, "{kind} {r}");
         let (_, doc) = s.request("GET", "/api/show", None);
         let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
-        assert_eq!(sh[if kind == "fx" { "fx" } else { "overlays" }][id]["survive"], true, "{kind}");
+        assert_eq!(sh["overlays"][id]["survive"], true, "{kind}");
         let r = run(json!({ "op": "fields", "kind": kind, "id": id, "set": { "survive": false } }));
         assert_eq!(r["ok"], true, "{kind} {r}");
         let (_, doc) = s.request("GET", "/api/show", None);
         let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
-        assert!(sh[if kind == "fx" { "fx" } else { "overlays" }][id].get("survive").is_none(), "{kind}");
+        assert!(sh["overlays"][id].get("survive").is_none(), "{kind}");
     }
 }
 
@@ -1127,27 +1126,62 @@ fn effect_op_saves_and_undoes() {
     let show = sample_copy();
     let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
     let cmd = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
-    let punch = json!({ "name": "Team Punch", "space": "interview", "generator": "colour_punch", "targets": ["bg-1"],
+    let punch = json!({ "name": "Goal Punch", "space": "interview", "generator": "colour_punch", "targets": ["bg-1"],
         "settings": { "colours": [{ "hue": 30, "sat": 100 }] } });
-    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": punch }));
-    assert_eq!(r["message"], "RECORDED EFFECT TEAM PUNCH", "{r}");
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": punch }));
+    assert_eq!(r["message"], "RECORDED EFFECT GOAL PUNCH", "{r}");
     let (_, doc) = s.request("GET", "/api/show", None);
-    assert_eq!(doc["effects"]["team-punch"]["generator"], "colour_punch");
-    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": punch }));
-    assert_eq!(r["message"], "UPDATED EFFECT TEAM PUNCH");
+    assert_eq!(doc["effects"]["goal-punch"]["generator"], "colour_punch");
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": punch }));
+    assert_eq!(r["message"], "UPDATED EFFECT GOAL PUNCH");
 
     let saved = std::fs::read(&show).unwrap();
     let mut bad = punch.clone();
     bad["settings"]["colours"] = json!([]);
-    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": bad }));
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": bad }));
     assert_eq!(r["ok"], false);
-    assert!(r["message"].as_str().unwrap().starts_with("REFUSED: EFFECT TEAM-PUNCH:"), "{r}");
+    assert!(r["message"].as_str().unwrap().starts_with("REFUSED: EFFECT GOAL-PUNCH:"), "{r}");
     assert_eq!(std::fs::read(&show).unwrap(), saved);
 
-    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": null }));
-    assert_eq!(r["message"], "DELETED EFFECT TEAM PUNCH");
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": null }));
+    assert_eq!(r["message"], "DELETED EFFECT GOAL PUNCH");
     let r = cmd(json!({ "op": "undo" }));
     assert_eq!(r["ok"], true, "{r}");
     let (_, doc) = s.request("GET", "/api/show", None);
-    assert_eq!(doc["effects"]["team-punch"]["name"], "Team Punch");
+    assert_eq!(doc["effects"]["goal-punch"]["name"], "Goal Punch");
+}
+
+#[test]
+fn record_fx_writes_an_effect() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let effect = |id: &str| {
+        let (_, doc) = s.request("GET", "/api/show", None);
+        let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
+        assert!(sh.get("fx").is_none(), "no show FX section is written");
+        sh["effects"][id].clone()
+    };
+
+    let r = run(json!({ "op": "record", "mode": "record", "kind": "fx", "id": "swell", "space": "interview", "type": "wave", "param": "intensity", "targets": ["fix:bg-1"] }));
+    assert_eq!(r["ok"], true, "{r}");
+    let e = effect("swell");
+    assert_eq!((e["generator"].as_str(), e["settings"]["param"].as_str()), (Some("pulse"), Some("intensity")), "{e}");
+    assert_eq!(e["targets"], json!(["bg-1"]));
+
+    let r = run(json!({ "op": "fields", "kind": "fx", "id": "swell", "set": { "type": "chase", "spread": 50, "fade": 20 } }));
+    assert_eq!(r["ok"], true, "{r}");
+    let e = effect("swell");
+    assert_eq!(e["generator"], "chase");
+    assert_eq!((e["spread"].as_i64(), e["settings"]["fade"].as_i64()), (Some(50), Some(20)), "{e}");
+    assert!(e["settings"].get("param").is_none() && e["settings"]["steps"].is_array(), "{e}");
+
+    let r = run(json!({ "op": "fields", "kind": "fx", "id": "swell", "set": { "shape": "square" } }));
+    assert_eq!(r["ok"], false, "{r}");
+    let r = run(json!({ "op": "fields", "kind": "fx", "id": "team-wave", "set": { "param": "hue" } }));
+    assert_eq!(r["ok"], false, "{r}");
+
+    let r = run(json!({ "op": "delete", "kind": "fx", "id": "swell" }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(effect("swell").is_null());
 }

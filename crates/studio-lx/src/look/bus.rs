@@ -114,55 +114,6 @@ fn merge_json(defaults: Value, raw: &Map<String, Value>, type_: &str) -> Value {
     Value::Object(out)
 }
 
-/// Show-file recipe edit ({ op: 'recipe', id, recipe | null }).
-pub fn recipe_edit(doc: &Value, cmd: &Value) -> Result<(Value, String), String> {
-    let mut next = doc.clone();
-    let root = next
-        .as_object_mut()
-        .ok_or_else(|| "SHOW MUST BE AN OBJECT".to_string())?;
-    let bus = root
-        .entry("effectsBus")
-        .or_insert_with(|| json!({}));
-    let bus = bus.as_object_mut().ok_or_else(|| "effectsBus must be an object".to_string())?;
-    let recipes = bus
-        .entry("recipes")
-        .or_insert_with(|| json!({}));
-    let recipes = recipes
-        .as_object_mut()
-        .ok_or_else(|| "effectsBus.recipes must be an object".to_string())?;
-    let id = cmd
-        .get("id")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "MISSING RECIPE ID".to_string())?;
-    let word = cmd
-        .get("recipe")
-        .and_then(|r| r.get("name"))
-        .and_then(|v| v.as_str())
-        .or_else(|| recipes.get(id).and_then(|r| r.get("name")).and_then(|v| v.as_str()))
-        .unwrap_or(id)
-        .to_uppercase();
-    if cmd.get("recipe").map(|v| v.is_null()).unwrap_or(false) {
-        if !recipes.contains_key(id) {
-            return Err(format!("NO RECIPE {id}"));
-        }
-        recipes.remove(id);
-        return Ok((next, format!("DELETED RECIPE {word}")));
-    }
-    let Some(recipe) = cmd.get("recipe") else {
-        return Err("RECIPE MUST BE AN OBJECT OR NULL".into());
-    };
-    let is_new = !recipes.contains_key(id);
-    recipes.insert(id.to_string(), recipe.clone());
-    Ok((
-        next,
-        format!(
-            "{} RECIPE {}",
-            if is_new { "RECORDED" } else { "UPDATED" },
-            word
-        ),
-    ))
-}
-
 /// Compile one bus recipe. Callbacks mirror `compile_fx`.
 pub fn compile_recipe(
     id: &str,

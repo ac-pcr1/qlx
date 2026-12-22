@@ -7,10 +7,8 @@ use std::path::Path;
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
-use super::bus::{compile_recipe, BusRecipe};
 use super::effects::EffectDef;
-use super::fx::{compile_fx, FxDef};
-use super::params::{range_of, Timing, TimingVal, PARAMS};
+use super::params::{range_of, Timing, TimingVal};
 use super::profile::{mode_params, norm_mode, Mode};
 
 #[derive(Debug, Clone)]
@@ -129,11 +127,6 @@ pub struct OutputCfg {
     pub strobe: String,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct EffectsBus {
-    pub recipes: IndexMap<String, BusRecipe>,
-}
-
 #[derive(Debug, Clone)]
 pub struct Show {
     pub name: String,
@@ -144,8 +137,6 @@ pub struct Show {
     pub presets: IndexMap<String, Preset>,
     pub looks: IndexMap<String, Look>,
     pub overlays: IndexMap<String, Overlay>,
-    pub fx: IndexMap<String, FxDef>,
-    pub effects_bus: EffectsBus,
     pub effects: IndexMap<String, EffectDef>,
     pub talent: IndexMap<String, super::talent::Talent>,
 }
@@ -413,8 +404,6 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         presets: IndexMap::new(),
         looks: IndexMap::new(),
         overlays: IndexMap::new(),
-        fx: IndexMap::new(),
-        effects_bus: EffectsBus::default(),
         effects: IndexMap::new(),
         talent: IndexMap::new(),
     };
@@ -1001,131 +990,14 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         );
     }
 
-    // FX section
-    let fx_items: Vec<(String, Value)> = section_items(&raw, "fx", &mut errors)
-        .into_iter()
-        .map(|(id, v)| (id.to_string(), Value::Object(v.clone())))
-        .collect();
-    for (id, fx_def) in &fx_items {
-        let tf = |t: &str, where_: &str, errors: &mut Vec<String>| -> Option<Vec<String>> {
-            if show.fixtures.contains_key(t) {
-                return Some(vec![t.to_string()]);
-            }
-            if let Some(g) = show.groups.get(t) {
-                return Some(g.members.clone());
-            }
-            if raw.get("fixtures").and_then(|f| f.get(&*t)).map_or(true, |f| !crate::util::truthy(f)) && !raw_groups.contains_key(&*t) { errors.push(format!("{where_}: no fixture or group \"{t}\"")); }
-            None
-        };
-        let cs = |set: &Value,
-                  space_id: &str,
-                  where_: &str,
-                  errors: &mut Vec<String>,
-                  warnings: &mut Vec<String>|
-         -> Vec<Entry> {
-            compile_set(set, space_id, where_, None, &show, errors, warnings)
-        };
-        let cv = |where_: &str, param: &str, v: f64, errors: &mut Vec<String>| {
-            let ok_name = PARAMS.contains(&param)
-                || (param.starts_with(|c: char| c.is_ascii_lowercase())
-                    && param
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'));
-            if !ok_name {
-                errors.push(format!("{where_}: \"{param}\" is not a parameter name"));
-            }
-            let (lo, hi) = range_of(param);
-            let _ = (v, lo, hi); // out-of-range is a warning in Node; omitted here (non-fatal)
-        };
-        let mut fx = compile_fx(
-            id,
-            fx_def,
-            &show,
-            &tf,
-            &cs,
-            &cv,
-            &mut errors,
-            &mut warnings,
-            false,
-        );
-        if let Some(ref mut fx) = fx {
-            fx.number = fx_def.get("number").and_then(|v| v.as_f64()).or_else(|| {
-                Some((show.fx.len() + 1) as f64)
-            });
-            show.fx.insert(id.clone(), fx.clone());
+    // The old FX sections are replaced by `effects`; they stay in the file and do nothing.
+    for (key, inner) in [("fx", None), ("effectsBus", Some("recipes"))] {
+        let held = raw.get(key).filter(|v| !v.is_null());
+        let held = held.map(|v| inner.and_then(|k| v.get(k)).unwrap_or(v));
+        if held.map_or(false, |v| v.as_object().map_or(true, |o| !o.is_empty())) {
+            warnings.push(format!("\"{key}\" is no longer used and was ignored"));
         }
     }
-
-    // Live effects bus recipes (SPEC 2026-12-10 / Node effectsBus.recipes).
-    if let Some(bus_raw) = raw.get("effectsBus") {
-        if !bus_raw.is_object() {
-            errors.push("\"effectsBus\" must be an object".into());
-        } else if let Some(recipes) = bus_raw.get("recipes") {
-            if !recipes.is_object() {
-                errors.push("\"effectsBus.recipes\" must be an object".into());
-            } else {
-                let id_re = regex_id();
-                for (id, rec_) in recipes.as_object().unwrap() {
-                    if id.starts_with('_') {
-                        continue;
-                    }
-                    if !id_re(id) {
-                        errors.push(format!("Bus recipe id \"{id}\" is not a plain name"));
-                        continue;
-                    }
-                    let tf = |t: &str, where_: &str, errors: &mut Vec<String>| -> Option<Vec<String>> {
-                        if show.fixtures.contains_key(t) {
-                            return Some(vec![t.to_string()]);
-                        }
-                        if let Some(g) = show.groups.get(t) {
-                            return Some(g.members.clone());
-                        }
-                        if raw.get("fixtures").and_then(|f| f.get(&*t)).map_or(true, |f| !crate::util::truthy(f)) && !raw_groups.contains_key(&*t) { errors.push(format!("{where_}: no fixture or group \"{t}\"")); }
-                        None
-                    };
-                    let cs = |set: &Value,
-                              space_id: &str,
-                              where_: &str,
-                              errors: &mut Vec<String>,
-                              warnings: &mut Vec<String>|
-                     -> Vec<Entry> {
-                        compile_set(set, space_id, where_, None, &show, errors, warnings)
-                    };
-                    let cv = |where_: &str, param: &str, v: f64, errors: &mut Vec<String>| {
-                        let ok_name = PARAMS.contains(&param)
-                            || (param.starts_with(|c: char| c.is_ascii_lowercase())
-                                && param.chars().all(|c| {
-                                    c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'
-                                }));
-                        if !ok_name {
-                            errors.push(format!("{where_}: \"{param}\" is not a parameter name"));
-                        }
-                        let _ = v;
-                    };
-                    if let Some(recipe) = compile_recipe(
-                        id,
-                        rec_,
-                        &show,
-                        &tf,
-                        &cs,
-                        &cv,
-                        &mut errors,
-                        &mut warnings,
-                    ) {
-                        show.effects_bus.recipes.insert(id.clone(), recipe);
-                    }
-                }
-            }
-        }
-    }
-
-    let legacy: Vec<EffectDef> = show
-        .effects_bus
-        .recipes
-        .iter()
-        .map(|(id, r)| super::effects::from_recipe(id, r, &show))
-        .collect();
-    show.effects.extend(legacy.into_iter().map(|e| (e.id.clone(), e)));
     match raw.get("effects") {
         None | Some(Value::Null) => {}
         Some(Value::Object(all)) => {
@@ -1140,9 +1012,7 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
                 }
                 if let Some(mut e) = super::effects::compile(id, def, &show, &mut errors, &mut warnings) {
                     if e.number.is_none() {
-                        let used: Vec<f64> = show.fx.values().filter(|x| x.space == e.space).filter_map(|x| x.number)
-                            .chain(show.effects.values().filter(|x| x.space == e.space).filter_map(|x| x.number))
-                            .collect();
+                        let used: Vec<f64> = show.effects.values().filter(|x| x.space == e.space).filter_map(|x| x.number).collect();
                         e.number = Some((1..).map(f64::from).find(|n| !used.contains(n)).unwrap_or(1.0));
                     }
                     show.effects.insert(id.clone(), e);
@@ -1189,7 +1059,7 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
                 for it in k.get("items").and_then(|i| i.as_array()).into_iter().flatten() {
                     let Some(kind) = ["look", "overlay", "fx"].into_iter().find(|x| it.get(x).map_or(false, |v| !v.is_null())) else { errors.push(format!("Kiosk {id}: an item needs look, overlay or fx")); continue };
                     let r = match &it[kind] { Value::String(s) => s.clone(), o => o.to_string() };
-                    let sp = match kind { "look" => show.looks.get(&r).map(|o| o.space.clone()), "overlay" => show.overlays.get(&r).map(|o| o.space.clone()), _ => show.fx.get(&r).map(|o| o.space.clone()) };
+                    let sp = match kind { "look" => show.looks.get(&r).map(|o| o.space.clone()), "overlay" => show.overlays.get(&r).map(|o| o.space.clone()), _ => show.effects.get(&r).map(|o| o.space.clone()) };
                     match sp {
                         None => errors.push(format!("Kiosk {id}: no {kind} \"{r}\"")),
                         Some(sp) if sp != space => errors.push(format!("Kiosk {id}: {kind} {r} is in {sp}, not {space}")),

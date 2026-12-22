@@ -24,7 +24,6 @@
   const spaceId = () => Q.spaceOf()?.id;
   const bag = o => (o && typeof o === 'object' ? o : {});
   const saved = () => bag(Q.doc?.effects);
-  const legacy = () => bag(Q.doc?.effectsBus?.recipes);
   const inSpace = o => Object.entries(o).filter(([id, E]) => !id.startsWith('_') && E?.space === spaceId())
     .sort(([, a], [, b]) => String(a.name || '').localeCompare(String(b.name || '')));
   const liveOf = id => Q.spaceState(spaceId()).bus?.find(o => o.recipe === id && o.run?.dir !== 'out');
@@ -212,7 +211,7 @@
   }
   const freeId = base => {
     let id = base, n = 2;
-    while (saved()[id] || legacy()[id] || Q.show.fx?.[id]) id = `${base}-${n++}`;
+    while (saved()[id] || Q.show.fx?.[id]) id = `${base}-${n++}`;
     return id;
   };
   function create() {
@@ -249,30 +248,28 @@
   function paintHead() {
     const box = $('#bushead');
     if (!box) return;
-    const old = !draft && legacy()[selected];
-    const E = draft || old;
+    const E = draft;
     if (!E) return;
     const live = liveOf(selected);
-    const stored = !!(saved()[selected] || old);
+    const stored = !!saved()[selected];
     const punch = draft?.generator === 'colour_punch' && draft.settings.hits !== 0;
     box.replaceChildren(...[
       h('b', {}, up(E.name || selected)),
-      h('span', { class: 'tag' }, old ? 'LEGACY' : up(GENERATORS.find(g => g[0] === draft.generator)?.[1])),
+      h('span', { class: 'tag' }, up(GENERATORS.find(g => g[0] === draft.generator)?.[1])),
       live ? h('span', { class: 'tag hit' }, `LIVE ${live.level}%`) : null,
       dirty ? h('span', { class: 'tag live' }, 'UNSAVED') : null,
       h('span', { class: 'sp1' }),
       h('button', { type: 'button', class: 'mini', disabled: !stored, title: dirty ? 'Runs the saved version' : 'Run it over the look', onclick: () => run(punch || !live) }, live && !punch ? 'STOP TEST' : 'TEST'),
       punch && live ? h('button', { type: 'button', class: 'mini', onclick: () => run(false) }, 'STOP') : null,
-      old ? null : h('button', { type: 'button', class: 'mini', disabled: !saved()[selected], onclick: duplicate }, 'DUPLICATE'),
-      old ? null : h('button', { type: 'button', class: 'mini danger', onclick: remove }, saved()[selected] ? 'DELETE' : 'DISCARD'),
-      old ? null : h('button', { type: 'button', class: 'act', 'data-action': 'save-effect', disabled: !dirty, onclick: save }, 'SAVE'),
+      h('button', { type: 'button', class: 'mini', disabled: !saved()[selected], onclick: duplicate }, 'DUPLICATE'),
+      h('button', { type: 'button', class: 'mini danger', onclick: remove }, saved()[selected] ? 'DELETE' : 'DISCARD'),
+      h('button', { type: 'button', class: 'act', 'data-action': 'save-effect', disabled: !dirty, onclick: save }, 'SAVE'),
     ].filter(Boolean));
   }
 
   function editor() {
     const head = h('div', { class: 'bushead', id: 'bushead' });
     if (!draft) {
-      if (legacy()[selected]) return h('section', { class: 'busedit' }, head, h('div', { class: 'dim m pad' }, 'OLD FX BUS RECIPE · read only here. TEST runs it.'));
       return h('section', { class: 'busedit' }, h('div', { class: 'dim m pad' }, 'PICK AN EFFECT, OR + NEW EFFECT'));
     }
     draft.settings ||= {};
@@ -320,13 +317,12 @@
     const row = ([id, E], tag) => h('button', { type: 'button', class: 'busitem' + (id === selected ? ' sel' : ''), 'data-effect': id,
       onclick: () => { if (id !== selected) Q.leaving(() => pick(id)); } },
       h('span', { class: 'name' }, up(E.name || id)), h('span', { class: 'tag' }, tag), h('span', { class: 'live' }, ''));
-    const mine = inSpace(saved()), old = inSpace(legacy());
+    const mine = inSpace(saved());
     return h('aside', { class: 'buslib' },
       h('div', { class: 'k' }, `EFFECTS · ${up(Q.spaceOf()?.name)}`),
       h('div', { class: 'buslist', id: 'buslist' },
         ...mine.map(e => row(e, up(String(e[1].generator || '').replace('colour_', '')))),
-        ...old.map(e => row(e, 'LEGACY')),
-        ...(mine.length || old.length ? [] : [h('div', { class: 'dim m' }, 'NONE YET')])),
+        ...(mine.length ? [] : [h('div', { class: 'dim m' }, 'NONE YET')])),
       h('button', { type: 'button', class: 'talnew', 'data-action': 'new-effect', onclick: () => Q.leaving(create) }, '+ NEW EFFECT'));
   }
 
@@ -349,11 +345,11 @@
     render() {
       const box = $('#buspage'); if (!box) return;
       if (!Q.doc) { if (!loading) loadDoc(); box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
-      if (selected && !dirty && !saved()[selected] && !legacy()[selected]) { selected = null; draft = null; }
+      if (selected && !dirty && !saved()[selected]) { selected = null; draft = null; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
       if (selected && !draft && saved()[selected]) draft = structuredClone(saved()[selected]);
       // Rebuilt only when its shape changes; typing and sliders repaint the header and graph in place.
-      const names = [...inSpace(saved()), ...inSpace(legacy())].map(([id, E]) => `${id}:${E.name}:${E.generator || ''}`).join(',');
+      const names = inSpace(saved()).map(([id, E]) => `${id}:${E.name}:${E.generator || ''}`).join(',');
       const want = `${Q.show.seq}|${spaceId()}|${selected}|${!!draft}|${names}`;
       if (want !== sig) {
         const page = document.getElementById('page'), top = page?.scrollTop ?? 0;

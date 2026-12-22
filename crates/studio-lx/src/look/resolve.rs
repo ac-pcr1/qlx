@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use super::bus::{apply_bus, fxgm_level, BusInst};
 use super::colour::native_xy;
-use super::fx::{apply_fx, FxInst};
 use super::params::{
     class_of, class_time, cm_of, delay_of, is_strobe, lerp_param, progress, ParamClass,
 };
@@ -83,7 +82,6 @@ pub struct SpaceRuntime {
     pub base: Option<BaseRec>,
     pub prev: Option<Option<String>>,
     pub overlays: Vec<OverlayInst>,
-    pub fx: Vec<FxInst>,
     pub bus: Vec<BusInst>,
     pub bus_seq: u64,
     pub fxgm: Option<GmRec>,
@@ -116,7 +114,6 @@ pub struct Runtime {
 pub struct ResolveOpts {
     pub preview: bool,
     pub masters: bool,
-    pub fx: bool,
     pub bus: bool,
 }
 
@@ -125,7 +122,6 @@ impl Default for ResolveOpts {
         Self {
             preview: false,
             masters: true,
-            fx: true,
             bus: true,
         }
     }
@@ -450,9 +446,6 @@ pub fn resolve_space(
 ) -> SpaceState {
     let mut st = copy_state(&base_state(show, space, rt.base.as_ref(), now));
     apply_overlays(show, &mut st, &rt.overlays, now);
-    if opts.fx && !rt.fx.is_empty() {
-        apply_fx(show, &mut st, &rt.fx, now);
-    }
     super::talent::apply_talent(show, space, &mut st, &rt.talent_assign);
     if opts.bus && !rt.bus.is_empty() {
         apply_bus(show, &mut st, &rt.bus, now, fxgm_level(rt, now));

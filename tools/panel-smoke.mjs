@@ -79,7 +79,7 @@ async function effectEditor(port) {
     await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
     await page.click('[data-action="new-effect"]');
     await redrawn();
-    await page.fill('input[aria-label="name"]', 'Team Punch');
+    await page.fill('input[aria-label="name"]', 'Goal Punch');
     await page.click('#fxgenerator [data-key="colour_punch"]');
     await redrawn();
     await page.click('[data-action="add-colour"]');
@@ -88,11 +88,11 @@ async function effectEditor(port) {
     await page.press('#fxtargets', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('svg.fxgraph path.fxline').length === 3, null, { timeout: 8000 });
     await page.click('[data-action="save-effect"]');
-    await page.waitForSelector('.busitem[data-effect="team-punch"]', { timeout: 8000 });
+    await page.waitForSelector('.busitem[data-effect="goal-punch"]', { timeout: 8000 });
     await page.reload();
     await page.waitForSelector('#cmdline', { timeout: 15000 });
     await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
-    await page.click('.busitem[data-effect="team-punch"]');
+    await page.click('.busitem[data-effect="goal-punch"]');
     await page.waitForSelector('svg.fxgraph path.fxline', { timeout: 8000 });
     const colours = await page.locator('.fxcolour').count();
     if (errors.length || colours !== 3) throw new Error(`effect editor: colours=${colours} errors=${JSON.stringify(errors)}`);

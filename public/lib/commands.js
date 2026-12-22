@@ -45,7 +45,6 @@
 //   { op: 'copy', kind, id, to, number?, replace? }   { op: 'move', kind, id, number, replace? }   (a new number)
 //   { op: 'place', positions: { <fixture>: { x, y } | null } }   where fixtures sit on the STAGE plan (% of the plan),
 //        null takes one off the plan; any number of fixtures in one edit (one undo step). Changes no output.
-//   { op: 'recipe', id, recipe: { ... } | null }   an effects-bus recipe written whole (see bus.js), or null deletes it
 //   { op: 'undo' }   { op: 'redo' }   show edits only, never playback
 // Setup (milestone 4, the web UI's config pages; always needs the Setup PIN, never in a trigger):
 //   { op: 'config', section, key?, value }   section: spaces | fixtures | profiles | triggers | output.
@@ -62,8 +61,7 @@ export const LAYER_OPS = new Set(['set', 'clear', 'parked', 'reset']);
 // OSC lines are set up in advance and run without the question.
 export const CONFIRM_OVER = 50;
 export const EDIT_OPS = new Set(['record', 'delete', 'copy', 'move', 'label', 'fields', 'convert', 'lookchannel', 'lookchannels', 'config', 'home', 'palvalue', 'place', 'recipe', 'undo', 'redo']);
-export const MAX_RECIPE_JSON = 200_000;
-export const MAX_PLACE_FIXTURES = 5000;
+export export const MAX_PLACE_FIXTURES = 5000;
 export const ALL_OPS = new Set([...PLAYBACK_OPS, ...LAYER_OPS, ...EDIT_OPS]);
 export const LAYERS = ['programmer', 'manual'];
 export const KINDS = ['look', 'overlay', 'preset', 'group', 'fx'];
@@ -161,13 +159,6 @@ export function checkCommand(show, cmd) {
     case 'gm':
       return checkSpace(show, sp) || (num(cmd.level) && cmd.level >= 0 && cmd.level <= 100 ? null : 'gm level must be 0..100')
         || (cmd.time == null || (num(cmd.time) && cmd.time >= 0) ? null : 'time must be seconds');
-    case 'recipe': {
-      if (typeof cmd.id !== 'string' || !ID.test(cmd.id)) return `bad recipe id "${cmd.id}"`;
-      if (cmd.recipe === null) return show.effectsBus?.recipes?.[cmd.id] ? null : `no bus recipe "${cmd.id}"`;
-      if (!isObj(cmd.recipe)) return 'recipe must be an object, or null to delete it';
-      if (JSON.stringify(cmd.recipe).length > MAX_RECIPE_JSON) return 'recipe is too large';
-      return null;
-    }
     case 'set': {
       const e = checkSpace(show, sp, false) || (LAYERS.includes(cmd.layer) ? null : 'layer must be programmer or manual') || checkTargets(cmd.targets, true);
       if (e) return e;

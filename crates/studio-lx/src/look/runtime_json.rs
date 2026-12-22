@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 use super::engine::LookEngine;
-use super::fx::{FxAnchor, FxInst, RateSpec};
+use super::fx::{FxAnchor, RateSpec};
 use super::bus::BusInst;
 use super::resolve::{BaseRec, GmRec, LayerEntry, TimeSpec, OverlayInst, Runtime, SpaceRuntime, SpaceState};
 use super::show::EntryVal;
@@ -73,7 +73,6 @@ pub fn runtime_json(rt: &Runtime) -> Value {
             "base": base,
             "prev": r.prev.as_ref().map_or(Value::Null, |p| json!({ "look": p })),
             "overlays": r.overlays.iter().map(|i| json!({ "overlay": i.overlay, "at": i.at, "p0": i.p0, "rel": i.rel })).collect::<Vec<_>>(),
-            "fx": r.fx.iter().map(|i| { let mut o = json!({ "fx": i.fx, "at": i.at, "p0": i.p0, "rel": i.rel, "anchor": anchor_json(&i.anchor) }); if let Some(x) = &i.rate { o["rate"] = rate_json(x); } o }).collect::<Vec<_>>(),
             "bus": r.bus.iter().map(|i| { let mut o = json!({ "id": i.id, "recipe": i.recipe, "at": i.at, "p0": i.p0, "rel": i.rel, "anchor": anchor_json(&i.anchor), "level": i.level }); if let Some(x) = &i.rate { o["rate"] = rate_json(x); } o }).collect::<Vec<_>>(),
             "busSeq": r.bus_seq, "fxgm": gm_json(&r.fxgm),
             "manual": r.manual.iter().map(entry_json).collect::<Vec<_>>(),
@@ -94,7 +93,6 @@ fn space_of(v: &Value) -> SpaceRuntime {
         }),
         prev: v.get("prev").filter(|p| p.is_object()).map(|p| p.get("look").and_then(|x| x.as_str()).map(String::from)),
         overlays: list("overlays").iter().map(|i| OverlayInst { overlay: s(i, "overlay"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), out: None }).collect(),
-        fx: list("fx").iter().map(|i| FxInst { fx: s(i, "fx"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), out: None, anchor: anchor_of(&i["anchor"]), rate: i.get("rate").and_then(rate_of) }).collect(),
         bus: list("bus").iter().map(|i| BusInst { id: s(i, "id"), recipe: s(i, "recipe"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), anchor: anchor_of(&i["anchor"]), rate: i.get("rate").and_then(rate_of), level: i.get("level").and_then(|x| x.as_f64()).unwrap_or(1.0) }).collect(),
         bus_seq: v.get("busSeq").and_then(|x| x.as_u64()).unwrap_or(0),
         fxgm: v.get("fxgm").and_then(gm_of),
@@ -154,7 +152,6 @@ impl LookEngine {
             if let Some(b) = rt.base.as_mut() { if b.look.as_ref().map_or(false, |l| !show.looks.contains_key(l)) { b.look = None; } }
             if rt.prev.as_ref().and_then(|p| p.as_ref()).map_or(false, |l| !show.looks.contains_key(l)) { rt.prev = None; }
             rt.overlays.retain(|i| show.overlays.contains_key(&i.overlay));
-            rt.fx.retain(|i| show.fx.get(&i.fx).map_or(false, |x| &x.space == sid));
             rt.bus.retain(|i| show.effects.get(&i.recipe).map_or(false, |d| &d.space == sid));
             let ok = |e: &LayerEntry| show.fixtures.get(&e.f).map_or(false, |fx| fx.params.contains(&e.p)) && match &e.v {
                 EntryVal::Num(_) => true,

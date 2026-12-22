@@ -446,149 +446,227 @@
       }
     }
   },
-  "fx": {
+  "effects": {
     "back-pulse": {
       "name": "Back pulse",
       "space": "interview",
-      "type": "wave",
+      "generator": "pulse",
       "targets": [
         "backs"
       ],
-      "param": "intensity",
-      "shape": "sine",
-      "size": 20,
       "period": 2,
       "spread": 100,
       "in": 1,
-      "out": 1
+      "out": 1,
+      "settings": {
+        "param": "intensity",
+        "shape": "sine",
+        "size": 20
+      }
     },
     "bg-rainbow": {
       "name": "BG rainbow",
       "space": "interview",
-      "type": "wave",
+      "generator": "pulse",
       "targets": [
         "bg"
       ],
       "exclusive": "bg-fx",
-      "param": "hue",
-      "shape": "ramp",
-      "low": 0,
-      "high": 360,
       "period": 6,
-      "spread": 100
+      "spread": 100,
+      "settings": {
+        "param": "hue",
+        "shape": "ramp",
+        "low": 0,
+        "high": 360
+      }
     },
     "bg-wipe": {
       "name": "BG wipe",
       "space": "interview",
-      "type": "chase",
+      "generator": "chase",
       "targets": [
         "bg"
       ],
       "exclusive": "bg-fx",
-      "steps": [
-        {
-          "preset": "bg-blue",
-          "intensity": 100
-        },
-        {
-          "preset": "bg-blue",
-          "intensity": 0
-        }
-      ],
       "bpm": 120,
-      "fade": 30,
       "spread": 100,
-      "direction": "bounce"
+      "settings": {
+        "steps": [
+          {
+            "preset": "bg-blue",
+            "intensity": 100
+          },
+          {
+            "preset": "bg-blue",
+            "intensity": 0
+          }
+        ],
+        "fade": 30,
+        "direction": "bounce"
+      }
     },
     "bg-flicker": {
       "name": "BG flicker",
       "space": "interview",
-      "type": "random",
+      "generator": "random",
       "targets": [
         "bg"
       ],
       "exclusive": "bg-fx",
-      "param": "intensity",
-      "low": 40,
-      "high": 100,
       "rate": 8,
-      "smooth": 50,
-      "seed": 7
+      "seed": 7,
+      "settings": {
+        "param": "intensity",
+        "low": 40,
+        "high": 100,
+        "smooth": 50
+      }
     },
     "win": {
       "name": "Win flash",
       "space": "interview",
-      "type": "chase",
+      "generator": "chase",
       "targets": [
         "bg"
       ],
       "priority": 5,
-      "steps": [
-        {
-          "intensity": 100,
-          "hue": 0,
-          "sat": 100
-        },
-        {
-          "intensity": 100,
-          "hue": 220,
-          "sat": 85
-        },
-        {
-          "intensity": 20,
-          "weight": 0.5
-        }
-      ],
       "period": 1.25,
-      "fade": 20,
       "duration": 10,
       "out": 2,
-      "stopOnTake": true
-    }
-  },
-  "effectsBus": {
-    "recipes": {
-      "cyc-pulse": {
-        "name": "Cyc pulse",
-        "space": "interview",
-        "kind": "pulse",
-        "targets": ["bg"],
+      "stopOnTake": true,
+      "settings": {
+        "steps": [
+          {
+            "intensity": 100,
+            "hue": 0,
+            "sat": 100
+          },
+          {
+            "intensity": 100,
+            "hue": 220,
+            "sat": 85
+          },
+          {
+            "intensity": 20,
+            "weight": 0.5
+          }
+        ],
+        "fade": 20
+      }
+    },
+    "cyc-pulse": {
+      "name": "Cyc pulse",
+      "space": "interview",
+      "generator": "pulse",
+      "targets": [
+        "bg"
+      ],
+      "period": 1.5,
+      "spread": 100,
+      "in": 0.25,
+      "out": 0.5,
+      "settings": {
         "param": "intensity",
         "shape": "sine",
-        "size": 25,
-        "period": 1.5,
-        "spread": 100,
-        "in": 0.25,
-        "out": 0.5
-      },
-      "bg-wash": {
-        "name": "BG wash",
-        "space": "interview",
-        "kind": "wash",
-        "targets": ["bg"],
+        "size": 25
+      }
+    },
+    "bg-wash": {
+      "name": "BG wash",
+      "space": "interview",
+      "generator": "pulse",
+      "targets": [
+        "bg"
+      ],
+      "period": 20,
+      "spread": 0,
+      "in": 0.5,
+      "out": 1,
+      "settings": {
         "param": "hue",
         "shape": "sine",
         "low": 180,
-        "high": 240,
-        "period": 20,
-        "spread": 0,
-        "in": 0.5,
-        "out": 1
-      },
-      "win-bus": {
-        "name": "Win bus",
-        "space": "interview",
-        "kind": "chase",
-        "targets": ["bg"],
+        "high": 240
+      }
+    },
+    "win-bus": {
+      "name": "Win bus",
+      "space": "interview",
+      "generator": "chase",
+      "targets": [
+        "bg"
+      ],
+      "period": 1.25,
+      "duration": 8,
+      "out": 1,
+      "settings": {
         "steps": [
-          { "intensity": 100, "hue": 0, "sat": 100 },
-          { "intensity": 100, "hue": 220, "sat": 85 },
-          { "intensity": 20, "weight": 0.5 }
+          {
+            "intensity": 100,
+            "hue": 0,
+            "sat": 100
+          },
+          {
+            "intensity": 100,
+            "hue": 220,
+            "sat": 85
+          },
+          {
+            "intensity": 20,
+            "weight": 0.5
+          }
         ],
-        "period": 1.25,
-        "fade": 20,
-        "duration": 8,
-        "out": 1
+        "fade": 20
+      }
+    },
+    "team-wave": {
+      "name": "Team wave",
+      "space": "interview",
+      "generator": "colour_wave",
+      "targets": [
+        "bg"
+      ],
+      "period": 6,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [
+          {
+            "hue": 220,
+            "sat": 85
+          },
+          {
+            "hue": 45,
+            "sat": 100
+          }
+        ]
+      }
+    },
+    "team-punch": {
+      "name": "Team punch",
+      "space": "interview",
+      "generator": "colour_punch",
+      "targets": [
+        "bg"
+      ],
+      "settings": {
+        "colours": [
+          {
+            "hue": 220,
+            "sat": 85
+          },
+          {
+            "hue": 45,
+            "sat": 100
+          }
+        ],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 0.6,
+        "gap": 0.15
       }
     }
   },

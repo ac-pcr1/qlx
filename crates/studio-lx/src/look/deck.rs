@@ -19,7 +19,7 @@ pub fn model(m: &str) -> Option<(&'static str, usize, usize, usize)> {
 }
 
 fn sect(d: &str) -> Option<&'static str> {
-    match d { "look" => Some("looks"), "overlay" => Some("overlays"), "fx" => Some("fx"), _ => None }
+    match d { "look" => Some("looks"), "overlay" => Some("overlays"), "fx" => Some("effects"), _ => None }
 }
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
 
@@ -237,7 +237,7 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
         for (id, l) in o { v.insert(format!("look_{id}"), json!((st.get(s(l, "space")).map_or(false, |x| x["look"] == id.as_str())) as i32)); }
     }
     if let Some(o) = doc.get("overlays").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("overlay_{id}"), json!(on(s(l, "space"), "overlays", "overlay", id) as i32)); } }
-    if let Some(o) = doc.get("fx").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("fx_{id}"), json!(on(s(l, "space"), "fx", "fx", id) as i32)); } }
+    if let Some(o) = doc.get("effects").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("fx_{id}"), json!(on(s(l, "space"), "fx", "fx", id) as i32)); } }
     if let Some(o) = doc.get("effectsBus").and_then(|x| x.get("recipes")).and_then(|x| x.as_object()) {
         for (id, l) in o { v.insert(format!("bus_{id}"), json!(on(s(l, "space"), "bus", "recipe", id) as i32)); }
     }

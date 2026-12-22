@@ -40,8 +40,8 @@
     const o = Q.show[{ overlay: 'overlays', fx: 'fx' }[kind]]?.[id]; if (!o) return null;
     return [...first,
       { label: 'EDIT', run: () => Q.openLibrary?.(kind, id) },
-      { label: o.survive ? 'RELEASE ON LOOK CHANGE' : 'SURVIVE LOOK CHANGE', title: 'A look change releases overlays and FX. SURVIVE keeps this one up.',
-        run: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) },
+      ...(kind === 'overlay' ? [{ label: o.survive ? 'RELEASE ON LOOK CHANGE' : 'SURVIVE LOOK CHANGE', title: 'A look change releases overlays. SURVIVE keeps this one up.',
+        run: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) }] : []),
       ...(kind === 'overlay' ? [{ label: 'AS LOOK', title: AS_TIP, run: () => Q.send({ op: 'convert', kind, id, to: 'look' }) }] : []),
       { label: 'RENAME…', run: async () => {
         const v = await Q.prompt(`Rename ${o.name}:`, o.name);

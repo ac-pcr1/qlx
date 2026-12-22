@@ -25,7 +25,7 @@ Manual (programmer) values clear on TAKE unless the space is `keep`.
 
 ## Decided (AC, Dec 17)
 
-1. **Survive flag.** Overlays and FX carry `survive` (default off). A flagged item is not released by a look change. No show item needs it today.
+1. **Survive flag.** Overlays carry `survive` (default off). A flagged item is not released by a look change. No show item needs it today.
 2. **Surface hit after an automation take wins.** A hit from a control surface after an automation take is kept, and is not undone by that take. It may be a manual correction of an automation error. Switch `MANUAL AFTER AUTO` (default on), under SYSTEM settings (it changes behaviour for every operator). Take source is logged: `AUTO` (RossTalk, GPIO, trigger) or `SURFACE` (panel, deck, OSC).
 3. **Release at the start of the fade.** Overlays, FX and talent fade out with the look's fade, from its first frame, so they leave smoothly. A look with no fade releases at once.
 4. **Re-take of the live look releases.** It is a return to zero for that look: overlays, FX and talent clear.
@@ -36,8 +36,8 @@ Still open: exact meaning of switch OFF in 2 (proposed: a surface hit within 2 s
 ## Built (Dec 17)
 
 - A TAKE or BACK releases overlays, FX and talent for that space from the first frame. Overlays and FX fade out over the look's fade (command fade, else the look's intensity time, else the space's); no fade = at once. Re-taking the live look releases everything, flagged or not.
-- `survive: true` on an overlay or FX keeps it. Set from the PLAYBACK tile menu (SURVIVE LOOK CHANGE) or `fields` with `set: { survive: true }`.
-- `stopOnTake` on an FX is redundant now (all FX release); a `survive` FX ignores it.
+- `survive: true` on an overlay keeps it. Set from the PLAYBACK tile menu (SURVIVE LOOK CHANGE) or `fields` with `set: { survive: true }`.
+- Effects (2026-12-22): RELEASE stops every effect. A take stops only effects marked `stopOnTake`; re-taking the live look stops them all.
 - RELEASE, ON AIR off and PANIC (SAFE on) also clear talent. RESET STATE keeps talent (unchanged).
 - Settings, `<show>.settings.json`, Setup PIN to change: `talentTimeout` (min, 0 = off, default 60; shown on USER > PREFERENCES and SYSTEM > MACHINE) and `manualAfterAuto` (default on; SYSTEM > MACHINE > LOOK CHANGE).
 - Source: RossTalk and closure inputs are AUTO; everything else, OSC included, is SURFACE. Each log entry carries `src`.

@@ -18,10 +18,9 @@ use super::accounts::Role;
 use super::engine::{ExecResult, LookEngine};
 use super::files::{write_json_atomic, ShowFiles};
 use super::hub::{Hub, LevelSub};
-use super::fx::fx_level;
 use super::params::range_of;
 use super::resolve::{entry_value, overlay_level, ResolveOpts};
-use super::bus::recipe_edit;
+use super::effects::Generator;
 use super::edit::{check_place, place_edit};
 use super::program;
 use super::show::{load_show, load_show_file, EntryVal, ShowLoad};
@@ -919,7 +918,7 @@ fn tsl_targets(sh: &Shared) -> Vec<super::tsl::Target> {
         let Some(s) = st.get(id) else { continue };
         let look = s["look"].as_str().filter(|l| !l.is_empty());
         let label = look.and_then(|l| e.show.looks.get(l)).map(|l| l.name.as_str());
-        let chase = s["fx"].as_array().and_then(|a| a.first()).and_then(|f| f["fx"].as_str()).and_then(|f| e.show.fx.get(f)).map(|x| x.name.as_str());
+        let chase = s["fx"].as_array().and_then(|a| a.first()).and_then(|f| f["fx"].as_str()).and_then(|f| e.show.effects.get(f)).map(|x| x.name.as_str());
         let view = SpaceView { name: &sp_.name, look, look_label: label, on_air: s["onAir"].as_bool().unwrap_or(false), panic: s["safe"].as_bool().unwrap_or(false), chase };
         let umd = umd_for(&view, cfg.get("label").and_then(|l| l.as_str()));
         if let Some(t) = Target::from_config(id, cfg, umd) { out.push(t); }
@@ -1277,7 +1276,7 @@ fn levels_message(engine: &Arc<Mutex<LookEngine>>, sub: &LevelSub, show_seq: u64
             rt.safe = false;
             rt.gm = None;
             rt.blackout = false;
-            let opts = ResolveOpts { preview: true, fx: false, ..ResolveOpts::default() };
+            let opts = ResolveOpts { preview: true, ..ResolveOpts::default() };
             let values = super::resolve::resolve_space(&eng.show, sp_, &rt, now, &opts);
             out.insert(id.clone(), fix_values_json(&values));
         }
@@ -2642,38 +2641,25 @@ fn api_library(engine: &Arc<Mutex<LookEngine>>, kind: &str, id: &str, seq: u64) 
             json!({ "ok": true, "seq": seq, "channels": channels(&ov_.entries) })
         }
         "fx" => {
-            let Some(fx_def) = eng.show.fx.get(id) else {
+            let Some(def) = eng.show.effects.get(id) else {
                 return json!({ "ok": false, "message": "NO SUCH LIBRARY ITEM" });
             };
+            let Generator::Recipe(recipe) = &def.generator else {
+                return json!({ "ok": true, "seq": seq, "targets": def.fixtures });
+            };
+            let fx_def = &recipe.fx;
             if fx_def.type_ == "chase" {
-                let steps: Vec<Value> = fx_def
-                    .steps
-                    .iter()
-                    .map(|s| json!(channels(&s.entries)))
-                    .collect();
+                let steps: Vec<Value> = fx_def.steps.iter().map(|s| json!(channels(&s.entries))).collect();
                 return json!({ "ok": true, "seq": seq, "steps": steps });
             }
             let p = fx_def.param.as_deref().unwrap_or("intensity");
             let (min, max) = range_of(p);
-            let mut out = json!({
-                "ok": true,
-                "seq": seq,
-                "targets": fx_def.fixtures,
-                "param": p,
-                "min": min,
-                "max": max,
-            });
+            let mut out = json!({ "ok": true, "seq": seq, "targets": def.fixtures, "param": p, "min": min, "max": max });
             if fx_def.mode.as_deref() == Some("rel") {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("size".into(), json!(fx_def.size));
+                out["size"] = json!(fx_def.size);
             } else {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("low".into(), json!(fx_def.low));
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("high".into(), json!(fx_def.high));
+                out["low"] = json!(fx_def.low);
+                out["high"] = json!(fx_def.high);
             }
             out
         }
@@ -2683,54 +2669,6 @@ fn api_library(engine: &Arc<Mutex<LookEngine>>, kind: &str, id: &str, seq: u64) 
 
 /// `place`: the show document with the new plan positions, checked by compiling it, swapped in and saved (as Node's
 /// engine edit + onShowChange). Playback state carries on: no space, fixture or look changes.
-fn run_recipe(
-    eng: &mut LookEngine,
-    cmd: &Value,
-    doc: &Arc<Mutex<Value>>,
-    show_seq: &Arc<Mutex<u64>>,
-    warnings: &Arc<Mutex<Vec<String>>>,
-    files: &ShowFiles,
-) -> ExecResult {
-    let refuse = |message: String| ExecResult {
-        ok: false,
-        message,
-        ignored: false,
-        ask: None,
-    };
-    if let Some(r) = cmd.get("recipe") {
-        if !r.is_null() {
-            if let Ok(s) = serde_json::to_string(r) {
-                if s.len() > 200_000 {
-                    return refuse("RECIPE IS TOO LARGE".into());
-                }
-            }
-        }
-    }
-    let current = doc.lock().unwrap().clone();
-    let (next, mut message) = match recipe_edit(&current, cmd) {
-        Ok(r) => r,
-        Err(m) => return refuse(m),
-    };
-    let loaded = load_show(next);
-    if let Some(e) = loaded.errors.first() {
-        return refuse(format!("REFUSED: {}", e.to_uppercase()));
-    }
-    eng.set_show(loaded.show);
-    *show_seq.lock().unwrap() += 1;
-    *warnings.lock().unwrap() = loaded.warnings;
-    files.changed(&loaded.doc);
-    if let Some(m) = files.save_info()["message"].as_str() {
-        message = format!("{message} · {m}");
-    }
-    *doc.lock().unwrap() = loaded.doc;
-    ExecResult {
-        ok: true,
-        message,
-        ignored: false,
-        ask: None,
-    }
-}
-
 fn run_place(
     eng: &mut LookEngine,
     cmd: &Value,
@@ -2795,7 +2733,7 @@ fn exec_one(eng: &mut LookEngine, c: &Value, doc: &Arc<Mutex<Value>>, show_seq: 
     // An account's role (HTTP requests only): editing needs Programmer, anything else that acts needs Operator.
     if let Some(r) = super::accounts::current_role() {
         let op = c.get("op").and_then(|v| v.as_str()).unwrap_or("");
-        let need = if op == "place" || op == "recipe" || EDIT_OPS.contains(&op) { Role::Programmer } else { Role::Operator };
+        let need = if op == "place" || EDIT_OPS.contains(&op) { Role::Programmer } else { Role::Operator };
         if r < need && !program::needs_setup(c) {
             let msg = if r == Role::View { "READ ONLY".to_string() } else { format!("NEEDS {}", need.name().to_uppercase()) };
             let at = eng.now();
@@ -2840,10 +2778,9 @@ fn exec_one(eng: &mut LookEngine, c: &Value, doc: &Arc<Mutex<Value>>, show_seq: 
         eng.log_push(json!({ "at": at, "input": input, "by": by, "cmd": c, "ok": ok, "message": message }));
         return ExecResult { ok, message, ignored: false, ask: None };
     }
-    if op == "place" || op == "recipe" || EDIT_OPS.contains(&op) {
+    if op == "place" || EDIT_OPS.contains(&op) {
         let r = match op {
             "place" => run_place(eng, c, doc, show_seq, warnings, files),
-            "recipe" => run_recipe(eng, c, doc, show_seq, warnings, files),
             _ => run_edit(eng, c, doc, show_seq, warnings, files),
         };
         let at = eng.now();
@@ -3054,7 +2991,7 @@ fn run_edit(
                 let sp_ = &eng.show.spaces[&sp];
                 let mut rt = eng.rt_ref(&sp).cloned().unwrap_or_default();
                 rt.safe = false;
-                let opts = ResolveOpts { preview: false, masters: false, fx: false, bus: true };
+                let opts = ResolveOpts { preview: false, masters: false, bus: true };
                 let st = super::resolve::resolve_space(&eng.show, sp_, &rt, now, &opts);
                 let home = super::resolve::home_state(&eng.show, sp_);
                 let (mut shown, mut homes) = (vec![], vec![]);
@@ -3134,15 +3071,6 @@ fn api_command(
     if last.ignored { r["ignored"] = json!(true); }
     if let Some(a) = last.ask { r["ask"] = a; }
     r
-}
-
-// keep fx_level available for status-style helpers
-#[allow(dead_code)]
-fn _fx_lvl(eng: &LookEngine, id: &str, now: f64) -> Option<f64> {
-    let fx_def = eng.show.fx.get(id)?;
-    let rt = eng.rt_ref(&fx_def.space)?;
-    let i = rt.fx.iter().find(|i| i.fx == id)?;
-    Some(fx_level(fx_def, i, now))
 }
 
 #[allow(dead_code)]
