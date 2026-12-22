@@ -1,7 +1,7 @@
 // Smoke test: the panel must render (not sit on CONNECTING…) on a fresh start with no show, and with the sample show.
 // Needs a built engine (cargo build -p studio-lx) and playwright (NODE_PATH). Run: node tools/panel-smoke.mjs
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -57,3 +57,42 @@ async function phoneTake(port) {
   } finally { await browser.close(); srv.kill(); }
 }
 await phoneTake(18183);
+
+// EDIT · FX: build a two-colour punch, see it graphed, save it, and find it again after a reload.
+async function effectEditor(port) {
+  const data = mkdtempSync(join(tmpdir(), 'qlx-smoke-'));
+  const show = join(data, 'show.qlx.json');
+  copyFileSync(join(root, 'test/fixtures/sample-show.qlx.json'), show);
+  const srv = spawn(bin, [`--data=${data}`, `--port=${port}`, `--show=${show}`, '--no-sacn', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore' });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const url = `http://127.0.0.1:${port}/`;
+    for (let i = 0; i < 40; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(r => setTimeout(r, 500)); }
+    await page.goto(url);
+    await page.waitForSelector('#cmdline', { timeout: 15000 });
+    await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
+    await page.click('[data-action="new-effect"]');
+    await page.fill('input[aria-label="name"]', 'Team Punch');
+    await page.click('#fxgenerator [data-key="colour_punch"]');
+    await page.click('[data-action="add-colour"]');
+    await page.fill('#fxtargets', 'bg-1 bg-2 bg-3');
+    await page.press('#fxtargets', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('svg.fxgraph path.fxline').length === 3, null, { timeout: 8000 });
+    await page.click('[data-action="save-effect"]');
+    await page.waitForSelector('.busitem[data-effect="team-punch"]', { timeout: 8000 });
+    await page.reload();
+    await page.waitForSelector('#cmdline', { timeout: 15000 });
+    await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
+    await page.click('.busitem[data-effect="team-punch"]');
+    await page.waitForSelector('svg.fxgraph path.fxline', { timeout: 8000 });
+    const colours = await page.locator('.fxcolour').count();
+    if (errors.length || colours !== 3) throw new Error(`effect editor: colours=${colours} errors=${JSON.stringify(errors)}`);
+    if (process.env.FX_SHOT) await page.screenshot({ path: process.env.FX_SHOT });
+    console.log('ok  effect editor');
+  } finally { await browser.close(); srv.kill(); }
+}
+await effectEditor(18184);
