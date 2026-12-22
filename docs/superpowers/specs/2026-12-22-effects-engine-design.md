@@ -1,6 +1,6 @@
 # QLX effects engine: design
 
-Status: draft for AC's approval. 2026-12-22.
+Status: approved by AC, 2026-12-22. The demonstration centres on Colour Wave and Colour Punch.
 
 ## Intent
 
@@ -81,7 +81,17 @@ First, for the KGO show:
 
 Also carried over, so nothing the bus does today is lost: Pulse (intensity) and Chase (steps). Fixtures that cannot do colour are left alone by the colour generators.
 
-Later, when a venue asks: Random, Fire, Flicker, Lightning, TV. They are not part of this build.
+Also in this build, after the two above and not the focus of the demonstration:
+
+| Generator | Sliders | Changes |
+|---|---|---|
+| Random | parameter, low/high or size, smoothing, speed | one parameter |
+| Fire | amount, speed, colour shift | intensity; colour optionally |
+| Flicker | amount, speed, how often it dips | intensity |
+| Lightning | flashes per strike, decay, peak, speed | intensity |
+| TV | amount, scene length, colour amount | intensity; colour optionally |
+
+Intensity-only generators keep the fixture's own colour.
 
 ### One calculation
 
@@ -117,6 +127,7 @@ A show that still has `fx` or `effectsBus` loads. Those sections are ignored wit
 1. Generator interface, with Colour Wave and Colour Punch on the existing bus.
 2. Preview route and graph editor.
 3. Pulse and Chase moved over, commands and triggers checked, show FX and old code removed.
+4. Random, Fire, Flicker, Lightning, TV, one at a time.
 
 ## Left to the builder
 
