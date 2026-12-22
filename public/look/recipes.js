@@ -5,12 +5,17 @@
 (() => {
   const Q = window.QLX, { h, $ } = Q;
   const up = s => String(s ?? '').toUpperCase();
-  const GENERATORS = [['colour_wave', 'COLOUR WAVE'], ['colour_punch', 'COLOUR PUNCH']];
+  const GENERATORS = [['colour_wave', 'COLOUR WAVE'], ['colour_punch', 'COLOUR PUNCH'], ['pulse', 'PULSE'], ['chase', 'CHASE'], ['random', 'RANDOM']];
+  const PARAMS = ['intensity', 'hue', 'sat', 'cct'];
+  const PERIODS = { colour_wave: 6, pulse: 2, chase: 1.5, random: 1 };
   const ORDERS = ['forward', 'reverse', 'out', 'in', 'random'];
   const RATE_KEYS = ['period', 'rate', 'bpm'];
   const NEW_SETTINGS = {
     colour_wave: { colours: [{ hue: 0, sat: 100 }, { hue: 240, sat: 100 }], blend: 'straight', shape: 'smooth', direction: 'forward' },
     colour_punch: { colours: [{ hue: 45, sat: 100 }], hits: 3, attack: 0.05, hold: 0.2, decay: 0.6, gap: 0.15 },
+    pulse: { param: 'intensity', shape: 'sine', low: 0, high: 100 },
+    chase: { steps: [{ intensity: 100, hue: 220, sat: 85 }, { intensity: 20, hue: 220, sat: 85 }], fade: 25, direction: 'forward' },
+    random: { param: 'intensity', low: 40, high: 100, smooth: 50 },
   };
 
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
@@ -96,6 +101,24 @@
       h('button', { type: 'button', class: 'mini', 'data-action': 'add-colour', onclick: () => change(() => list.push({ hue: 210, sat: 100 })) }, '+ COLOUR')));
   }
 
+  function stepList() {
+    const list = draft.settings.steps ||= [];
+    const rows = list.map((st, i) => {
+      const del = h('button', { type: 'button', class: 'mini danger', disabled: list.length <= 1, title: 'Remove', onclick: () => change(() => list.splice(i, 1)) }, '✕');
+      // Palette, per-fixture and rest steps keep what they hold; only plain colour steps are edited here.
+      if (st.preset || st.set || st.under) {
+        return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), h('span', { class: 'tag' }, st.under ? 'REST' : st.preset ? `PALETTE ${up(st.preset)}` : 'SET'), del);
+      }
+      const colour = h('input', { type: 'color', class: 'buspick', value: toHex(st), 'aria-label': `step ${i + 1} colour` });
+      colour.addEventListener('input', () => { Object.assign(st, fromHex(colour.value)); touch(); });
+      const level = h('input', { class: 'm fxnum', type: 'number', min: 0, max: 100, value: st.intensity ?? '', 'aria-label': `step ${i + 1} level` });
+      level.addEventListener('input', () => { if (level.value === '') delete st.intensity; else st.intensity = Number(level.value); touch(); });
+      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), colour, level, del);
+    });
+    return field('STEPS · COLOUR, LEVEL %', h('span', { class: 'fxcolours' }, ...rows,
+      h('button', { type: 'button', class: 'mini', onclick: () => change(() => list.push({ intensity: 100, hue: 210, sat: 100 })) }, '+ STEP')));
+  }
+
   function speedField() {
     const mode = RATE_KEYS.find(k => draft[k] != null) || 'period';
     const unit = h('select', { class: 'm', 'aria-label': 'speed unit', onchange: e => change(() => {
@@ -110,6 +133,22 @@
   function generatorFields() {
     const s = draft.settings;
     const word = (key, label, options) => field(label, seg(`fx${key}`, options, s[key] ?? options[0][0], v => change(() => { s[key] = v; })));
+    const paramField = () => field('PARAMETER', h('select', { class: 'm', 'aria-label': 'parameter', onchange: e => change(() => {
+      s.param = e.target.value;
+      delete s.size;
+      [s.low, s.high] = s.param === 'hue' ? [0, 360] : s.param === 'cct' ? [3200, 5600] : [0, 100];
+    }) }, PARAMS.map(v => h('option', { value: v, selected: (s.param ?? 'intensity') === v }, up(v)))));
+    const top = s.param === 'hue' ? 360 : s.param === 'cct' ? 10000 : 100;
+    const range = () => [setting('low', 'LOW', 0, { min: 0, max: top }), setting('high', 'HIGH', top, { min: 0, max: top })];
+    if (draft.generator === 'pulse') {
+      return [speedField(), paramField(), ...range(),
+        word('shape', 'SHAPE', [['sine', 'SINE'], ['triangle', 'TRIANGLE'], ['square', 'SQUARE'], ['ramp', 'RAMP'], ['saw', 'SAW']])];
+    }
+    if (draft.generator === 'random') return [speedField(), paramField(), ...range(), setting('smooth', 'SMOOTH %', 0, { min: 0, max: 100 })];
+    if (draft.generator === 'chase') {
+      return [stepList(), speedField(), setting('fade', 'STEP FADE %', 0, { min: 0, max: 100 }),
+        word('direction', 'DIRECTION', [['forward', 'FORWARD'], ['reverse', 'REVERSE'], ['bounce', 'BOUNCE'], ['random', 'RANDOM']])];
+    }
     if (draft.generator === 'colour_punch') {
       const time = { min: 0, max: 5, step: 0.05 };
       return [
@@ -255,13 +294,13 @@
           const colours = draft.settings.colours || [];
           draft.generator = g;
           draft.settings = structuredClone(NEW_SETTINGS[g]);
-          if (colours.length >= (g === 'colour_wave' ? 2 : 1)) draft.settings.colours = colours;
+          if (draft.settings.colours && colours.length >= (g === 'colour_wave' ? 2 : 1)) draft.settings.colours = colours;
           for (const k of RATE_KEYS) delete draft[k];
           delete draft.spread;
-          if (g === 'colour_wave') draft.period = 6;
+          if (PERIODS[g]) draft.period = PERIODS[g];
         }))),
         targetsField(),
-        colourList(),
+        draft.generator.startsWith('colour_') ? colourList() : null,
         ...generatorFields(),
         common('spread', 'SPREAD %', punch ? 0 : 100, { min: 0, max: 100, step: 1 }),
         field('ORDER', h('select', { class: 'm', 'aria-label': 'order', onchange: e => { draft.order = e.target.value; touch(); } },
@@ -285,7 +324,7 @@
     return h('aside', { class: 'buslib' },
       h('div', { class: 'k' }, `EFFECTS · ${up(Q.spaceOf()?.name)}`),
       h('div', { class: 'buslist', id: 'buslist' },
-        ...mine.map(e => row(e, e[1].generator === 'colour_punch' ? 'PUNCH' : 'WAVE')),
+        ...mine.map(e => row(e, up(String(e[1].generator || '').replace('colour_', '')))),
         ...old.map(e => row(e, 'LEGACY')),
         ...(mine.length || old.length ? [] : [h('div', { class: 'dim m' }, 'NONE YET')])),
       h('button', { type: 'button', class: 'talnew', 'data-action': 'new-effect', onclick: () => Q.leaving(create) }, '+ NEW EFFECT'));

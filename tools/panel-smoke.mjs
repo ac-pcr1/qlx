@@ -68,6 +68,8 @@ async function effectEditor(port) {
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const errors = [];
+    // The page redraws on the next frame: wait for it, so typing never lands in a form about to be replaced.
+    const redrawn = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     const url = `http://127.0.0.1:${port}/`;
@@ -76,9 +78,12 @@ async function effectEditor(port) {
     await page.waitForSelector('#cmdline', { timeout: 15000 });
     await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
     await page.click('[data-action="new-effect"]');
+    await redrawn();
     await page.fill('input[aria-label="name"]', 'Team Punch');
     await page.click('#fxgenerator [data-key="colour_punch"]');
+    await redrawn();
     await page.click('[data-action="add-colour"]');
+    await redrawn();
     await page.fill('#fxtargets', 'bg-1 bg-2 bg-3');
     await page.press('#fxtargets', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('svg.fxgraph path.fxline').length === 3, null, { timeout: 8000 });
@@ -91,6 +96,19 @@ async function effectEditor(port) {
     await page.waitForSelector('svg.fxgraph path.fxline', { timeout: 8000 });
     const colours = await page.locator('.fxcolour').count();
     if (errors.length || colours !== 3) throw new Error(`effect editor: colours=${colours} errors=${JSON.stringify(errors)}`);
+    // Every other generator draws a graph on real targets, with nothing refused.
+    for (const g of ['pulse', 'chase', 'random', 'colour_wave']) {
+      await page.click('[data-action="new-effect"]');
+      await redrawn();
+      await page.fill('#fxtargets', 'bg-1 bg-2');
+      await page.press('#fxtargets', 'Enter');
+      await page.click(`#fxgenerator [data-key="${g}"]`);
+      await redrawn();
+      await page.waitForTimeout(700);
+      const drawn = await page.locator('svg.fxgraph path.fxline').count();
+      if (drawn !== 2) throw new Error(`effect editor ${g}: ${drawn} tracks: ${await page.locator('#fxgraphbox').innerText()}`);
+      await page.evaluate(() => document.querySelector('.bushead button.danger').click());
+    }
     if (process.env.FX_SHOT) await page.screenshot({ path: process.env.FX_SHOT });
     console.log('ok  effect editor');
   } finally { await browser.close(); srv.kill(); }
