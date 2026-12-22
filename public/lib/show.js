@@ -109,7 +109,7 @@ export function compileShow(raw) {
   const err = m => errors.push(m), warn = m => warnings.push(m);
   const show = { name: raw.name || 'Untitled', output: { rateHz: 40, sourceName: 'QLX', priority: 150, strobe: 'lock', ...(raw.output || {}) },
     showKind: null, location: null,
-    spaces: {}, fixtures: {}, groups: {}, presets: {}, looks: {}, overlays: {}, fx: {},
+    spaces: {}, fixtures: {}, groups: {}, presets: {}, looks: {}, overlays: {}, fx: {}, recordings: {},
     effectsBus: { recipes: {} },
     triggers: { gpi: {}, rosstalk: {}, closures: {} }, talent: {} };
   if (!['lock', 'allow'].includes(show.output.strobe)) err(`output.strobe must be "lock" or "allow", got ${JSON.stringify(show.output.strobe)}`);
@@ -452,6 +452,15 @@ export function compileShow(raw) {
     const row = { id, name: E.name || id, space: E.space, number: E.number ?? null, oneShot };
     show.fx[id] = row;
     show.effectsBus.recipes[id] = row;
+  }
+
+  // Recordings: settings only; the engine holds the levels.
+  for (const [id, R] of Object.entries(isObj(raw.recordings) ? raw.recordings : {})) {
+    if (id.startsWith('_') || !isObj(R)) continue;
+    const used = Object.values(show.recordings).filter(x => x.space === R.space).map(x => x.number);
+    let free = 1;
+    while (used.includes(free)) free++;
+    show.recordings[id] = { id, name: R.name || id, space: R.space, number: R.number ?? free, loop: !!R.loop };
   }
 
   const t = raw.triggers ?? {};

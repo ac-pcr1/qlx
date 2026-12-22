@@ -48,8 +48,9 @@ pub fn parse_view(eng: &LookEngine, doc: &Value) -> Value {
     let overlays = js_order(s.overlays.iter().map(|(id, o)| (id.clone(), json!({ "id": id, "name": o.name, "space": o.space, "number": raw(doc, "overlays", id).get("number").cloned().unwrap_or(Value::Null) }))).collect());
     let effects = || s.effects.iter().map(|(id, e)| (id.clone(), json!({ "id": id, "name": e.name, "space": e.space, "number": e.number.map(number) })));
     let fx = js_order(effects().collect());
+    let recordings = js_order(s.recordings.iter().map(|(id, r)| (id.clone(), json!({ "id": id, "name": r.name, "space": r.space, "number": r.number.map(number) }))).collect());
     let recipes = js_order(effects().collect());
-    json!({ "name": s.name, "spaces": spaces, "fixtures": fixtures, "groups": groups, "presets": presets, "looks": looks, "overlays": overlays, "fx": fx,
+    json!({ "name": s.name, "spaces": spaces, "fixtures": fixtures, "groups": groups, "presets": presets, "looks": looks, "overlays": overlays, "fx": fx, "recordings": recordings,
         "effectsBus": { "recipes": recipes }, "talent": super::summary::compile_talent(doc) })
 }
 

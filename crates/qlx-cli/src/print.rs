@@ -80,6 +80,12 @@ pub fn print_command(show: &Value, cmd: &Value, ctx: &PCtx) -> String {
     match op {
         "fire" => format!("{}TAKE {}{}{cut_fx}", num_pre(s(&cmd["look"])), object_text(show, "look", s(&cmd["look"]), None, None), if cmd["fade"].is_null() { String::new() } else { format!(" TIME {}", fv(&cmd["fade"])) }),
         "overlay" => format!("{}{} {}", num_pre(s(&cmd["overlay"])), if on_false { "RELEASE" } else { "TAKE" }, object_text(show, "overlay", s(&cmd["overlay"]), None, None)),
+        "rec" => {
+            let id = s(&cmd["rec"]);
+            let n = &show["recordings"][id]["number"];
+            let what = if id == "all" { String::new() } else { format!(" {}", if n.is_null() { id.to_string() } else { library_number_text(n) }) };
+            format!("{pre}{} REC{what}{}", if on_false { "RELEASE" } else { "TAKE" }, if cmd["cut"] == true { "!!" } else { "" })
+        }
         "release" => format!("{pre}RELEASE{all}{cut_fx}"),
         "fx" => {
             let bang = if cmd["cut"].as_bool().unwrap_or(false) { if sp == "all" { "!!" } else { "!" } } else { "" };

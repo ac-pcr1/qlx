@@ -55,7 +55,7 @@ import { parseTarget } from './targets.js';
 import { PARAMS, rangeOf } from './params.js';
 import { libraryNumberOk, LIBRARY_SECTIONS } from './library-numbers.js';
 
-export const PLAYBACK_OPS = new Set(['fire', 'overlay', 'release', 'back', 'fx', 'fxrate', 'bus', 'fxgm', 'buskill', 'panic', 'gm', 'blackout', 'onair', 'talent']);
+export const PLAYBACK_OPS = new Set(['fire', 'overlay', 'release', 'back', 'rec', 'fx', 'fxrate', 'bus', 'fxgm', 'buskill', 'panic', 'gm', 'blackout', 'onair', 'talent']);
 export const LAYER_OPS = new Set(['set', 'clear', 'parked', 'reset']);
 // A set or a restore that touches more fixtures than this asks first (AC, Dec 13). Saved deck keys and RossTalk /
 // OSC lines are set up in advance and run without the question.
@@ -124,6 +124,13 @@ export function checkCommand(show, cmd) {
       const X = show.fx[cmd.fx];
       if (!X) return `no FX "${cmd.fx}"`;
       if (sp && sp !== X.space) return `FX "${cmd.fx}" is in space ${X.space}, not ${sp}`;
+      return null;
+    }
+    case 'rec': {
+      if (cmd.rec === 'all') return cmd.on === false ? checkSpace(show, sp, true) : 'only a stop can name all recordings';
+      const X = show.recordings?.[cmd.rec];
+      if (!X) return `no recording "${cmd.rec}"`;
+      if (sp && sp !== X.space) return `recording "${cmd.rec}" is in space ${X.space}, not ${sp}`;
       return null;
     }
     case 'fxrate': {

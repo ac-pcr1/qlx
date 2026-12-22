@@ -107,6 +107,7 @@ RECORD SAFE [REPLACE] | UPDATE SAFE
 | `UPDATE` | the open look from the programmer |
 | `UPDATE!` | over a palette: change the palette without asking |
 | `RECORD FX pulse WAVE` | an intensity wave on the selection |
+| `TAKE REC 5`, `TAKE REC intro` | play a recording; `RELEASE REC [name]` lets it go (`!!` cuts) |
 | `RECORD SAFE` | the programmer as this space's work lights (WORK LIGHTS button) |
 | `UPDATE SAFE` | add the programmer to the work lights |
 
