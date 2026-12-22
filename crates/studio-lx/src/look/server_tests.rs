@@ -1305,3 +1305,27 @@ fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
     a.close();
     b.close();
 }
+
+#[test]
+fn a_companion_recording_key_plays_releases_and_lights() {
+    let show = copy_with_capture();
+    let mut doc: serde_json::Value = serde_json::from_str(&fs::read_to_string(&show).unwrap()).unwrap();
+    doc["recordings"] = json!({ "intro": { "name": "Intro", "space": "interview", "fadeOut": 0 } });
+    doc["decks"] = json!({ "d": { "name": "Deck", "model": "studio", "pages": [{ "name": "One", "keys": { "0": { "do": "rec", "id": "intro" } } }] } });
+    fs::write(&show, doc.to_string()).unwrap();
+    let dir = show.parent().unwrap().join("show.recordings");
+    fs::create_dir_all(&dir).unwrap();
+    let frame = crate::util::b64_encode(&[9u8; 512]);
+    fs::write(dir.join("intro.json"), json!({ "mode": "snapshot", "cues": [{ "levels": { "6": frame } }] }).to_string()).unwrap();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let lit = || s.request("GET", "/api/companion", None).1["rec_intro"].clone();
+    let press = || s.request("GET", "/api/deck/press?deck=d&page=0&key=0", None).1;
+    assert_eq!(lit(), 0);
+    let r = press();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(lit(), 1);
+    assert_eq!(press()["ok"], true);
+    wait_for("released", || lit() == 0);
+    let (_, r) = s.request("GET", "/api/deck/companion-export?deck=d&page=0", None);
+    assert!(r["download"]["body"].as_str().unwrap().contains("rec_intro"));
+}

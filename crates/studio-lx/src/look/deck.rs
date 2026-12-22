@@ -19,7 +19,7 @@ pub fn model(m: &str) -> Option<(&'static str, usize, usize, usize)> {
 }
 
 fn sect(d: &str) -> Option<&'static str> {
-    match d { "look" => Some("looks"), "overlay" => Some("overlays"), "fx" => Some("effects"), _ => None }
+    match d { "look" => Some("looks"), "overlay" => Some("overlays"), "fx" => Some("effects"), "rec" => Some("recordings"), _ => None }
 }
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
 
@@ -82,6 +82,7 @@ pub fn key_live(doc: &Value, status: &Value, key: &Value) -> bool {
         "look" => st.get("look") == key.get("id") && !st["look"].is_null(),
         "overlay" => has("overlays", "overlay"),
         "fx" => has("fx", "fx"),
+        "rec" => st["rec"]["rec"] == key["id"] && st["rec"]["out"] != true,
         "fxstop" => st.get("fx").and_then(|l| l.as_array()).map_or(false, |l| !l.is_empty()),
         "onair" => st["onAir"] == true,
         "blackout" => st["blackout"] == true,
@@ -118,7 +119,7 @@ pub fn layout_rev(d: &Value) -> String {
     format!("{:08x}", h >> 32 ^ (h & 0xffff_ffff))
 }
 
-const QUERY_DOS: [&str; 9] = ["look", "overlay", "fx", "fxstop", "release", "onair", "blackout", "safe", "output"];
+const QUERY_DOS: [&str; 10] = ["look", "overlay", "fx", "rec", "fxstop", "release", "onair", "blackout", "safe", "output"];
 
 pub fn key_query(key: &Value) -> String {
     let d = s(key, "do");
@@ -158,6 +159,7 @@ pub fn key_command(doc: &Value, status: &Value, key: &Value) -> Option<Value> {
             let fading = st["bus"].as_array().into_iter().flatten().any(|o| o["recipe"] == id && o["run"]["dir"] == "out");
             json!({ "op": "fx", "space": sp, "fx": id, "on": one_shot || !live || fading })
         }
+        "rec" => json!({ "op": "rec", "space": sp, "rec": id, "on": !live }),
         "fxstop" => json!({ "op": "fx", "space": sp, "fx": "all", "on": false }),
         "release" => json!({ "op": "release", "space": sp }),
         "onair" => json!({ "op": "onair", "space": sp, "on": st["onAir"] != true }),
@@ -249,6 +251,11 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
         let up = json!(on(s(l, "space"), "fx", "fx", id) as i32);
         v.insert(format!("fx_{id}"), up.clone());
         v.insert(format!("bus_{id}"), up);
+    }
+    for (id, r) in doc.get("recordings").and_then(|x| x.as_object()).into_iter().flatten() {
+        let sp = st.get(s(r, "space"));
+        let playing = sp.is_some_and(|sp| sp["rec"]["rec"] == id.as_str() && sp["rec"]["out"] != true);
+        v.insert(format!("rec_{id}"), json!(playing as i32));
     }
     v
 }
