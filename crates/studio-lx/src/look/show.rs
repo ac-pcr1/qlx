@@ -1110,6 +1110,13 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         }
     }
 
+    let legacy: Vec<EffectDef> = show
+        .effects_bus
+        .recipes
+        .iter()
+        .map(|(id, r)| super::effects::from_recipe(id, r, &show))
+        .collect();
+    show.effects.extend(legacy.into_iter().map(|e| (e.id.clone(), e)));
     match raw.get("effects") {
         None | Some(Value::Null) => {}
         Some(Value::Object(all)) => {
@@ -1123,7 +1130,12 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
                     continue;
                 }
                 if let Some(mut e) = super::effects::compile(id, def, &show, &mut errors, &mut warnings) {
-                    e.number = e.number.or(Some((show.effects.len() + 1) as f64));
+                    if e.number.is_none() {
+                        let used: Vec<f64> = show.fx.values().filter(|x| x.space == e.space).filter_map(|x| x.number)
+                            .chain(show.effects.values().filter(|x| x.space == e.space).filter_map(|x| x.number))
+                            .collect();
+                        e.number = Some((1..).map(f64::from).find(|n| !used.contains(n)).unwrap_or(1.0));
+                    }
                     show.effects.insert(id.clone(), e);
                 }
             }

@@ -4,6 +4,9 @@ use serde_json::{json, Value};
 
 use super::effects::{mix, Blend, Colour, ColourPunch, ColourWave, WaveShape};
 use super::resolve::SpaceState;
+use super::engine::LookEngine;
+use super::show::Show;
+use std::sync::{Arc, Mutex};
 use super::show::{load_show, ShowLoad};
 
 pub(super) fn near(a: f64, b: f64, eps: f64) {
@@ -134,4 +137,189 @@ fn fixtures_without_colour_are_left_alone() {
     let before = st.clone();
     l.show.effects["p"].apply(&l.show, &mut st, 0.2, 1.0);
     assert_eq!(st, before);
+}
+
+struct Rig {
+    t: Arc<Mutex<f64>>,
+}
+impl Rig {
+    fn at(&self, ms: f64) {
+        *self.t.lock().unwrap() = 1_000_000.0 + ms;
+    }
+}
+
+fn engine_for(show: Show, rig: &Rig) -> LookEngine {
+    let t = Arc::clone(&rig.t);
+    LookEngine::with_now(show, Box::new(move || *t.lock().unwrap()))
+}
+
+fn rig_with(effects: Value) -> (Rig, LookEngine) {
+    let l = load_with(effects);
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    let rig = Rig { t: Arc::new(Mutex::new(1_000_000.0)) };
+    let mut e = engine_for(l.show, &rig);
+    e.exec(&json!({ "op": "fire", "look": "day" }));
+    rig.at(10_000.0);
+    (rig, e)
+}
+
+fn team_punch() -> Value {
+    json!({ "name": "Team Punch", "space": "interview", "generator": "colour_punch", "targets": ["bg-1"],
+        "settings": { "colours": [{ "hue": 30, "sat": 100 }], "hits": 3, "attack": 0.1, "hold": 0.2, "decay": 0.6, "gap": 0.1 } })
+}
+
+fn team_wave() -> Value {
+    json!({ "name": "Team Wave", "space": "interview", "generator": "colour_wave", "targets": ["bg-1", "bg-2", "bg-3"],
+        "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 240, "sat": 100 }] } })
+}
+
+fn both() -> Value {
+    json!({ "team-punch": team_punch(), "team-wave": team_wave() })
+}
+
+fn take(e: &mut LookEngine, id: &str) -> String {
+    e.exec(&json!({ "op": "fx", "space": "interview", "fx": id, "on": true })).message
+}
+
+fn bus_rows(e: &LookEngine) -> usize {
+    e.status(None)["interview"]["bus"].as_array().unwrap().len()
+}
+
+#[test]
+fn punch_releases_itself_and_leaves_the_look() {
+    let (clock, mut e) = rig_with(both());
+    let before = e.space("interview")["bg-1"].clone();
+    assert_eq!(take(&mut e, "team-punch"), "FX TEAM PUNCH ON");
+    clock.at(10_200.0);
+    near(e.space("interview")["bg-1"]["intensity"], 100.0, 0.5);
+    near(e.space("interview")["bg-1"]["hue"], 30.0, 0.5);
+    assert_eq!(e.status(None)["interview"]["fx"][0]["fx"], "team-punch");
+    clock.at(13_100.0);
+    assert_eq!(e.space("interview")["bg-1"], before);
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn punch_fired_again_restarts() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-punch");
+    clock.at(12_500.0);
+    assert_eq!(take(&mut e, "team-punch"), "FX TEAM PUNCH ON");
+    clock.at(14_000.0);
+    assert_eq!(bus_rows(&e), 1);
+}
+
+#[test]
+fn a_wave_taken_twice_keeps_running() {
+    let (_clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    assert_eq!(take(&mut e, "team-wave"), "FX TEAM WAVE ALREADY RUNNING");
+}
+
+#[test]
+fn punch_over_wave_returns_to_the_wave() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    take(&mut e, "team-punch");
+    clock.at(13_100.0);
+    let with_punch_done = e.space("interview")["bg-1"].clone();
+    let (other_clock, mut other) = rig_with(both());
+    take(&mut other, "team-wave");
+    other_clock.at(13_100.0);
+    assert_eq!(with_punch_done, other.space("interview")["bg-1"]);
+}
+
+#[test]
+fn rate_change_does_not_jump() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    clock.at(11_000.0);
+    let before = e.space("interview")["bg-1"]["hue"];
+    let r = e.exec(&json!({ "op": "fxrate", "space": "interview", "fx": "team-wave", "rate": { "period": 2 } }));
+    assert!(r.ok, "{}", r.message);
+    near(e.space("interview")["bg-1"]["hue"], before, 0.01);
+}
+
+#[test]
+fn two_engines_from_one_runtime_record_draw_the_same() {
+    let (clock, mut a) = rig_with(both());
+    take(&mut a, "team-wave");
+    take(&mut a, "team-punch");
+    clock.at(10_700.0);
+    let mut b = engine_for(load_with(both()).show, &clock);
+    assert!(b.load_state(&a.state_json(), true));
+    for ms in [10_700.0, 10_800.0, 11_600.0] {
+        clock.at(ms);
+        assert_eq!(a.space("interview"), b.space("interview"), "at {ms}");
+    }
+}
+
+#[test]
+fn release_stops_every_effect() {
+    let mut fx = both();
+    fx["team-wave"]["survive"] = json!(true);
+    let (clock, mut e) = rig_with(fx);
+    take(&mut e, "team-wave");
+    take(&mut e, "team-punch");
+    e.exec(&json!({ "op": "release", "space": "interview" }));
+    clock.at(20_000.0);
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn a_new_take_leaves_effects_unless_stop_on_take() {
+    let mut fx = both();
+    fx["team-punch"]["stopOnTake"] = json!(true);
+    fx["team-punch"]["settings"]["hits"] = json!(0);
+    let (clock, mut e) = rig_with(fx);
+    take(&mut e, "team-wave");
+    take(&mut e, "team-punch");
+    e.exec(&json!({ "op": "fire", "look": "night" }));
+    clock.at(20_000.0);
+    let rows = e.status(None)["interview"]["bus"].clone();
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!(rows[0]["recipe"], "team-wave");
+}
+
+#[test]
+fn retaking_the_live_look_stops_effects() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    e.exec(&json!({ "op": "fire", "look": "day" }));
+    clock.at(20_000.0);
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn back_to_an_empty_stage_stops_effects() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    let r = e.exec(&json!({ "op": "back", "space": "interview" }));
+    assert!(r.ok, "{}", r.message);
+    clock.at(30_000.0);
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn stop_all_fx_stops_effects() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    let r = e.exec(&json!({ "op": "fx", "space": "interview", "fx": "all", "on": false }));
+    assert_eq!(r.message, "FX INTERVIEW OFF");
+    clock.at(11_000.0);
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn deleting_or_editing_a_running_effect_does_not_panic() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    let mut one_colour = team_punch();
+    one_colour["settings"]["colours"] = json!([{ "hue": 120, "sat": 100 }]);
+    e.set_show(load_with(json!({ "team-wave": one_colour })).show);
+    clock.at(10_100.0);
+    let _ = e.space("interview");
+    e.set_show(load_with(json!({})).show);
+    assert_eq!(bus_rows(&e), 0);
+    let _ = e.space("interview");
 }

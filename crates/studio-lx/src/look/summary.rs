@@ -170,13 +170,18 @@ pub fn show_summary(eng: &LookEngine, doc: &Value, show_seq: u64, warnings: &[St
             "hit": hit, "exclusive": overlay.exclusive, "merge": overlay.merge, "priority": overlay.priority }))
     }).collect();
 
-    let fx: Map<String, Value> = s.fx.iter().map(|(id, fx_def)| (id.clone(), json!({
+    let mut fx: Map<String, Value> = s.fx.iter().map(|(id, fx_def)| (id.clone(), json!({
         "name": fx_def.name, "space": fx_def.space, "number": fx_def.number, "type": fx_def.type_, "exclusive": fx_def.exclusive, "stopOnTake": fx_def.stop_on_take, "param": fx_def.param,
     }))).collect();
 
-    let recipes: Map<String, Value> = s.effects_bus.recipes.iter().map(|(id, recipe)| (id.clone(), json!({
+    let mut recipes: Map<String, Value> = s.effects_bus.recipes.iter().map(|(id, recipe)| (id.clone(), json!({
         "name": recipe.fx.name, "space": recipe.fx.space, "kind": recipe.kind, "type": recipe.fx.type_, "exclusive": recipe.fx.exclusive, "param": recipe.fx.param,
     }))).collect();
+
+    for (id, e) in s.effects.iter().filter(|(_, e)| !e.is_legacy()) {
+        fx.insert(id.clone(), json!({ "name": e.name, "space": e.space, "number": e.number.map(|n| n as i64), "type": e.kind(), "exclusive": e.exclusive, "stopOnTake": e.stop_on_take, "param": null }));
+        recipes.insert(id.clone(), json!({ "name": e.name, "space": e.space, "kind": e.kind(), "type": e.kind(), "exclusive": e.exclusive, "param": null }));
+    }
 
     let decks: Map<String, Value> = doc.get("decks").and_then(|v| v.as_object()).map(|o| o.iter().filter(|(k, v)| !k.starts_with('_') && v.is_object()).map(|(id, def_)| (id.clone(), json!({
         "name": def_.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(id), "model": def_.get("model").cloned().unwrap_or(Value::Null),

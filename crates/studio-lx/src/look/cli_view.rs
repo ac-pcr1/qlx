@@ -41,8 +41,9 @@ pub fn parse_view(eng: &LookEngine, doc: &Value) -> Value {
         (id.clone(), json!({ "id": id, "name": l.name, "space": l.space, "number": r.get("number").cloned().unwrap_or(Value::Null), "archived": r["archived"] == true }))
     }).collect());
     let overlays = js_order(s.overlays.iter().map(|(id, o)| (id.clone(), json!({ "id": id, "name": o.name, "space": o.space, "number": raw(doc, "overlays", id).get("number").cloned().unwrap_or(Value::Null) }))).collect());
-    let fx = js_order(s.fx.iter().map(|(id, x)| (id.clone(), json!({ "id": id, "name": x.name, "space": x.space, "number": raw(doc, "fx", id).get("number").cloned().unwrap_or(Value::Null) }))).collect());
-    let recipes = js_order(s.effects_bus.recipes.iter().map(|(id, r)| (id.clone(), json!({ "id": id, "name": r.fx.name, "space": r.fx.space }))).collect());
+    let effects = || s.effects.iter().filter(|(_, e)| !e.is_legacy()).map(|(id, e)| (id.clone(), json!({ "id": id, "name": e.name, "space": e.space, "number": e.number.map(|n| n as i64) })));
+    let fx = js_order(s.fx.iter().map(|(id, x)| (id.clone(), json!({ "id": id, "name": x.name, "space": x.space, "number": raw(doc, "fx", id).get("number").cloned().unwrap_or(Value::Null) }))).chain(effects()).collect());
+    let recipes = js_order(s.effects_bus.recipes.iter().map(|(id, r)| (id.clone(), json!({ "id": id, "name": r.fx.name, "space": r.fx.space }))).chain(effects()).collect());
     json!({ "name": s.name, "spaces": spaces, "fixtures": fixtures, "groups": groups, "presets": presets, "looks": looks, "overlays": overlays, "fx": fx,
         "effectsBus": { "recipes": recipes }, "talent": super::summary::compile_talent(doc) })
 }

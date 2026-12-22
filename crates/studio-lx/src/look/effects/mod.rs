@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::bus::{BusInst, BusRecipe};
 use super::fx::{positions, RateSpec, ORDERS};
-use super::params::lerp_param;
+use super::params::{lerp_param, progress};
 use super::resolve::{cm_tag, SpaceState};
 use super::show::Show;
 
@@ -21,6 +22,8 @@ pub use mix::{mix, Blend, Colour};
 pub enum Generator {
     ColourWave(ColourWave),
     ColourPunch(ColourPunch),
+    /// An old `effectsBus` recipe, run by the previous code until it goes.
+    Legacy(Box<BusRecipe>),
 }
 
 #[derive(Debug, Clone)]
@@ -231,6 +234,8 @@ impl EffectDef {
                     let from = under("intensity");
                     (mix(was, Colour { intensity: None, ..c }, env, Blend::Straight), Some(from + (level - from) * env))
                 }
+                // Drawn by `apply_bus`.
+                Generator::Legacy(_) => continue,
             };
             let st = state.entry(f.clone()).or_default();
             let mut put = |p: &str, v: f64| {
@@ -248,5 +253,102 @@ impl EffectDef {
             }
             st.insert("_cm".into(), cm_tag("hs"));
         }
+    }
+}
+
+/// The running list reads old recipes and new effects alike.
+pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
+    let x = &r.fx;
+    let fixtures: Vec<String> = show.fixtures.keys().filter(|f| x.pos.contains_key(*f)).cloned().collect();
+    EffectDef {
+        id: id.into(),
+        name: x.name.clone(),
+        space: x.space.clone(),
+        number: None,
+        pos: x.pos.clone(),
+        fixtures,
+        spread: x.spread,
+        order: x.order.clone(),
+        seed: x.seed,
+        inn: x.inn,
+        out: x.out,
+        duration: x.duration,
+        priority: x.priority,
+        htp: r.merge == "htp",
+        level: r.level,
+        exclusive: x.exclusive.clone(),
+        stop_on_take: x.stop_on_take,
+        clear_bus_on_cue_go: r.clear_bus_on_cue_go,
+        rate: x.rate.clone(),
+        generator: Generator::Legacy(Box::new(r.clone())),
+    }
+}
+
+impl EffectDef {
+    pub fn kind(&self) -> &str {
+        match &self.generator {
+            Generator::ColourWave(_) => "colour_wave",
+            Generator::ColourPunch(_) => "colour_punch",
+            Generator::Legacy(r) => &r.kind,
+        }
+    }
+
+    pub fn is_legacy(&self) -> bool {
+        matches!(self.generator, Generator::Legacy(_))
+    }
+
+    /// A punch with a hit count: it ends by itself, and firing it again starts it over.
+    pub fn is_one_shot(&self) -> bool {
+        matches!(&self.generator, Generator::ColourPunch(p) if p.hits > 0)
+    }
+}
+
+pub fn rate_hz(def: &EffectDef, rate: Option<&RateSpec>) -> f64 {
+    if let Generator::Legacy(r) = &def.generator {
+        return super::fx::rate_hz(&r.fx, rate);
+    }
+    let rate = rate.unwrap_or(&def.rate);
+    rate.hz.or_else(|| rate.period.map(|p| 1.0 / p)).or_else(|| rate.bpm.map(|b| b / 60.0)).unwrap_or(1.0)
+}
+
+pub fn cycles(inst: &BusInst, now: f64) -> f64 {
+    inst.anchor.cycles + inst.anchor.hz * (now - inst.anchor.at) / 1000.0
+}
+
+/// When a one-shot's last hit is over on its last fixture.
+fn finish_at(def: &EffectDef, inst: &BusInst) -> Option<f64> {
+    let Generator::ColourPunch(p) = &def.generator else { return None };
+    if p.hits == 0 || inst.anchor.hz <= 0.0 {
+        return None;
+    }
+    let last = def.pos.values().copied().fold(0.0_f64, f64::max) * def.spread / 100.0;
+    Some(inst.anchor.at + (p.hits as f64 + last - inst.anchor.cycles) / inst.anchor.hz * 1000.0)
+}
+
+pub fn release_at(def: &EffectDef, inst: &BusInst) -> Option<f64> {
+    inst.rel
+        .or_else(|| finish_at(def, inst))
+        .or_else(|| def.duration.map(|d| inst.at + ((1.0 - inst.p0) * def.inn + d) * 1000.0))
+}
+
+/// Fade level, 0..1.
+pub fn level(def: &EffectDef, inst: &BusInst, now: f64) -> f64 {
+    let pin = |t: f64| inst.p0 + (1.0 - inst.p0) * progress(t, inst.at, (1.0 - inst.p0) * def.inn, 0.0);
+    match release_at(def, inst) {
+        Some(r) if now >= r => {
+            if inst.rel.is_none() && finish_at(def, inst).is_some() {
+                0.0
+            } else {
+                pin(r) * (1.0 - progress(now, r, def.out, 0.0))
+            }
+        }
+        _ => pin(now),
+    }
+}
+
+pub fn done(def: &EffectDef, inst: &BusInst, now: f64) -> bool {
+    match release_at(def, inst) {
+        Some(r) if now >= r => (inst.rel.is_none() && finish_at(def, inst).is_some()) || progress(now, r, def.out, 0.0) >= 1.0,
+        _ => false,
     }
 }

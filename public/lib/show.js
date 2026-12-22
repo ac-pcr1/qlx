@@ -469,6 +469,14 @@ export function compileShow(raw) {
     }
   }
 
+  // Effects (`effects` section): the engine compiles them; the panel only needs to list them.
+  for (const [id, E] of Object.entries(isObj(raw.effects) ? raw.effects : {})) {
+    if (id.startsWith('_') || !isObj(E)) continue;
+    const row = { id, name: E.name || id, space: E.space, number: E.number ?? null };
+    show.fx[id] ??= row;
+    show.effectsBus.recipes[id] ??= row;
+  }
+
   const t = raw.triggers ?? {};
   if (!isObj(t)) err('"triggers" must be an object');
   else for (const sect of ['gpi', 'rosstalk', 'closures']) {

@@ -155,7 +155,7 @@ impl LookEngine {
             if rt.prev.as_ref().and_then(|p| p.as_ref()).map_or(false, |l| !show.looks.contains_key(l)) { rt.prev = None; }
             rt.overlays.retain(|i| show.overlays.contains_key(&i.overlay));
             rt.fx.retain(|i| show.fx.get(&i.fx).map_or(false, |x| &x.space == sid));
-            rt.bus.retain(|i| show.effects_bus.recipes.get(&i.recipe).map_or(false, |r| &r.fx.space == sid));
+            rt.bus.retain(|i| show.effects.get(&i.recipe).map_or(false, |d| &d.space == sid));
             let ok = |e: &LayerEntry| show.fixtures.get(&e.f).map_or(false, |fx| fx.params.contains(&e.p)) && match &e.v {
                 EntryVal::Num(_) => true,
                 EntryVal::Preset(p) => show.presets.get(p).map_or(false, |pr| pr.values.get(&e.f).map_or(false, |m| m.contains_key(&e.p))),
