@@ -1227,3 +1227,23 @@ fn effect_numbers_keep_their_decimal_point() {
     let r = s.request("POST", "/api/cmd", Some(json!({ "client": "test", "line": "TAKE FX 1.5" }))).1;
     assert_eq!(r["ok"], true, "{r}");
 }
+
+#[test]
+fn a_companion_effect_key_fires_the_effect_and_lights() {
+    let show = sample_copy();
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&show).unwrap()).unwrap();
+    doc["decks"] = json!({ "d": { "name": "Deck", "model": "studio", "pages": [{ "name": "One", "keys": {
+        "0": { "do": "fx", "id": "team-wave" }, "1": { "do": "fx", "id": "team-punch" } } }] } });
+    std::fs::write(&show, doc.to_string()).unwrap();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let lit = |id: &str| s.request("GET", "/api/companion", None).1[format!("fx_{id}")].clone();
+    let press = |k: u8| s.request("GET", &format!("/api/deck/press?deck=d&page=0&key={k}"), None).1;
+    for (k, id) in [(0, "team-wave"), (1, "team-punch")] {
+        let r = press(k);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(lit(id), 1, "{id}");
+    }
+    let (_, r) = s.request("GET", "/api/deck/companion-export?deck=d&page=0", None);
+    let body = r["download"]["body"].as_str().unwrap();
+    assert!(body.contains("fx_team-wave") && body.contains("fx_team-punch"), "keys light from the effect");
+}
