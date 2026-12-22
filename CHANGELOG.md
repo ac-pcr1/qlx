@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Recordings and snapshots
+- SAVE AS RECORDING on the sACN page turns a TIMELINE or SNAPSHOT capture into a recording for one space.
+- Each has a name, number, IN and OUT, loop or play once, fade in and fade out (EDIT > RECORDINGS).
+- Play it from the RECORDINGS tab on RUN, `TAKE REC n` / `RELEASE REC`, or a deck or Companion key. A look change ends it with the look's fade; `!!` cuts it.
+- It replaces the levels of the universes it was recorded on, in its space, over whatever looks and FX are doing there.
+- On a backup pair the other copy fetches the levels and carries a playing recording through failover.
+- SNAPSHOT on RUN records what is on stage as a new look.
+
 ### Effects
 - One effects section, `effects`, replaces the show file's `fx` and `effectsBus`. The old sections are ignored with a warning and left in the file.
 - New generators: COLOUR WAVE and COLOUR PUNCH. PULSE, CHASE and RANDOM carry over, and FIRE, FLICKER, LIGHTNING and TV are new; those four shape intensity and keep the fixture's colour. Each is edited on the FX page with a live graph.

@@ -37,6 +37,7 @@ Still open: exact meaning of switch OFF in 2 (proposed: a surface hit within 2 s
 
 - A TAKE or BACK releases overlays, talent and stop-on-take effects (a re-take or BACK to empty: every effect) for that space from the first frame. Overlays and FX fade out over the look's fade (command fade, else the look's intensity time, else the space's); no fade = at once. Re-taking the live look releases everything, flagged or not.
 - `survive: true` on an overlay keeps it. Set from the PLAYBACK tile menu (SURVIVE LOOK CHANGE) or `fields` with `set: { survive: true }`.
+- Recordings (2026-12-22) end the same way effects do: every look change ends them with the look's fade, `!!` cuts.
 - Effects (2026-12-22): every look change (TAKE, BACK, RELEASE) ends every effect with the look's fade; `!!` cuts them. Overlays do not.
 - RELEASE, ON AIR off and PANIC (SAFE on) also clear talent. RESET STATE keeps talent (unchanged).
 - Settings, `<show>.settings.json`, Setup PIN to change: `talentTimeout` (min, 0 = off, default 60; shown on USER > PREFERENCES and SYSTEM > MACHINE) and `manualAfterAuto` (default on; SYSTEM > MACHINE > LOOK CHANGE).
