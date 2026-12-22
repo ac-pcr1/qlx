@@ -138,6 +138,7 @@ pub struct Show {
     pub looks: IndexMap<String, Look>,
     pub overlays: IndexMap<String, Overlay>,
     pub effects: IndexMap<String, EffectDef>,
+    pub recordings: IndexMap<String, super::recordings::RecordingDef>,
     pub talent: IndexMap<String, super::talent::Talent>,
 }
 
@@ -405,6 +406,7 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         looks: IndexMap::new(),
         overlays: IndexMap::new(),
         effects: IndexMap::new(),
+        recordings: IndexMap::new(),
         talent: IndexMap::new(),
     };
 
@@ -996,6 +998,20 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         let held = held.map(|v| inner.and_then(|k| v.get(k)).unwrap_or(v));
         if held.map_or(false, |v| v.as_object().map_or(true, |o| !o.is_empty())) {
             warnings.push(format!("\"{key}\" is no longer used and was ignored"));
+        }
+    }
+    for (id, def) in raw.get("recordings").and_then(Value::as_object).into_iter().flatten() {
+        if id.starts_with('_') {
+            continue;
+        }
+        if !regex_id()(id) {
+            errors.push(format!("Recording id \"{id}\" is not a plain name"));
+        } else if let Some(mut r) = super::recordings::compile(id, def, &show, &mut errors) {
+            if r.number.is_none() {
+                let used: Vec<f64> = show.recordings.values().filter(|x| x.space == r.space).filter_map(|x| x.number).collect();
+                r.number = Some((1..).map(f64::from).find(|n| !used.contains(n)).unwrap_or(1.0));
+            }
+            show.recordings.insert(id.clone(), r);
         }
     }
     match raw.get("effects") {

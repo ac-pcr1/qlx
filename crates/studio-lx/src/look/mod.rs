@@ -103,6 +103,9 @@ mod fx_tests;
 mod bus_tests;
 #[cfg(test)]
 mod effects_tests;
+pub mod recordings;
+#[cfg(test)]
+mod recordings_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]

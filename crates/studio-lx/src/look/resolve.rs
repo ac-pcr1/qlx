@@ -84,6 +84,8 @@ pub struct SpaceRuntime {
     pub overlays: Vec<OverlayInst>,
     pub bus: Vec<BusInst>,
     pub bus_seq: u64,
+    /// The recording playing here, if any.
+    pub play: Option<super::recordings::PlayInst>,
     pub fxgm: Option<GmRec>,
     pub manual: Vec<LayerEntry>,
     pub programmer: Vec<LayerEntry>,

@@ -116,6 +116,8 @@ thread_local! {
 
 pub struct LookEngine {
     pub show: Show,
+    /// Level data for the show's recordings.
+    pub recordings: std::sync::Arc<super::recordings::Library>,
     now_fn: Box<dyn Fn() -> f64 + Send>,
     pub runtime: Runtime,
     pub log: Vec<Value>,
@@ -176,6 +178,7 @@ impl LookEngine {
             runtime.spaces.insert(id.clone(), blank_space());
         }
         Self {
+            recordings: Default::default(),
             show,
             now_fn,
             runtime,
@@ -373,7 +376,14 @@ impl LookEngine {
     }
 
     pub fn frames(&self) -> HashMap<String, HashMap<u16, Vec<u8>>> {
-        all_frames(&self.show, &self.resolved(None))
+        let now = self.now();
+        let mut frames = all_frames(&self.show, &self.resolved(Some(now)));
+        for (id, rt) in &self.runtime.spaces {
+            if let Some(f) = frames.get_mut(id) {
+                super::recordings::play_over(&self.show, &self.recordings, id, rt, f, now);
+            }
+        }
+        frames
     }
 
     pub fn tick(&mut self, now: Option<f64>) -> bool {
@@ -405,6 +415,14 @@ impl LookEngine {
                 .collect();
             if keep.len() != rt.overlays.len() {
                 rt.overlays = keep;
+                changed = true;
+            }
+            let over = rt.play.as_ref().is_some_and(|p| match (self.show.recordings.get(&p.id), self.recordings.get(&p.id)) {
+                (Some(def), Some(data)) => now > p.at && super::recordings::level(def, &data, p, now) <= 0.0,
+                _ => true,
+            });
+            if over {
+                rt.play = None;
                 changed = true;
             }
             let keep_bus: Vec<_> = rt
@@ -514,6 +532,11 @@ impl LookEngine {
                 "overlays": overlays,
                 "fx": fx,
                 "bus": bus,
+                "rec": rt.play.as_ref().and_then(|p| {
+                    let (def, data) = (self.show.recordings.get(&p.id)?, self.recordings.get(&p.id)?);
+                    let level = super::recordings::level(def, &data, p, now);
+                    Some(json!({ "rec": p.id, "ms": (now - p.at).max(0.0).round() as i64, "level": (level * 100.0).round() as i64, "out": p.rel.is_some() }))
+                }),
                 "fxgm": fxgm.round() as i64,
                 "gm": gm_level(rt, now).round() as i64,
                 "blackout": rt.blackout,
@@ -657,6 +680,7 @@ impl LookEngine {
                     self._bus_off(&json!({ "recipe": id, "cut": cmd.get("cut") }), "FX", at)
                 }
             }
+            "rec" => self._rec(cmd, at),
             "fxrate" => self._effect_rate(cmd, cmd.get("fx").and_then(|v| v.as_str()).unwrap_or(""), at),
             "bus" => {
                 let on = cmd.get("on").and_then(|v| v.as_bool()).unwrap_or(true);
@@ -1175,10 +1199,57 @@ impl LookEngine {
         }
     }
 
+    /// Play a recording, or release it (`rec: "all"` releases whatever plays).
+    fn _rec(&mut self, cmd: &Value, at: f64) -> ExecResult {
+        let id = cmd.get("rec").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let on = cmd.get("on").and_then(|v| v.as_bool()).unwrap_or(true);
+        let cut = cmd.get("cut") == Some(&Value::Bool(true));
+        if !on {
+            let spaces = match self.show.recordings.get(&id) {
+                Some(r) => vec![r.space.clone()],
+                None if id == "all" => self.spaces_of(cmd.get("space").and_then(|v| v.as_str()).unwrap_or("all")),
+                None => return fail(format!("NO RECORDING {}", up(&id))),
+            };
+            let mut n = 0;
+            for s in spaces {
+                if !self.runtime.spaces.get(&s).and_then(|r| r.play.as_ref()).is_some_and(|p| id == "all" || p.id == id) {
+                    continue;
+                }
+                let fade_out = self.runtime.spaces.get(&s).and_then(|r| r.play.as_ref()).and_then(|p| self.show.recordings.get(&p.id)).map_or(0.0, |r| r.fade_out);
+                self.release_rec(&s, at, if cut { 0.0 } else { fade_out });
+                n += 1;
+            }
+            return if n > 0 { ok_msg(format!("REC {} OFF", up(&id))) } else { ok_ignored(format!("REC {} NOT PLAYING", up(&id))) };
+        }
+        let Some(def) = self.show.recordings.get(&id).cloned() else { return fail(format!("NO RECORDING {}", up(&id))) };
+        if self.recordings.get(&id).is_none() {
+            return fail(format!("REC {} HAS NO LEVELS ON THIS MACHINE", up(&def.name)));
+        }
+        let rt = self.rt(&def.space);
+        let prev = match &rt.play {
+            Some(p) if p.id == id && p.rel.is_none() => return ok_ignored(format!("REC {} ALREADY PLAYING", up(&def.name))),
+            Some(p) if p.rel.is_none() => Some((p.id.clone(), p.at)),
+            _ => None,
+        };
+        rt.play = Some(super::recordings::PlayInst { id, at, rel: None, prev });
+        ok_msg(format!("REC {}", up(&def.name)))
+    }
+
+    /// Let a space's recording go over `fade` seconds (0 cuts).
+    fn release_rec(&mut self, space: &str, now: f64, fade: f64) {
+        let Some(p) = self.runtime.spaces.get(space).and_then(|r| r.play.clone()) else { return };
+        let level = match (self.show.recordings.get(&p.id), self.recordings.get(&p.id)) {
+            (Some(def), Some(data)) if fade > 0.0 => super::recordings::level(def, &data, &p, now),
+            _ => 0.0,
+        };
+        self.rt(space).play = (level > 0.0).then(|| super::recordings::PlayInst { rel: Some((now, fade, level)), ..p });
+    }
+
     /// End the running effects in a space over `fade` seconds. `keep_hits` spares the surface hits an automation
     /// take keeps (MANUAL AFTER AUTO).
     fn release_effects(&mut self, space: &str, now: f64, keep_hits: bool, fade: f64) -> usize {
         let keep_hits = keep_hits && self.manual_after_auto;
+        self.release_rec(space, now, fade);
         let show = &self.show;
         let Some(rt) = self.runtime.spaces.get_mut(space) else { return 0 };
         let mut n = 0;
@@ -1224,7 +1295,7 @@ impl LookEngine {
     }
 }
 
-const PLAYBACK_OPS_ALL: [&str; 14] = ["fire", "overlay", "release", "back", "fx", "fxrate", "bus", "fxgm", "buskill", "panic", "gm", "blackout", "onair", "talent"];
+const PLAYBACK_OPS_ALL: [&str; 15] = ["rec", "fire", "overlay", "release", "back", "fx", "fxrate", "bus", "fxgm", "buskill", "panic", "gm", "blackout", "onair", "talent"];
 const OTHER_OPS: [&str; 21] = ["effect", "set", "clear", "parked", "reset", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "config", "home", "palvalue", "place", "recipe", "undo", "redo"];
 
 /// What is wrong with a trigger's command (a RossTalk line, a GPI, a closure), if anything: playback commands only.
@@ -1278,6 +1349,13 @@ fn check_playback(show: &Show, cmd: &Value) -> Option<String> {
             let Some(owner) = show.effects.get(&id).map(|e| &e.space) else { return Some(format!("no FX \"{id}\"")) };
             in_space("FX", &id, owner)
         }
+        "rec" => match text("rec").unwrap_or_default().as_str() {
+            "all" => space(true),
+            id => match show.recordings.get(id) {
+                Some(r) => in_space("recording", id, &r.space),
+                None => Some(format!("no recording \"{id}\"")),
+            },
+        },
         "fxrate" => {
             let id = text("fx").unwrap_or_default();
             let Some(owner) = show.effects.get(&id).map(|e| &e.space) else { return Some(format!("no FX \"{id}\"")) };
