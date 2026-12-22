@@ -73,7 +73,8 @@ pub fn runtime_json(rt: &Runtime) -> Value {
             "base": base,
             "prev": r.prev.as_ref().map_or(Value::Null, |p| json!({ "look": p })),
             "overlays": r.overlays.iter().map(|i| json!({ "overlay": i.overlay, "at": i.at, "p0": i.p0, "rel": i.rel })).collect::<Vec<_>>(),
-            "bus": r.bus.iter().map(|i| { let mut o = json!({ "id": i.id, "recipe": i.recipe, "at": i.at, "p0": i.p0, "rel": i.rel, "anchor": anchor_json(&i.anchor), "level": i.level }); if let Some(x) = &i.rate { o["rate"] = rate_json(x); } if let Some((a, s, l)) = i.let_go { o["letGo"] = json!([a, s, l]); } o }).collect::<Vec<_>>(),
+            "bus": r.bus.iter().map(|i| { let mut o = json!({ "id": i.id, "recipe": i.recipe, "at": i.at, "p0": i.p0, "rel": i.rel, "anchor": anchor_json(&i.anchor), "level": i.level }); if let Some(x) = &i.rate { o["rate"] = rate_json(x); }
+                if let Some((a, s, l)) = i.let_go { o["letGo"] = json!([a, s, l]); } o }).collect::<Vec<_>>(),
             "busSeq": r.bus_seq, "fxgm": gm_json(&r.fxgm),
             "manual": r.manual.iter().map(entry_json).collect::<Vec<_>>(),
             "programmer": r.programmer.iter().map(entry_json).collect::<Vec<_>>(),
