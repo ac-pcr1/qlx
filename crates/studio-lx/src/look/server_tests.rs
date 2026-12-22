@@ -1121,3 +1121,33 @@ fn preview_route_reports_errors_and_changes_nothing() {
     assert_eq!(after["state"]["spaces"]["interview"]["bus"], before["state"]["spaces"]["interview"]["bus"]);
     assert_eq!(std::fs::read(&show).unwrap(), std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/sample-show.qlx.json")).unwrap());
 }
+
+#[test]
+fn effect_op_saves_and_undoes() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let cmd = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let punch = json!({ "name": "Team Punch", "space": "interview", "generator": "colour_punch", "targets": ["bg-1"],
+        "settings": { "colours": [{ "hue": 30, "sat": 100 }] } });
+    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": punch }));
+    assert_eq!(r["message"], "RECORDED EFFECT TEAM PUNCH", "{r}");
+    let (_, doc) = s.request("GET", "/api/show", None);
+    assert_eq!(doc["effects"]["team-punch"]["generator"], "colour_punch");
+    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": punch }));
+    assert_eq!(r["message"], "UPDATED EFFECT TEAM PUNCH");
+
+    let saved = std::fs::read(&show).unwrap();
+    let mut bad = punch.clone();
+    bad["settings"]["colours"] = json!([]);
+    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": bad }));
+    assert_eq!(r["ok"], false);
+    assert!(r["message"].as_str().unwrap().starts_with("REFUSED: EFFECT TEAM-PUNCH:"), "{r}");
+    assert_eq!(std::fs::read(&show).unwrap(), saved);
+
+    let r = cmd(json!({ "op": "effect", "id": "team-punch", "effect": null }));
+    assert_eq!(r["message"], "DELETED EFFECT TEAM PUNCH");
+    let r = cmd(json!({ "op": "undo" }));
+    assert_eq!(r["ok"], true, "{r}");
+    let (_, doc) = s.request("GET", "/api/show", None);
+    assert_eq!(doc["effects"]["team-punch"]["name"], "Team Punch");
+}

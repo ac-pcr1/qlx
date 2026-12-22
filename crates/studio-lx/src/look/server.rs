@@ -2960,7 +2960,7 @@ fn api_cmd(sh: &Shared, b: &Value, setup: bool) -> Value {
 }
 
 /// The show-file edits: record, update, delete, copy, move, label, fields, convert, lookchannel(s), palvalue, home, and UNDO / REDO.
-const EDIT_OPS: [&str; 14] = ["record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
+const EDIT_OPS: [&str; 15] = ["effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
 
 fn up_(s: &str) -> String { s.to_uppercase() }
 
@@ -3006,6 +3006,17 @@ fn run_edit(
         return ExecResult { ok: true, message: format!("{word}: {}", up_(if step.label.is_empty() { "EDIT" } else { &step.label })), ignored: false, ask: None };
     }
     let current = doc.lock().unwrap().clone();
+    if op == "effect" {
+        let (next, mut message) = match super::effects::effect_edit(&current, cmd) { Ok(r) => r, Err(m) => return refuse(m) };
+        let loaded = load_show(next);
+        if let Some(e) = loaded.errors.first() { return refuse(format!("REFUSED: {}", up_(e))); }
+        eng.undo.push(super::engine::UndoStep { doc: current, label: message.clone(), setup: false });
+        if eng.undo.len() > 50 { eng.undo.remove(0); }
+        eng.redo.clear();
+        if let Some(problem) = swap_in(eng, loaded, doc, show_seq, warnings, files) { message = format!("{message} \u{b7} {problem}"); }
+        eng.runtime.seq += 1;
+        return ExecResult { ok: true, message, ignored: false, ask: None };
+    }
     let view = program::program_view(eng, &current);
     if let Some(problem) = program::check_edit(&view, cmd) { return refuse(up_(&problem)); }
     let sp = cmd["space"].as_str().unwrap_or("").to_string();

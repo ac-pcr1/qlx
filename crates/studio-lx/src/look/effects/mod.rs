@@ -358,3 +358,31 @@ pub fn done(def: &EffectDef, inst: &BusInst, now: f64) -> bool {
         _ => false,
     }
 }
+
+/// Show-file edit `{ op: "effect", id, effect | null }`: the new document and what to tell the operator.
+pub fn effect_edit(doc: &Value, cmd: &Value) -> Result<(Value, String), String> {
+    let id = cmd.get("id").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.starts_with('_')).ok_or("EFFECT NEEDS AN ID")?;
+    let effect = cmd.get("effect").ok_or("EFFECT NEEDS A DEFINITION, OR NULL TO DELETE")?;
+    if effect.to_string().len() > 200_000 {
+        return Err("EFFECT IS TOO LARGE".into());
+    }
+    let mut next = doc.clone();
+    let all = next
+        .as_object_mut()
+        .ok_or("SHOW MUST BE AN OBJECT")?
+        .entry("effects")
+        .or_insert_with(|| Value::Object(Default::default()))
+        .as_object_mut()
+        .ok_or("\"effects\" must be an object")?;
+    let had = all.get(id).cloned();
+    let (word, named) = if effect.is_null() {
+        let old = had.ok_or_else(|| format!("NO EFFECT {}", id.to_uppercase()))?;
+        all.remove(id);
+        ("DELETED", old)
+    } else {
+        all.insert(id.into(), effect.clone());
+        (if had.is_some() { "UPDATED" } else { "RECORDED" }, effect.clone())
+    };
+    let name = named.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id);
+    Ok((next, format!("{word} EFFECT {}", name.to_uppercase())))
+}
