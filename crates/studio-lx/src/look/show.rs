@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
 use super::bus::{compile_recipe, BusRecipe};
+use super::effects::EffectDef;
 use super::fx::{compile_fx, FxDef};
 use super::params::{range_of, Timing, TimingVal, PARAMS};
 use super::profile::{mode_params, norm_mode, Mode};
@@ -145,6 +146,7 @@ pub struct Show {
     pub overlays: IndexMap<String, Overlay>,
     pub fx: IndexMap<String, FxDef>,
     pub effects_bus: EffectsBus,
+    pub effects: IndexMap<String, EffectDef>,
     pub talent: IndexMap<String, super::talent::Talent>,
 }
 
@@ -295,6 +297,7 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         overlays: IndexMap::new(),
         fx: IndexMap::new(),
         effects_bus: EffectsBus::default(),
+        effects: IndexMap::new(),
         talent: IndexMap::new(),
     };
 
@@ -1105,6 +1108,27 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
                 }
             }
         }
+    }
+
+    match raw.get("effects") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(all)) => {
+            let id_re = regex_id();
+            for (id, def) in all {
+                if id.starts_with('_') {
+                    continue;
+                }
+                if !id_re(id) {
+                    errors.push(format!("Effect id \"{id}\" is not a plain name"));
+                    continue;
+                }
+                if let Some(mut e) = super::effects::compile(id, def, &show, &mut errors, &mut warnings) {
+                    e.number = e.number.or(Some((show.effects.len() + 1) as f64));
+                    show.effects.insert(id.clone(), e);
+                }
+            }
+        }
+        Some(_) => errors.push("\"effects\" must be an object".into()),
     }
 
     // Triggers: RossTalk text, GPI and closure inputs, each one playback command or a list run in order.

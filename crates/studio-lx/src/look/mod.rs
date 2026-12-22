@@ -14,6 +14,7 @@ pub mod profile;
 pub mod show;
 pub mod fx;
 pub mod bus;
+pub mod effects;
 pub mod resolve;
 pub mod output;
 pub mod engine;
@@ -100,6 +101,8 @@ mod colour_tests;
 mod fx_tests;
 #[cfg(test)]
 mod bus_tests;
+#[cfg(test)]
+mod effects_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]

@@ -1,0 +1,43 @@
+//! Colour Punch: hits of colour over whatever is on stage.
+
+use serde_json::Value;
+
+use super::mix::Colour;
+
+#[derive(Debug, Clone)]
+pub struct ColourPunch {
+    pub colours: Vec<Colour>,
+    /// 0 repeats until released.
+    pub hits: u32,
+    pub attack: f64,
+    pub hold: f64,
+    pub decay: f64,
+    pub gap: f64,
+}
+
+impl ColourPunch {
+    pub fn from_settings(s: &Value) -> Result<Self, String> {
+        let mut colours = super::colours(s, 1)?;
+        for c in &mut colours {
+            c.intensity.get_or_insert(100.0);
+        }
+        let secs = |k: &str, dflt: f64| match s.get(k) {
+            None => Ok(dflt),
+            Some(v) => v.as_f64().filter(|n| *n >= 0.0).ok_or_else(|| format!("{k} must be seconds, 0 or more")),
+        };
+        let hits = match s.get("hits") {
+            None => 3,
+            Some(v) => v.as_u64().filter(|n| *n <= 1000).ok_or("hits must be a whole number, 0 to 1000")? as u32,
+        };
+        let p = Self { colours, hits, attack: secs("attack", 0.05)?, hold: secs("hold", 0.2)?, decay: secs("decay", 0.6)?, gap: secs("gap", 0.15)? };
+        if p.period() < 0.02 {
+            return Err("attack, hold, decay and gap together must be at least 0.02 seconds".into());
+        }
+        Ok(p)
+    }
+
+    /// Seconds from one hit to the next.
+    pub fn period(&self) -> f64 {
+        self.attack + self.hold + self.decay + self.gap
+    }
+}
