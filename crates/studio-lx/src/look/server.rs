@@ -2932,7 +2932,11 @@ fn save_recording(sh: &Shared, capture: &str, name: &str, space: &str, setup: bo
     let id = (1..).map(|n| format!("rec{n}")).find(|i| !taken.contains(i) && lib.raw(i).is_none()).unwrap_or_default();
     if let Err(m) = lib.save(&id, &found["capture"]) { return refuse(&m); }
     let name = if name.trim().is_empty() { found["capture"]["name"].as_str().unwrap_or(&id) } else { name.trim() };
-    let cmd = json!({ "op": "recording", "id": id, "recording": { "name": name, "space": space, "fadeIn": 0, "fadeOut": 1 } });
+    let mut entry = json!({ "name": name, "space": space, "fadeIn": 0, "fadeOut": 1 });
+    // How long was captured, for the editor's IN and OUT. A snapshot has none.
+    let length = lib.get(&id).map_or(0.0, |d| d.duration_ms) / 1000.0;
+    if length > 0.0 { entry["length"] = json!(length); }
+    let cmd = json!({ "op": "recording", "id": id, "recording": entry });
     let mut eng = sh.engine.lock().unwrap();
     eng.setup = setup;
     let r = exec_one(&mut eng, &cmd, &sh.doc, &sh.show_seq, &sh.warnings, &sh.files, "SAVE AS RECORDING", "api", false);

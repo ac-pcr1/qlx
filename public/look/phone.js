@@ -85,6 +85,7 @@
       ['LIVE', fading ? `${U(Q.name('look', fading.look))} ◂ FADE` : U(Q.name('look', st.look ?? null))],
       st.overlays?.length && ['OVL', names('overlay', st.overlays, 'overlay')],
       st.fx?.length && ['FX', names('fx', st.fx, 'fx')],
+      st.rec && ['REC', U(Q.name('rec', st.rec.rec))],
     ].filter(Boolean);
     return h('div', { class: 'phcard' + (st.onAir ? ' air' : '') + (st.safe ? ' safe' : ''), 'data-space': S.id,
       ...(PHONE_CONTROL ? { role: 'button', tabindex: '0', 'aria-label': `${S.name}: open CONTROL`, onclick: () => openControl(S.id), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openControl(S.id); } } } : {}) },

@@ -177,6 +177,10 @@ pub fn show_summary(eng: &LookEngine, doc: &Value, show_seq: u64, warnings: &[St
         recipes.insert(id.clone(), json!({ "name": e.name, "space": e.space, "kind": e.kind(), "type": e.kind(), "exclusive": e.exclusive, "param": null }));
     }
 
+    let recordings: Map<String, Value> = s.recordings.iter().map(|(id, r)| {
+        (id.clone(), json!({ "name": r.name, "space": r.space, "number": r.number.map(super::cli_view::number), "loop": r.looping }))
+    }).collect();
+
     let decks: Map<String, Value> = doc.get("decks").and_then(|v| v.as_object()).map(|o| o.iter().filter(|(k, v)| !k.starts_with('_') && v.is_object()).map(|(id, def_)| (id.clone(), json!({
         "name": def_.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(id), "model": def_.get("model").cloned().unwrap_or(Value::Null),
         "pages": def_.get("pages").and_then(|v| v.as_array()).map_or(0, |a| a.len()),
@@ -191,7 +195,7 @@ pub fn show_summary(eng: &LookEngine, doc: &Value, show_seq: u64, warnings: &[St
 
     json!({
         "name": s.name, "seq": show_seq, "warnings": warnings, "firstStart": false, "strobe": s.output.strobe,
-        "spaces": spaces, "fixtures": fixtures, "groups": groups, "presets": presets, "looks": looks, "overlays": overlays, "fx": fx,
+        "spaces": spaces, "fixtures": fixtures, "groups": groups, "presets": presets, "looks": looks, "overlays": overlays, "fx": fx, "recordings": recordings,
         "effectsBus": { "recipes": recipes },
         "talent": compile_talent(doc), "decks": decks,
         "triggers": triggers(doc),

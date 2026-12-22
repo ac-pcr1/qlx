@@ -10,7 +10,7 @@
   const previewPending = new Map(), blackoutRequests = new Set();
   let filter = Q.store.get('qlx.play.filter') || 'all';
   // Live layers (zone D): one tab per kind the space has. The pick is kept per space in this browser.
-  const LAYERS = [['ov', 'OVERLAYS'], ['fx', 'FX']];
+  const LAYERS = [['ov', 'OVERLAYS'], ['fx', 'FX'], ['rec', 'RECORDINGS']];
   const layerKey = sid => `qlx.play.layer.${sid}`;
   // Channel preview (zone F): open or collapsed for every board. Default: collapsed in CONTROL ROOM.
   const previewOpen = () => {
@@ -229,7 +229,8 @@
     const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived).map(([id]) => id).join(',');
     const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid).map(([id, O]) => `${id}:${O.hit ? 1 : 0}`).join(',');
     const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid).map(([id]) => id).join(',');
-    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${S.hasSafe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
+    const recs = Object.entries(Q.show.recordings || {}).filter(([, R]) => R.space === sid).map(([id, R]) => `${id}:${R.name}`).join(',');
+    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
   }
 
   function paintBoard(el, S) {
@@ -301,7 +302,7 @@
       backBtn.title = st.back !== undefined ? `BACK to ${Q.name('look', st.back)}` : 'Nothing to go back to';
     }
 
-    for (const [kind, n] of [['ov', st.overlays?.length || 0], ['fx', st.fx?.length || 0]]) {
+    for (const [kind, n] of [['ov', st.overlays?.length || 0], ['fx', st.fx?.length || 0], ['rec', st.rec ? 1 : 0]]) {
       const tab = el.querySelector(`.layer-tab[data-layer="${kind}"]`);
       if (!tab) continue;
       tab.classList.toggle('live', n > 0);
@@ -325,6 +326,19 @@
       const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
       btn.className = on ? 'run-layer on' : 'run-layer';
       setLv(btn.querySelector('.lv'), on && `${pct(on.level)} · ${rate}`, '100% · 0.0 HZ');
+      if (kill) {
+        kill.classList.toggle('ghost', !on);
+        kill.disabled = !on;
+        if (on) kill.removeAttribute('tabindex'); else kill.tabIndex = -1;
+      }
+    }
+    for (const wrap of el.querySelectorAll('.rec-controls .fxb')) {
+      const btn = wrap.querySelector('button[data-run^="rec:"]');
+      const kill = wrap.querySelector('button.kill');
+      if (!btn) continue;
+      const on = st.rec && st.rec.rec === btn.dataset.run.split(':')[2] ? st.rec : null;
+      btn.className = on && !on.out ? 'run-layer on' : 'run-layer';
+      setLv(btn.querySelector('.lv'), on && `${pct(on.level)} · ${(on.ms / 1000).toFixed(0)} S`, '100% · 000 S');
       if (kill) {
         kill.classList.toggle('ghost', !on);
         kill.disabled = !on;
@@ -383,7 +397,7 @@
   // Zone D: OVERLAYS / FX as tabs over one pane slot. The selected tab is outlined (folder tab); a hidden tab
   // with live layers shows a dot.
   function layers(S, st, panes) {
-    const counts = { ov: st.overlays?.length || 0, fx: st.fx?.length || 0 };
+    const counts = { ov: st.overlays?.length || 0, fx: st.fx?.length || 0, rec: st.rec ? 1 : 0 };
     const kinds = LAYERS.map(([kind, label], i) => ({ kind, label, pane: panes[i] })).filter(k => k.pane);
     if (!kinds.length) return null;
     const stored = Q.store.get(layerKey(S.id));
@@ -405,6 +419,8 @@
     const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived);
     const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid);
     const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid);
+    const recs = Object.entries(Q.show.recordings || {}).filter(([, R]) => R.space === sid).sort(([, a], [, b]) => a.number - b.number);
+    const recUp = id => { const r = Q.spaceState(sid).rec; return !!r && r.rec === id && !r.out; };
     const nx = next[sid];
     const live = st.look || null;
     const send = c => Q.send({ ...c, space: c.space ?? sid });
@@ -502,6 +518,19 @@
           onclick: () => send({ op: 'fx', fx: 'all', on: false }) }, 'FX FADE'),
         h('button', { class: 'mini fx-off' + (st.fx?.length ? ' armed' : ''), disabled: !st.fx?.length, title: 'Cut every effect now; the look stays',
           onclick: () => send({ op: 'fx', fx: 'all', on: false, cut: true }) }, st.fx?.length ? `FX OFF · ${st.fx.length}` : 'FX OFF'))) : null,
+      rec:
+      recs.length ? h('div', { class: 'sub layer-pane rec-controls', 'data-layer': 'rec', title: 'A recording replaces the levels of the universes it was recorded on, in this space' },
+        h('div', { class: 'layer-grid' }, recs.map(([id, R]) => {
+          const on = st.rec && st.rec.rec === id ? st.rec : null;
+          return h('span', { class: 'fxb' },
+            h('button', { class: on && !on.out ? 'run-layer on' : 'run-layer', title: `${R.loop ? 'Loops' : 'Plays once'}: tap to play, tap again to fade out`, 'data-run': `rec:${sid}:${id}`,
+              onclick: () => send({ op: 'rec', rec: id, on: !recUp(id) }),
+              ...Q.contextMenu(() => [{ label: recUp(id) ? 'FADE OUT' : 'PLAY', run: () => send({ op: 'rec', rec: id, on: !recUp(id) }) },
+                { label: 'EDIT', run: () => Q.setMode('edit').then(() => Q.go('recordings')) }]) },
+              h('span', { class: 'fx-name' }, R.name.toUpperCase()), lv(on && `${pct(on.level)} · ${(on.ms / 1000).toFixed(0)} S`, '100% · 000 S', 'fxlv')),
+            h('button', { class: 'mini kill' + (on ? '' : ' ghost'), disabled: !on, tabindex: on ? null : '-1', title: 'KILL: cut this recording now (no fade)',
+              onclick: () => send({ op: 'rec', rec: id, on: false, cut: true }) }, 'KILL'));
+        }))) : null,
       fxgm:
       fxs.length ? h('div', { class: 'gm fxgm', title: 'Effects grand master: scales effects only, never the look' },
         h('span', { class: 'k' }, 'FXGM'),
@@ -522,6 +551,15 @@
       foot:
       h('div', { class: 'row' },
         h('button', { class: 'mini', disabled: !st.manual, onclick: () => send({ op: 'clear', layer: 'manual' }) }, 'CLEAR MANUAL'),
+        h('button', { class: 'mini', 'data-action': 'snapshot', title: 'SNAPSHOT: record what is on stage now as a new look', onclick: async () => {
+          const name = await Q.prompt(`${S.name}: name for a look of what is on stage now`);
+          if (!name) return;
+          // Look ids take no spaces: the id is made from the name, which is kept as the label.
+          const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'snapshot';
+          let id = base, n = 2;
+          while (Object.hasOwn(Q.show.looks, id)) id = `${base}-${n++}`;
+          send({ op: 'record', kind: 'look', id, name, mode: 'record', stage: true });
+        } }, 'SNAPSHOT'),
         S.hasSafe || st.safe ? h('button', { class: 'safebtn' + (st.safe ? ' on' : ''), title: 'SAFE: work lights over everything. Tap again to release.',
           onclick: () => send({ op: 'panic', on: !Q.spaceState(sid).safe }) }, st.safe ? 'WORK LIGHTS OFF' : 'WORK LIGHTS') : null),
     };
@@ -534,7 +572,7 @@
       'aria-label': st.blackout ? `${S.name} · BLACKOUT` : null,
     }, parts.bh, parts.status,
       h('div', { class: 'play-shots' }, parts.lk, parts.go),
-      layers(S, st, [parts.ov, parts.fx]),
+      layers(S, st, [parts.ov, parts.fx, parts.rec]),
       h('div', { class: 'play-masters' }, parts.gm, parts.fxgm, parts.foot),
       channelPreview(S));
     if (section.querySelector('.play-layers')) showLayer(section, section.querySelector('.play-layers').dataset.tab);

@@ -1,7 +1,7 @@
 // Smoke test: the panel must render (not sit on CONNECTING…) on a fresh start with no show, and with the sample show.
 // Needs a built engine (cargo build -p studio-lx) and playwright (NODE_PATH). Run: node tools/panel-smoke.mjs
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -145,3 +145,68 @@ async function effectEditor(port) {
   } finally { await browser.close(); srv.kill(); }
 }
 await effectEditor(18184);
+
+// Recordings: save a capture, run it, set it up, take a snapshot, and save another from the sACN page.
+async function recordings(port) {
+  const data = mkdtempSync(join(tmpdir(), 'qlx-smoke-'));
+  const show = join(data, 'show.qlx.json');
+  copyFileSync(join(root, 'test/fixtures/sample-show.qlx.json'), show);
+  const frame = Buffer.alloc(512, 9).toString('base64');
+  writeFileSync(join(data, 'show.captures.json'), JSON.stringify({ captures: [{ id: 'c1', name: 'Wipe', mode: 'snapshot', universes: [6], cues: [{ levels: { 6: frame } }] }] }));
+  const srv = spawn(bin, [`--data=${data}`, `--port=${port}`, `--show=${show}`, '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore' });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    const redrawn = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    page.on('pageerror', e => errors.push(e.message));
+    const url = `http://127.0.0.1:${port}/`;
+    for (let i = 0; i < 40; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(r => setTimeout(r, 500)); }
+    const doc = async () => (await (await fetch(url + 'api/show')).json());
+    const saved = await (await fetch(url + 'api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'save', id: 'c1', name: 'Intro', space: 'interview' }) })).json();
+    if (!saved.ok) throw new Error(`recordings: save ${saved.message}`);
+    await page.goto(url);
+    await page.waitForSelector('#cmdline', { timeout: 15000 });
+    await page.evaluate(async () => { await window.QLX.setMode('run'); window.QLX.setSpace('interview'); window.QLX.go('playback'); });
+    await page.click('.layer-tab[data-layer="rec"]', { timeout: 8000 });
+    const fire = '.board[data-space="interview"] [data-run="rec:interview:rec1"]';
+    await page.click(fire);
+    await page.waitForSelector(fire + '.on', { timeout: 8000 });
+    if (process.env.REC_SHOT) await page.screenshot({ path: process.env.REC_SHOT + '-run.png' });
+    await page.click('.board[data-space="interview"] .rec-controls button.kill');
+    await page.waitForSelector(fire + ':not(.on)', { timeout: 8000 });
+    // SNAPSHOT: what is on stage becomes a look.
+    await page.evaluate(() => window.QLX.send({ op: 'fire', space: 'interview', look: 'day', fade: 0 }));
+    await page.waitForTimeout(500);
+    await page.click('.board[data-space="interview"] [data-action="snapshot"]');
+    await page.fill('dialog input', 'Half Time');
+    await page.press('dialog input', 'Enter');
+    await page.waitForTimeout(800);
+    if (!Object.values((await doc()).looks).some(l => l.name === 'Half Time')) throw new Error('recordings: SNAPSHOT made no look');
+    // EDIT: change the settings, then a bad OUT is refused.
+    await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('recordings'); });
+    await page.click('[data-recording="rec1"]', { timeout: 8000 });
+    await redrawn();
+    await page.check('input[aria-label="loop"]');
+    await page.fill('input[aria-label="fade in"]', '2');
+    await page.click('[data-action="save-recording"]');
+    await page.waitForTimeout(800);
+    let r = (await doc()).recordings.rec1;
+    if (r.loop !== true || r.fadeIn !== 2) throw new Error(`recordings: saved ${JSON.stringify(r)}`);
+    await page.fill('input[aria-label="in"]', '5');
+    await page.fill('input[aria-label="out"]', '3');
+    await page.click('[data-action="save-recording"]');
+    await page.waitForSelector('#recmsg.bad', { timeout: 8000 });
+    if ((await doc()).recordings.rec1.in === 5) throw new Error('recordings: saved OUT before IN');
+    if (process.env.REC_SHOT) await page.screenshot({ path: process.env.REC_SHOT + '-edit.png' });
+    // The sACN page saves a capture as a recording.
+    await page.goto(url + 'sacn/');
+    page.once('dialog', d => d.accept('Outro'));
+    await page.click('#reclist [data-save="c1"]', { timeout: 8000 });
+    await page.waitForFunction(() => /RECORDED/.test(document.querySelector('#recmsg')?.textContent || ''), null, { timeout: 8000 });
+    if (!Object.values((await doc()).recordings).some(x => x.name === 'Outro')) throw new Error('recordings: sACN save made nothing');
+    if (errors.length) throw new Error(`recordings: ${JSON.stringify(errors)}`);
+    console.log('ok  recordings');
+  } finally { await browser.close(); srv.kill(); }
+}
+await recordings(18185);
