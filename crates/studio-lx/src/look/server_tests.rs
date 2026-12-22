@@ -1103,3 +1103,21 @@ fn survive_is_set_on_overlays_and_fx_and_checked() {
         assert!(sh[if kind == "fx" { "fx" } else { "overlays" }][id].get("survive").is_none(), "{kind}");
     }
 }
+
+#[test]
+fn preview_route_reports_errors_and_changes_nothing() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let (_, before) = s.request("GET", "/api/look", None);
+    let effect = |colours: serde_json::Value| json!({ "effect": { "space": "interview", "generator": "colour_punch", "targets": ["bg-1"], "settings": { "colours": colours } } });
+    let (status, body) = s.request("POST", "/api/fx/preview", Some(effect(json!([]))));
+    assert_eq!((status, &body["ok"]), (200, &json!(false)), "{body}");
+    assert!(body["message"].as_str().unwrap().starts_with("Effect"), "{body}");
+    let (_, body) = s.request("POST", "/api/fx/preview", Some(effect(json!([{ "hue": 30, "sat": 100 }]))));
+    assert_eq!(body["ok"], true, "{body}");
+    assert_eq!(body["tracks"][0]["samples"].as_array().unwrap().len(), 200);
+    let (_, after) = s.request("GET", "/api/look", None);
+    assert_eq!(after["state"]["seq"], before["state"]["seq"]);
+    assert_eq!(after["state"]["spaces"]["interview"]["bus"], before["state"]["spaces"]["interview"]["bus"]);
+    assert_eq!(std::fs::read(&show).unwrap(), std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/sample-show.qlx.json")).unwrap());
+}

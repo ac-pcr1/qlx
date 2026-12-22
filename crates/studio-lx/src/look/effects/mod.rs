@@ -13,6 +13,7 @@ use super::show::Show;
 pub mod colour_punch;
 pub mod colour_wave;
 pub mod mix;
+pub mod preview;
 
 pub use colour_punch::ColourPunch;
 pub use colour_wave::{ColourWave, WaveShape};
@@ -207,36 +208,41 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
 }
 
 impl EffectDef {
+    /// What the generator puts on the fixture at `pos` (0..1 along the spread): a colour and, if it drives level,
+    /// an intensity. None leaves the fixture as it is. The output and the graph both come from here.
+    pub fn sample(&self, cycles: f64, pos: f64, was: Colour, under_intensity: f64) -> Option<(Colour, Option<f64>)> {
+        let lag = pos * self.spread / 100.0;
+        match &self.generator {
+            Generator::ColourWave(w) => {
+                let c = w.at(if w.reverse { -cycles - lag } else { cycles - lag });
+                Some((c, c.intensity))
+            }
+            Generator::ColourPunch(p) => {
+                let (c, env) = p.at(cycles - lag)?;
+                let level = c.intensity.unwrap_or(100.0);
+                Some((mix(was, Colour { intensity: None, ..c }, env, Blend::Straight), Some(under_intensity + (level - under_intensity) * env)))
+            }
+            // Drawn by `apply_bus`.
+            Generator::Legacy(_) => None,
+        }
+    }
+
     /// Write this effect over `state` at `cycles`. `k` is its strength, 0..1: fade, level and FXGM together.
     pub fn apply(&self, show: &Show, state: &mut SpaceState, cycles: f64, k: f64) {
         if k <= 0.0 {
             return;
         }
-        let spread = self.spread / 100.0;
         for f in &self.fixtures {
             let Some(fixture) = show.fixtures.get(f) else { continue };
             // Colour generators leave fixtures that cannot do colour alone.
             if !fixture.params.contains("hue") {
                 continue;
             }
-            let cf = cycles - self.pos.get(f).copied().unwrap_or(0.0) * spread;
             let under = |p: &str| state.get(f).and_then(|s| s.get(p)).copied().unwrap_or(0.0);
             let in_hs = state.get(f).and_then(|s| s.get("_cm")).map_or(true, |t| *t == cm_tag("hs"));
             let was = Colour { hue: under("hue"), sat: if in_hs { under("sat") } else { 0.0 }, intensity: None };
-            let (colour, intensity) = match &self.generator {
-                Generator::ColourWave(w) => {
-                    let c = w.at(if w.reverse { -cycles - self.pos.get(f).copied().unwrap_or(0.0) * spread } else { cf });
-                    (c, c.intensity)
-                }
-                Generator::ColourPunch(p) => {
-                    let Some((c, env)) = p.at(cf) else { continue };
-                    let level = c.intensity.unwrap_or(100.0);
-                    let from = under("intensity");
-                    (mix(was, Colour { intensity: None, ..c }, env, Blend::Straight), Some(from + (level - from) * env))
-                }
-                // Drawn by `apply_bus`.
-                Generator::Legacy(_) => continue,
-            };
+            let pos = self.pos.get(f).copied().unwrap_or(0.0);
+            let Some((colour, intensity)) = self.sample(cycles, pos, was, under("intensity")) else { continue };
             let st = state.entry(f.clone()).or_default();
             let mut put = |p: &str, v: f64| {
                 if !fixture.params.contains(p) {

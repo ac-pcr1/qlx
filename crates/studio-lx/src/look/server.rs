@@ -2206,6 +2206,20 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             match r { Ok(m) => { v["ok"] = json!(true); v["message"] = json!(m); } Err(m) => { v["ok"] = json!(false); v["message"] = json!(m); } }
             (200, v)
         }
+        // The effect editor's graph: compile what is on screen and sample it. Nothing is stored or sent.
+        "POST /api/fx/preview" => {
+            let eng = sh.engine.lock().unwrap();
+            let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+            let def = super::effects::compile(body["effect"]["id"].as_str().unwrap_or("preview"), &body["effect"], &eng.show, &mut errors, &mut warnings);
+            match def {
+                Some(def) => {
+                    let mut v = json!(super::effects::preview::preview(&eng.show, &def));
+                    v["ok"] = json!(true);
+                    (200, v)
+                }
+                None => (200, json!({ "ok": false, "message": errors.join("; ") })),
+            }
+        }
         "GET /api/capture" => (200, sh.capture.view(q.get("id").map(|s| s.as_str()))),
         "POST /api/capture" => {
             let ids = |b: &Value| -> Vec<u16> { b.get("universes").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u16)).collect()).unwrap_or_default() };

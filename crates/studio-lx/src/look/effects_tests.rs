@@ -4,6 +4,9 @@ use serde_json::{json, Value};
 
 use super::effects::{mix, Blend, Colour, ColourPunch, ColourWave, WaveShape};
 use super::resolve::SpaceState;
+use super::bus::{apply_bus, BusInst};
+use super::effects::{preview::preview, rate_hz};
+use super::fx::FxAnchor;
 use super::engine::LookEngine;
 use super::show::Show;
 use std::sync::{Arc, Mutex};
@@ -322,4 +325,43 @@ fn deleting_or_editing_a_running_effect_does_not_panic() {
     e.set_show(load_with(json!({})).show);
     assert_eq!(bus_rows(&e), 0);
     let _ = e.space("interview");
+}
+
+#[test]
+fn preview_matches_the_engine() {
+    let l = load_with(json!({ "team-punch": team_punch(), "team-wave": team_wave() }));
+    for id in ["team-punch", "team-wave"] {
+        let def = &l.show.effects[id];
+        let p = preview(&l.show, def);
+        let start = 1_000_000.0;
+        let hz = rate_hz(def, None);
+        let inst = BusInst { id: "1".into(), recipe: id.into(), at: start, p0: 0.0, rel: None,
+            anchor: FxAnchor { at: start, cycles: 0.0, hz }, rate: None, level: 1.0 };
+        for i in [4, 40, 120] {
+            let mut st = state_of("bg-1", &[("intensity", 30.0), ("hue", 0.0), ("sat", 0.0)]);
+            apply_bus(&l.show, &mut st, std::slice::from_ref(&inst), start + i as f64 * p.step * 1000.0, 100.0);
+            for (n, key) in ["intensity", "hue", "sat"].into_iter().enumerate() {
+                near(st["bg-1"][key], p.tracks[0].samples[i][n], 0.01);
+            }
+        }
+    }
+}
+
+#[test]
+fn preview_window_and_tracks() {
+    let mut wide = team_wave();
+    wide["targets"] = json!(["bg-1", "bg-2", "bg-3", "key-l", "key-r", "fill"]);
+    let mut bare = team_punch();
+    bare["targets"] = json!([]);
+    bare["settings"]["hits"] = json!(0);
+    let l = load_with(json!({ "team-punch": team_punch(), "wide": wide, "bare": bare }));
+    let p = preview(&l.show, &l.show.effects["team-punch"]);
+    near(p.window, 3.0, 1e-9);
+    assert_eq!((p.tracks.len(), p.tracks[0].samples.len()), (1, 200));
+    let w = preview(&l.show, &l.show.effects["wide"]);
+    near(w.window, 6.0, 1e-9);
+    assert_eq!(w.tracks.len(), 3, "only the three colour fixtures can show colour");
+    let b = preview(&l.show, &l.show.effects["bare"]);
+    near(b.window, 3.0, 1e-9);
+    assert_eq!(b.tracks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
 }
