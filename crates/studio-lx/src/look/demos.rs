@@ -173,6 +173,10 @@ pub fn empty_show(o: EmptyShow) -> Value {
 
 pub fn starter_effects(space: &str) -> Value {
     json!({
+        "colour-wave": { "name": "Colour wave", "space": space, "generator": "colour_wave", "period": 6, "spread": 100, "in": 1, "out": 1.5,
+            "settings": { "colours": [{ "hue": 220, "sat": 100 }, { "hue": 30, "sat": 100 }] } },
+        "colour-punch": { "name": "Colour punch", "space": space, "generator": "colour_punch",
+            "settings": { "colours": [{ "hue": 30, "sat": 100 }], "hits": 3 } },
         "intensity-pulse": { "name": "Intensity pulse", "space": space, "generator": "pulse", "period": 1.5, "spread": 0, "in": 0.5, "out": 1,
             "settings": { "param": "intensity", "shape": "sine", "low": 0, "high": 100 } },
         "strobe-pulse": { "name": "Strobe pulse", "space": space, "generator": "pulse", "period": 0.35, "spread": 0, "in": 0, "out": 0.25,
@@ -193,8 +197,13 @@ pub fn attach_starter_effects(doc: &mut Value) {
     if ids.is_empty() { return; }
     let mut effects = Map::new();
     for sid in &ids {
+        let mine: Vec<Value> = doc["fixtures"].as_object().into_iter().flatten()
+            .filter(|(f, v)| !f.starts_with('_') && v["space"] == sid.as_str()).map(|(f, _)| json!(f)).collect();
         for (id, r) in starter_effects(sid).as_object().unwrap() {
-            effects.insert(if ids.len() > 1 { format!("{sid}__{id}") } else { id.clone() }, r.clone());
+            let mut r = r.clone();
+            // The colour ones start on the whole space (fixtures without colour are left alone), ready to TEST.
+            if r["generator"].as_str().is_some_and(|g| g.starts_with("colour_")) { r["targets"] = json!(mine); }
+            effects.insert(if ids.len() > 1 { format!("{sid}__{id}") } else { id.clone() }, r);
         }
     }
     doc["effects"] = Value::Object(effects);

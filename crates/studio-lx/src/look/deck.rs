@@ -150,7 +150,12 @@ pub fn key_command(doc: &Value, status: &Value, key: &Value) -> Option<Value> {
     Some(match s(key, "do") {
         "look" => json!({ "op": "fire", "space": sp, "look": id }),
         "overlay" => json!({ "op": "overlay", "space": sp, "overlay": id, "on": !live }),
-        "fx" => json!({ "op": "fx", "space": sp, "fx": id, "on": !live }),
+        // A counted punch ends by itself, so pressing again is another hit, not a stop.
+        "fx" => {
+            let e = &doc["effects"][s(key, "id")];
+            let one_shot = e["generator"] == "colour_punch" && e["settings"]["hits"].as_u64() != Some(0);
+            json!({ "op": "fx", "space": sp, "fx": id, "on": one_shot || !live })
+        }
         "fxstop" => json!({ "op": "fx", "space": sp, "fx": "all", "on": false }),
         "release" => json!({ "op": "release", "space": sp }),
         "onair" => json!({ "op": "onair", "space": sp, "on": st["onAir"] != true }),
@@ -269,5 +274,13 @@ mod tests {
         assert_eq!(key_label(&doc, &out), "OUTPUT KILL");
         let q: std::collections::HashMap<String, String> = [("do".to_string(), "output".to_string())].into();
         assert_eq!(key_from_query(&doc, &q), Ok(Some(out)));
+    }
+
+    #[test]
+    fn a_punch_key_pressed_again_fires_again() {
+        let doc = json!({ "effects": { "p": { "space": "main", "generator": "colour_punch", "settings": {} }, "loop": { "space": "main", "generator": "colour_punch", "settings": { "hits": 0 } } } });
+        let st = json!({ "main": { "fx": [{ "fx": "p" }, { "fx": "loop" }] } });
+        let on = |id: &str| key_command(&doc, &st, &json!({ "do": "fx", "space": "main", "id": id })).unwrap()["on"].clone();
+        assert_eq!((on("p"), on("loop")), (json!(true), json!(false)));
     }
 }

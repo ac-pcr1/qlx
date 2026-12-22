@@ -24,6 +24,7 @@
   };
 
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
+  let copiedFrom = null; // the show document the draft was copied from
   let timer = null, asked = 0;
 
   const spaceId = () => Q.spaceOf()?.id;
@@ -290,6 +291,11 @@
       inp.addEventListener('input', () => { if (inp.value === '') delete draft[key]; else draft[key] = Number(inp.value); touch(); });
       return inp;
     };
+    const text = (key, placeholder) => {
+      const inp = h('input', { class: 'm', type: 'text', value: draft[key] ?? '', placeholder, 'aria-label': key });
+      inp.addEventListener('input', () => { if (inp.value.trim() === '') delete draft[key]; else draft[key] = inp.value.trim(); touch(); });
+      return inp;
+    };
     const punch = draft.generator === 'colour_punch';
     const section = h('section', { class: 'busedit' },
       head,
@@ -315,6 +321,11 @@
         field('FADE IN s', number('in', '0')),
         field('FADE OUT s', number('out', punch ? '0.5' : '0')),
         field('PRIORITY', number('priority', punch ? '100' : '0'), 'higher wins'),
+        field('MERGE', h('select', { class: 'm', 'aria-label': 'merge', onchange: e => { draft.merge = e.target.value; touch(); } },
+          [['ltp', 'LTP · LATEST WINS'], ['htp', 'HTP · HIGHEST INTENSITY']].map(([v, l]) => h('option', { value: v, selected: (draft.merge ?? 'ltp') === v }, l)))),
+        field('NUMBER', number('number', '—'), 'library number'),
+        field('STOP AFTER s', number('duration', '—'), 'blank runs until released'),
+        field('EXCLUSIVE', text('exclusive', '—'), 'one effect per name runs at a time'),
         field('ON TAKE', h('label', { class: 'busrow' }, h('input', { type: 'checkbox', checked: !!draft.stopOnTake, onchange: e => { draft.stopOnTake = e.target.checked; touch(); } }), 'STOP ON TAKE'),
           'RELEASE always stops effects')),
       h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
@@ -357,7 +368,9 @@
       if (!Q.doc) { if (!loading) loadDoc(); box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
       if (selected && !dirty && !saved()[selected]) { selected = null; draft = null; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
-      if (selected && !draft && saved()[selected]) draft = structuredClone(saved()[selected]);
+      // UNDO or another station changed the show: with nothing unsaved, show what is saved now.
+      if (selected && !dirty && draft && copiedFrom !== Q.doc && saved()[selected]) { draft = null; sig = ''; }
+      if (selected && !draft && saved()[selected]) { draft = structuredClone(saved()[selected]); copiedFrom = Q.doc; }
       // Rebuilt only when its shape changes; typing and sliders repaint the header and graph in place.
       const names = inSpace(saved()).map(([id, E]) => `${id}:${E.name}:${E.generator || ''}`).join(',');
       const want = `${Q.show.seq}|${spaceId()}|${selected}|${!!draft}|${names}`;

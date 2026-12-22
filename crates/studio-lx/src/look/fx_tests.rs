@@ -208,8 +208,8 @@ fn stop_on_take_and_exclusive() {
     e.exec(&json!({ "op": "fire", "look": "night" }));
     clock.at(24_000.0);
     let fx = e.status(None)["interview"]["fx"].as_array().unwrap().clone();
-    // stopOnTake: fades out over its own out time (2 s), 1 s in; back-pulse is left running
-    assert_eq!(fx.iter().find(|f| f["fx"] == "win").unwrap()["level"], 50);
+    // stopOnTake: leaves over the look's fade (4 s), 1 s in; back-pulse is left running
+    assert_eq!(fx.iter().find(|f| f["fx"] == "win").unwrap()["level"], 75);
     let running: Vec<_> = e.rt_ref("interview").unwrap().bus.iter().filter(|i| i.rel.is_none()).map(|i| i.recipe.clone()).collect();
     assert_eq!(running, vec!["back-pulse".to_string()]);
 

@@ -7,6 +7,8 @@
 - New generators: COLOUR WAVE and COLOUR PUNCH. PULSE, CHASE and RANDOM carry over, and FIRE, FLICKER, LIGHTNING and TV are new; those four shape intensity and keep the fixture's colour. Each is edited on the BUS page with a live graph.
 - RELEASE stops every effect. A new take leaves effects running unless they are marked stop-on-take; re-taking the live look, and BACK to an empty stage, stop them all. `survive` is gone for effects.
 - FXGM now scales every effect, however it was started.
+- An effect stopped by a look change or RELEASE fades with the look, not over its own OUT time.
+- A counted colour punch fires again on a second key press. A trigger or kiosk key naming an old effect warns and does nothing.
 
 ### Changed
 - Setup rail: FULL or SHORT on every page (toggle on the rail, SYSTEM > PREFS > RAIL, per browser). PATCH no longer folds it alone; SHORT shows an icon and the TAB number.

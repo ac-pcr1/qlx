@@ -243,7 +243,10 @@ pub fn fire_cmd(eng: &LookEngine, doc: &Value, kiosk_def: &Value, b: &Value) -> 
     Ok(match it["kind"].as_str().unwrap() {
         "look" => json!({ "op": "fire", "space": space, "look": it["id"] }),
         "overlay" => json!({ "op": "overlay", "space": space, "overlay": it["id"], "on": !live }),
-        _ => json!({ "op": "fx", "space": space, "fx": it["id"], "on": !live }),
+        _ => {
+            let one_shot = it["id"].as_str().and_then(|id| eng.show.effects.get(id)).is_some_and(|e| e.is_one_shot());
+            json!({ "op": "fx", "space": space, "fx": it["id"], "on": one_shot || !live })
+        }
     })
 }
 

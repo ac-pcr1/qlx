@@ -1276,7 +1276,7 @@ fn levels_message(engine: &Arc<Mutex<LookEngine>>, sub: &LevelSub, show_seq: u64
             rt.safe = false;
             rt.gm = None;
             rt.blackout = false;
-            let opts = ResolveOpts { preview: true, ..ResolveOpts::default() };
+            let opts = ResolveOpts { preview: true, bus: false, ..ResolveOpts::default() };
             let values = super::resolve::resolve_space(&eng.show, sp_, &rt, now, &opts);
             out.insert(id.clone(), fix_values_json(&values));
         }
@@ -2207,12 +2207,16 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         }
         // The effect editor's graph: compile what is on screen and sample it. Nothing is stored or sent.
         "POST /api/fx/preview" => {
-            let eng = sh.engine.lock().unwrap();
+            if body["effect"].to_string().len() > super::effects::MAX_EFFECT_JSON {
+                return (200, json!({ "ok": false, "message": "EFFECT IS TOO LARGE" }));
+            }
+            // Sampled from a copy, so a slow graph never holds up the frame being sent.
+            let show = sh.engine.lock().unwrap().show.clone();
             let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-            let def = super::effects::compile(body["effect"]["id"].as_str().unwrap_or("preview"), &body["effect"], &eng.show, &mut errors, &mut warnings);
+            let def = super::effects::compile(body["effect"]["id"].as_str().unwrap_or("preview"), &body["effect"], &show, &mut errors, &mut warnings);
             match def {
                 Some(def) => {
-                    let mut v = json!(super::effects::preview::preview(&eng.show, &def));
+                    let mut v = json!(super::effects::preview::preview(&show, &def));
                     v["ok"] = json!(true);
                     (200, v)
                 }
@@ -2991,7 +2995,8 @@ fn run_edit(
                 let sp_ = &eng.show.spaces[&sp];
                 let mut rt = eng.rt_ref(&sp).cloned().unwrap_or_default();
                 rt.safe = false;
-                let opts = ResolveOpts { preview: false, masters: false, bus: true };
+                // The look, not a frame of whatever effect is running over it.
+                let opts = ResolveOpts { preview: false, masters: false, bus: false };
                 let st = super::resolve::resolve_space(&eng.show, sp_, &rt, now, &opts);
                 let home = super::resolve::home_state(&eng.show, sp_);
                 let (mut shown, mut homes) = (vec![], vec![]);

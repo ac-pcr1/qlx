@@ -510,7 +510,7 @@
           const hz = Number(on?.hz);
           const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
           return h('span', { class: 'fxb' },
-            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}${X.stopOnTake ? ', stops on TAKE' : ''}`, 'data-run': `fx:${sid}:${id}`, onclick: () => send({ op: 'fx', fx: id, on: !on }),
+            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}${X.stopOnTake ? ', stops on TAKE' : ''}`, 'data-run': `fx:${sid}:${id}`, onclick: () => send({ op: 'fx', fx: id, on: X.oneShot || !on }),
               ...Q.contextMenu(() => libMenu('fx', id, [{ label: on ? 'STOP' : 'START', run: () => send({ op: 'fx', fx: id, on: !on }) }])) },
               h('span', { class: 'fx-name' }, X.name.toUpperCase()), lv(on && `${pct(on.level)} · ${rate}`, '100% · 0.0 HZ', 'fxlv')),
             // The BPM key stays in the cell when the FX is off, so the row does not reflow.
@@ -534,7 +534,7 @@
           const on = st.bus?.find(o => o.recipe === id);
           return h('span', { class: 'fxb' },
             h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${R.kind}${R.stopOnTake ? ', stops on TAKE' : ''}: tap to fire, tap again to fade out`, 'data-run': `bus:${sid}:${id}`,
-              onclick: () => send({ op: 'bus', recipe: id, on: !busUp(id) }),
+              onclick: () => send({ op: 'bus', recipe: id, on: R.oneShot || !busUp(id) }),
               ...Q.contextMenu(() => [
                 { label: busUp(id) ? 'FADE OUT' : 'FIRE', run: () => send({ op: 'bus', recipe: id, on: !busUp(id) }) },
                 ...(on ? [{ label: 'KILL', danger: true, run: () => send({ op: 'bus', recipe: id, on: false, cut: true }) }] : []),

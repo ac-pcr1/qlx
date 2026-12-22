@@ -301,6 +301,7 @@ impl LookEngine {
 
     /// Swap in a recompiled show (an edit, RESTORE, OPEN): what is up stays up where it still exists (Node `setShow`).
     pub fn set_show(&mut self, show: Show) {
+        let now = self.now();
         self.show = show;
         for id in self.show.spaces.keys() {
             self.runtime.spaces.entry(id.clone()).or_insert_with(blank_space);
@@ -320,6 +321,14 @@ impl LookEngine {
             }
             rt.overlays.retain(|i| show.overlays.contains_key(&i.overlay));
             rt.bus.retain(|i| show.effects.get(&i.recipe).map_or(false, |d| &d.space == sid));
+            // A saved speed reaches a running effect from where it is now; a RATE FX override keeps its own.
+            for i in rt.bus.iter_mut() {
+                let Some(def) = show.effects.get(&i.recipe) else { continue };
+                let hz = bus_rate_hz(def, i.rate.as_ref());
+                if (hz - i.anchor.hz).abs() > 1e-12 {
+                    i.anchor = bus_reanchor(i, now, hz);
+                }
+            }
             let ok = |e: &super::resolve::LayerEntry| {
                 show.fixtures.get(&e.f).map_or(false, |f| f.params.contains(&e.p))
                     && match &e.v {
@@ -640,12 +649,12 @@ impl LookEngine {
                 } else if id == "all" {
                     let space = cmd.get("space").and_then(|v| v.as_str()).unwrap_or("all");
                     let what = format!("FX {}", up(space));
-                    let r = self._bus_off(&json!({ "recipe": "all", "space": space }), "FX", at);
+                    let r = self._bus_off(&json!({ "recipe": "all", "space": space, "cut": cmd.get("cut") }), "FX", at);
                     if r.ok && !r.ignored { ok_msg(format!("{what} OFF")) } else { ok_ignored(format!("{what} NOT RUNNING")) }
                 } else if !self.show.effects.contains_key(id) {
                     fail(format!("NO FX {id}"))
                 } else {
-                    self._bus_off(&json!({ "recipe": id }), "FX", at)
+                    self._bus_off(&json!({ "recipe": id, "cut": cmd.get("cut") }), "FX", at)
                 }
             }
             "fxrate" => self._effect_rate(cmd, cmd.get("fx").and_then(|v| v.as_str()).unwrap_or(""), at),
@@ -707,7 +716,7 @@ impl LookEngine {
         let auto = self.cur_auto;
         let fade_len = self.look_fade(&lk_, fade);
         // A new look leaves effects running; re-taking the live one stops them.
-        let n_fx = self.release_effects(&lk_.space, now, retake, auto);
+        let n_fx = self.release_effects(&lk_.space, now, retake, auto, fade_len);
         let (n_ov, n_tal) = self.release_layers(&lk_.space, now, retake, auto, fade_len);
         let rt = self.rt(&lk_.space);
         rt.prev = Some(rt.base.as_ref().and_then(|b| b.look.clone()));
@@ -815,7 +824,13 @@ impl LookEngine {
         rt.talent_assign.clear();
         rt.talent_at.clear();
         rt.kept.clear();
-        self.release_effects(space, now, true, false);
+        // RELEASE fades over the space's intensity time, as the look does.
+        let fade = match self.show.spaces.get(space).map(|s| &s.fade.intensity) {
+            Some(super::params::TimingVal::Sec(v)) => *v,
+            Some(super::params::TimingVal::Split { up, down }) => down.or(*up).unwrap_or(0.0),
+            _ => 0.0,
+        };
+        self.release_effects(space, now, true, false, fade);
     }
 
     fn back(&mut self, cmd: &Value, now: f64) -> ExecResult {
@@ -851,7 +866,7 @@ impl LookEngine {
             let auto = self.cur_auto;
             self.release_layers(&s, now, false, auto, fade_cmd.unwrap_or(back_fade));
             // Back to an empty stage releases the look, so effects go with it.
-            self.release_effects(&s, now, to.is_none(), auto);
+            self.release_effects(&s, now, to.is_none(), auto, fade_cmd.unwrap_or(back_fade));
             let rt = self.rt(&s);
             rt.prev = Some(rt.base.as_ref().and_then(|b| b.look.clone()));
             rt.base = Some(BaseRec {
@@ -1035,6 +1050,7 @@ impl LookEngine {
             at: now,
             p0,
             rel: None,
+            let_go: None,
             anchor: old
                 .as_ref()
                 .map(|o| o.anchor.clone())
@@ -1161,19 +1177,24 @@ impl LookEngine {
 
     /// Release running effects in a space; `every` false takes only those marked stopOnTake, and not the surface hits
     /// an automation take keeps.
-    fn release_effects(&mut self, space: &str, now: f64, every: bool, auto: bool) -> usize {
+    fn release_effects(&mut self, space: &str, now: f64, every: bool, auto: bool, fade: f64) -> usize {
         let keep_hits = auto && self.manual_after_auto && !every;
         let show = &self.show;
         let Some(rt) = self.runtime.spaces.get_mut(space) else { return 0 };
         let mut n = 0;
         let kept = &rt.kept;
-        for i in rt.bus.iter_mut().filter(|i| i.rel.is_none()) {
+        // Effects already stopping on their own OUT are included: they must not outlast the look either.
+        for i in rt.bus.iter_mut().filter(|i| i.let_go.is_none()) {
             let Some(def) = show.effects.get(&i.recipe) else { continue };
             if !(every || def.stop_on_take) || keep_hits && kept.iter().any(|(f, r, a)| *f && r == &i.recipe && *a == i.at as u64) {
                 continue;
             }
+            let level = bus_inst_level(def, i, now);
+            if i.rel.is_none() {
+                n += 1;
+            }
             i.rel = Some(bus_release_at(def, i).unwrap_or(now).min(now));
-            n += 1;
+            i.let_go = Some((now, fade.max(0.0), level));
         }
         n
     }

@@ -338,7 +338,7 @@ fn preview_matches_the_engine() {
         let p = preview(&l.show, def);
         let start = 1_000_000.0;
         let hz = rate_hz(def, None);
-        let inst = BusInst { id: "1".into(), recipe: id.into(), at: start, p0: 0.0, rel: None,
+        let inst = BusInst { id: "1".into(), recipe: id.into(), at: start, p0: 0.0, rel: None, let_go: None,
             anchor: FxAnchor { at: start, cycles: 0.0, hz }, rate: None, level: 1.0 };
         for i in [4, 40, 120] {
             let mut st = state_of("bg-1", &[("intensity", 30.0), ("hue", 0.0), ("sat", 0.0)]);
@@ -504,5 +504,107 @@ fn lightning_lifts_a_dark_look_and_every_texture_previews() {
         // No targets yet: example places, so the pattern can be seen while setting up.
         let l = load_with(json!({ "x": { "space": "interview", "generator": name } }));
         assert_eq!(preview(&l.show, &l.show.effects["x"]).tracks.len(), 4, "{name}");
+    }
+}
+
+#[test]
+fn a_trigger_or_kiosk_key_naming_an_old_effect_does_not_stop_the_show_loading() {
+    let mut doc = sample_doc();
+    doc["fx"] = json!({ "old-wave": { "space": "interview" } });
+    doc["effectsBus"] = json!({ "recipes": { "old-bus": { "space": "interview" } } });
+    doc["triggers"]["rosstalk"]["OLD 1"] = json!({ "op": "fx", "space": "interview", "fx": "old-wave", "on": true });
+    doc["triggers"]["rosstalk"]["OLD 2"] = json!({ "op": "bus", "space": "interview", "recipe": "old-bus", "on": true });
+    doc["kiosks"] = json!({ "desk": { "space": "interview", "items": [{ "fx": "old-wave" }, { "look": "day" }] } });
+    let l = load_show(doc.clone());
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    for name in ["old-wave", "old-bus"] {
+        assert!(l.warnings.iter().any(|w| w.contains(name)), "{:?}", l.warnings);
+    }
+    // A name that exists nowhere is still a mistake.
+    doc["triggers"]["rosstalk"]["BAD"] = json!({ "op": "fx", "space": "interview", "fx": "no-such", "on": true });
+    assert!(load_show(doc.clone()).errors.iter().any(|e| e.contains("no-such")));
+}
+
+#[test]
+fn effects_fade_out_with_the_released_look() {
+    let mut fx = both();
+    fx["team-wave"]["stopOnTake"] = json!(true);
+    let (clock, mut e) = rig_with(fx);
+    take(&mut e, "team-wave");
+    clock.at(11_000.0);
+    let sat = e.space("interview")["bg-1"]["sat"];
+    e.exec(&json!({ "op": "fire", "look": "night", "fade": 5 }));
+    clock.at(11_025.0);
+    assert!(e.space("interview")["bg-1"]["sat"] > sat * 0.9, "snapped off");
+    assert_eq!(bus_rows(&e), 1);
+    clock.at(16_100.0);
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn a_long_effect_out_does_not_outlast_the_released_look() {
+    let mut fx = both();
+    fx["team-punch"]["settings"]["hits"] = json!(0);
+    fx["team-punch"]["out"] = json!(30);
+    let (clock, mut e) = rig_with(fx.clone());
+    take(&mut e, "team-punch");
+    e.exec(&json!({ "op": "release", "space": "interview" }));
+    // The space fades over 3 s.
+    clock.at(13_100.0);
+    assert_eq!(bus_rows(&e), 0, "RELEASE");
+    // Already stopping on its own long fade when the look is released.
+    let (clock, mut e) = rig_with(fx);
+    take(&mut e, "team-punch");
+    e.exec(&json!({ "op": "fx", "space": "interview", "fx": "team-punch", "on": false }));
+    clock.at(11_000.0);
+    e.exec(&json!({ "op": "release", "space": "interview" }));
+    clock.at(14_100.0);
+    assert_eq!(bus_rows(&e), 0, "STOP then RELEASE");
+}
+
+#[test]
+fn a_release_fade_survives_the_hand_over_to_the_other_machine() {
+    let (clock, mut a) = rig_with(both());
+    take(&mut a, "team-wave");
+    a.exec(&json!({ "op": "release", "space": "interview" }));
+    clock.at(11_500.0);
+    let mut b = engine_for(load_with(both()).show, &clock);
+    assert!(b.load_state(&a.state_json(), true));
+    assert_eq!(a.space("interview"), b.space("interview"));
+}
+
+#[test]
+fn saving_a_new_speed_changes_a_running_effect_without_a_jump() {
+    let (clock, mut e) = rig_with(both());
+    take(&mut e, "team-wave");
+    clock.at(11_000.0);
+    let before = e.space("interview")["bg-1"]["hue"];
+    let mut fx = both();
+    fx["team-wave"]["period"] = json!(1);
+    e.set_show(load_with(fx).show);
+    near(e.space("interview")["bg-1"]["hue"], before, 0.01);
+    near(e.status(None)["interview"]["fx"][0]["hz"].as_f64().unwrap(), 1.0, 1e-9);
+}
+
+#[test]
+fn stop_all_fx_with_cut_cuts() {
+    let mut fx = both();
+    fx["team-wave"]["out"] = json!(30);
+    let (_clock, mut e) = rig_with(fx);
+    take(&mut e, "team-wave");
+    e.exec(&json!({ "op": "fx", "space": "interview", "fx": "all", "on": false, "cut": true }));
+    assert_eq!(bus_rows(&e), 0);
+}
+
+#[test]
+fn starter_effects_load_and_include_a_wave_and_a_punch() {
+    let mut doc = sample_doc();
+    doc.as_object_mut().unwrap().remove("triggers");
+    doc.as_object_mut().unwrap().remove("kiosks");
+    super::demos::attach_starter_effects(&mut doc);
+    let l = load_show(doc.clone());
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    for kind in ["colour_wave", "colour_punch"] {
+        assert!(l.show.effects.values().any(|e| e.kind() == kind && !e.fixtures.is_empty()), "no {kind}");
     }
 }

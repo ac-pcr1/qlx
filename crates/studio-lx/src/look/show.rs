@@ -1022,6 +1022,10 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         Some(_) => errors.push("\"effects\" must be an object".into()),
     }
 
+    // Names the ignored old sections held. A trigger or kiosk key that still names one is left in place and does nothing.
+    let retired: Vec<String> = [raw.get("fx"), raw.get("effectsBus").and_then(|b| b.get("recipes"))]
+        .into_iter().flatten().filter_map(|v| v.as_object()).flat_map(|m| m.keys().cloned()).collect();
+
     // Triggers: RossTalk text, GPI and closure inputs, each one playback command or a list run in order.
     match raw.get("triggers") {
         None | Some(Value::Null) => {}
@@ -1029,7 +1033,12 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
             for sect in ["gpi", "rosstalk", "closures"] {
                 for (k, cmd) in t.get(sect).and_then(|s| s.as_object()).into_iter().flatten() {
                     if k.starts_with('_') { continue; }
-                    let one = |x: &Value| super::engine::check_trigger(&show, x);
+                    let gone = |x: &Value| ["fx", "recipe"].iter().find_map(|k| x.get(*k).and_then(Value::as_str))
+                        .filter(|n| !show.effects.contains_key(*n) && retired.iter().any(|r| r == n)).map(str::to_string);
+                    let all = cmd.as_array().cloned().unwrap_or_else(|| vec![cmd.clone()]);
+                    let old: Vec<String> = all.iter().filter_map(gone).collect();
+                    for n in &old { warnings.push(format!("Trigger {sect} \"{k}\": \"{n}\" is an old effect and does nothing")); }
+                    let one = |x: &Value| if gone(x).is_some() { None } else { super::engine::check_trigger(&show, x) };
                     let check = |c: &Value| -> Option<String> {
                         match c { Value::Array(a) => if a.is_empty() { Some("empty command list".into()) } else { a.iter().find_map(|x| one(x)) }, _ => one(c) }
                     };
@@ -1061,6 +1070,7 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
                     let r = match &it[kind] { Value::String(s) => s.clone(), o => o.to_string() };
                     let sp = match kind { "look" => show.looks.get(&r).map(|o| o.space.clone()), "overlay" => show.overlays.get(&r).map(|o| o.space.clone()), _ => show.effects.get(&r).map(|o| o.space.clone()) };
                     match sp {
+                        None if kind == "fx" && retired.contains(&r) => { warnings.push(format!("Kiosk {id}: \"{r}\" is an old effect and does nothing")); n += 1 }
                         None => errors.push(format!("Kiosk {id}: no {kind} \"{r}\"")),
                         Some(sp) if sp != space => errors.push(format!("Kiosk {id}: {kind} {r} is in {sp}, not {space}")),
                         _ => n += 1,

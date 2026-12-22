@@ -116,7 +116,7 @@ export function keyCommand(show, status, key) {
   switch (key?.do) {
     case 'look': return { op: 'fire', space: sp, look: key.id };
     case 'overlay': return { op: 'overlay', space: sp, overlay: key.id, on: !live };
-    case 'fx': return { op: 'fx', space: sp, fx: key.id, on: !live };
+    case 'fx': return { op: 'fx', space: sp, fx: key.id, on: !!show.fx?.[key.id]?.oneShot || !live };
     case 'fxstop': return { op: 'fx', space: sp, fx: 'all', on: false }; // STOP ALL FX (OUT fade)
     case 'release': return { op: 'release', space: sp };
     case 'onair': return { op: 'onair', space: sp, on: !st.onAir };

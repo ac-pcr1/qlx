@@ -35,7 +35,7 @@ Still open: exact meaning of switch OFF in 2 (proposed: a surface hit within 2 s
 
 ## Built (Dec 17)
 
-- A TAKE or BACK releases overlays, FX and talent for that space from the first frame. Overlays and FX fade out over the look's fade (command fade, else the look's intensity time, else the space's); no fade = at once. Re-taking the live look releases everything, flagged or not.
+- A TAKE or BACK releases overlays, talent and stop-on-take effects (a re-take or BACK to empty: every effect) for that space from the first frame. Overlays and FX fade out over the look's fade (command fade, else the look's intensity time, else the space's); no fade = at once. Re-taking the live look releases everything, flagged or not.
 - `survive: true` on an overlay keeps it. Set from the PLAYBACK tile menu (SURVIVE LOOK CHANGE) or `fields` with `set: { survive: true }`.
 - Effects (2026-12-22): RELEASE stops every effect. A take stops only effects marked `stopOnTake`; re-taking the live look stops them all.
 - RELEASE, ON AIR off and PANIC (SAFE on) also clear talent. RESET STATE keeps talent (unchanged).

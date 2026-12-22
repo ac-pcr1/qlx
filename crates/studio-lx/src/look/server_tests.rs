@@ -1185,3 +1185,31 @@ fn record_fx_writes_an_effect() {
     assert_eq!(r["ok"], true, "{r}");
     assert!(effect("swell").is_null());
 }
+
+#[test]
+fn recording_a_look_leaves_out_running_effects() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    assert_eq!(run(json!({ "op": "fire", "look": "day", "fade": 0 }))["ok"], true);
+    let record = |id: &str| {
+        let r = run(json!({ "op": "record", "mode": "record", "kind": "look", "id": id, "space": "interview", "stage": true }));
+        assert_eq!(r["ok"], true, "{r}");
+        let (_, doc) = s.request("GET", "/api/show", None);
+        let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
+        sh["looks"][id]["set"].clone()
+    };
+    let still = record("still");
+    let r = run(json!({ "op": "fx", "space": "interview", "fx": "team-wave", "on": true }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(record("moving"), still);
+}
+
+#[test]
+fn the_graph_refuses_an_oversized_effect() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let steps: Vec<_> = (0..20_000).map(|_| json!({ "intensity": 100 })).collect();
+    let (_, r) = s.request("POST", "/api/fx/preview", Some(json!({ "effect": { "space": "interview", "generator": "chase", "targets": ["bg-1"], "settings": { "steps": steps } } })));
+    assert_eq!(r["ok"], false, "{}", r.to_string().chars().take(200).collect::<String>());
+}

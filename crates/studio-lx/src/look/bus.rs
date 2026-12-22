@@ -40,6 +40,8 @@ pub struct BusInst {
     pub at: f64,
     pub p0: f64,
     pub rel: Option<f64>,
+    /// Set when the look is released: (when, seconds, level then). Replaces the effect's own OUT fade.
+    pub let_go: Option<(f64, f64, f64)>,
     pub anchor: FxAnchor,
     pub rate: Option<RateSpec>,
     pub level: f64,

@@ -447,7 +447,9 @@ export function compileShow(raw) {
   // Effects (`effects` section): the engine compiles them; the panel only needs to list them.
   for (const [id, E] of Object.entries(isObj(raw.effects) ? raw.effects : {})) {
     if (id.startsWith('_') || !isObj(E)) continue;
-    const row = { id, name: E.name || id, space: E.space, number: E.number ?? null };
+    // A counted punch ends by itself: its keys fire again rather than stop it.
+    const oneShot = E.generator === 'colour_punch' && E.settings?.hits !== 0;
+    const row = { id, name: E.name || id, space: E.space, number: E.number ?? null, oneShot };
     show.fx[id] = row;
     show.effectsBus.recipes[id] = row;
   }

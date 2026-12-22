@@ -425,6 +425,9 @@ pub fn release_at(def: &EffectDef, inst: &BusInst) -> Option<f64> {
 
 /// Fade level, 0..1.
 pub fn level(def: &EffectDef, inst: &BusInst, now: f64) -> f64 {
+    if let Some((at, secs, from)) = inst.let_go {
+        return from * (1.0 - progress(now, at, secs, 0.0));
+    }
     let pin = |t: f64| inst.p0 + (1.0 - inst.p0) * progress(t, inst.at, (1.0 - inst.p0) * def.inn, 0.0);
     match release_at(def, inst) {
         Some(r) if now >= r => {
@@ -439,17 +442,23 @@ pub fn level(def: &EffectDef, inst: &BusInst, now: f64) -> f64 {
 }
 
 pub fn done(def: &EffectDef, inst: &BusInst, now: f64) -> bool {
+    if let Some((at, secs, _)) = inst.let_go {
+        return progress(now, at, secs, 0.0) >= 1.0;
+    }
     match release_at(def, inst) {
         Some(r) if now >= r => (inst.rel.is_none() && finish_at(def, inst).is_some()) || progress(now, r, def.out, 0.0) >= 1.0,
         _ => false,
     }
 }
 
+/// Longest effect, as JSON text, that can be saved or drawn.
+pub const MAX_EFFECT_JSON: usize = 200_000;
+
 /// Show-file edit `{ op: "effect", id, effect | null }`: the new document and what to tell the operator.
 pub fn effect_edit(doc: &Value, cmd: &Value) -> Result<(Value, String), String> {
     let id = cmd.get("id").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.starts_with('_')).ok_or("EFFECT NEEDS AN ID")?;
     let effect = cmd.get("effect").ok_or("EFFECT NEEDS A DEFINITION, OR NULL TO DELETE")?;
-    if effect.to_string().len() > 200_000 {
+    if effect.to_string().len() > MAX_EFFECT_JSON {
         return Err("EFFECT IS TOO LARGE".into());
     }
     let mut next = doc.clone();

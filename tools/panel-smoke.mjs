@@ -96,6 +96,17 @@ async function effectEditor(port) {
     await page.waitForSelector('svg.fxgraph path.fxline', { timeout: 8000 });
     const colours = await page.locator('.fxcolour').count();
     if (errors.length || colours !== 3) throw new Error(`effect editor: colours=${colours} errors=${JSON.stringify(errors)}`);
+    for (const f of ['number', 'duration', 'exclusive', 'merge']) {
+      if (!await page.locator(`.busgrid [aria-label="${f}"]`).count()) throw new Error(`effect editor: no ${f} field`);
+    }
+    // UNDO (here or on another station) shows in an editor with nothing unsaved.
+    const hits = page.locator('input[type=number][aria-label="HITS"]');
+    await hits.fill('7');
+    await page.click('[data-action="save-effect"]');
+    await page.waitForFunction(() => document.querySelector('[data-action="save-effect"]')?.disabled, null, { timeout: 8000 });
+    await page.evaluate(() => window.QLX.send({ op: 'undo' }));
+    await page.waitForTimeout(1200);
+    if (await hits.inputValue() !== '3') throw new Error(`effect editor: after UNDO, HITS still shows ${await hits.inputValue()}`);
     // Every other generator draws a graph on real targets, with nothing refused.
     for (const g of ['pulse', 'chase', 'random', 'fire', 'flicker', 'lightning', 'tv', 'colour_wave']) {
       await page.click('[data-action="new-effect"]');
