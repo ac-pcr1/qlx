@@ -365,3 +365,72 @@ fn preview_window_and_tracks() {
     near(b.window, 3.0, 1e-9);
     assert_eq!(b.tracks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
 }
+
+/// The same settings as an old `fx` entry and as an effect draw the same.
+fn matches_old_fx(generator: &str, type_: &str, settings: Value) {
+    let top = json!({ "space": "interview", "targets": ["bg-1", "bg-2", "bg-3"], "period": 2, "spread": 100 });
+    let mut old = top.clone();
+    old["type"] = json!(type_);
+    for (k, v) in settings.as_object().unwrap() {
+        old[k] = v.clone();
+    }
+    let mut new = top;
+    new["generator"] = json!(generator);
+    new["settings"] = settings;
+    let mut doc = sample_doc();
+    doc["fx"]["x-old"] = old;
+    doc["effects"] = json!({ "x-new": new });
+    let loaded = load_show(doc);
+    assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+
+    let states = |id: &str| {
+        let rig = Rig { t: Arc::new(Mutex::new(1_000_000.0)) };
+        let mut e = engine_for(loaded.show.clone(), &rig);
+        e.exec(&json!({ "op": "fire", "look": "day" }));
+        rig.at(10_000.0);
+        assert!(take(&mut e, id).ends_with(" ON"));
+        [0.0, 250.0, 700.0, 1900.0].map(|ms| {
+            rig.at(10_000.0 + ms);
+            e.space("interview")
+        })
+    };
+    assert_eq!(states("x-old"), states("x-new"), "{generator}");
+}
+
+#[test]
+fn pulse_matches_old_fx() {
+    matches_old_fx("pulse", "wave", json!({ "param": "intensity", "shape": "triangle", "low": 10, "high": 90 }));
+}
+
+#[test]
+fn chase_matches_old_fx() {
+    matches_old_fx("chase", "chase", json!({ "steps": [{ "intensity": 100, "hue": 0, "sat": 100 }, { "intensity": 20, "weight": 0.5 }], "fade": 30, "direction": "bounce" }));
+}
+
+#[test]
+fn random_matches_old_fx() {
+    matches_old_fx("random", "random", json!({ "param": "intensity", "low": 40, "high": 100, "smooth": 50 }));
+}
+
+#[test]
+fn pulse_chase_and_random_preview_one_cycle() {
+    for (generator, settings) in [
+        ("pulse", json!({ "param": "intensity", "low": 0, "high": 100 })),
+        ("chase", json!({ "steps": [{ "intensity": 100 }, { "intensity": 0 }] })),
+        ("random", json!({ "param": "intensity", "low": 0, "high": 100 })),
+    ] {
+        let l = load_with(json!({ "x": { "space": "interview", "generator": generator, "period": 2, "in": 5, "targets": ["back-l", "back-r"], "settings": settings } }));
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        let p = preview(&l.show, &l.show.effects["x"]);
+        near(p.window, if generator == "random" { 16.0 } else { 2.0 }, 1e-9);
+        assert_eq!(p.tracks.len(), 2, "{generator}");
+        let moves = p.tracks[0].samples.iter().any(|s| (s[0] - p.tracks[0].samples[0][0]).abs() > 1.0);
+        assert!(moves, "{generator} graph is flat");
+    }
+}
+
+#[test]
+fn a_bad_chase_is_refused_as_an_effect() {
+    let bad = load_with(json!({ "x": { "space": "interview", "generator": "chase", "targets": ["bg-1"], "settings": { "steps": [] } } }));
+    assert!(bad.errors.iter().any(|e| e.starts_with("Effect x:")), "{:?}", bad.errors);
+}

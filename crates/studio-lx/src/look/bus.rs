@@ -320,7 +320,7 @@ pub fn apply_bus(
         if scale <= 0.0 {
             continue;
         }
-        let Generator::Legacy(recipe) = &def.generator else {
+        let Generator::Recipe(recipe) = &def.generator else {
             def.apply(show, state, effects::cycles(inst, now), effects::level(def, inst, now) * scale);
             continue;
         };

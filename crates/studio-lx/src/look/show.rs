@@ -251,6 +251,124 @@ fn section_items<'a>(
 }
 
 /// Compile a raw show JSON value.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compile_set_in(
+    unreported: &dyn Fn(&str) -> bool,
+    set: &Value,
+    space_id: &str,
+    where_: &str,
+    excluded: Option<&HashSet<String>>,
+    show: &Show,
+    errors: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> Vec<Entry> {
+    let mut group_e = Vec::new();
+    let mut fix_e = Vec::new();
+    let Some(obj) = set.as_object() else {
+        if !set.is_null() {
+            errors.push(format!("{where_}: set must be {{ target: {{ param: value }} }}"));
+        }
+        return vec![];
+    };
+    for (t, ps) in obj {
+        let Some(fx) = (if show.fixtures.contains_key(t) {
+            Some(vec![t.clone()])
+        } else if let Some(g) = show.groups.get(t) {
+            Some(g.members.clone())
+        } else {
+            if unreported(t) { errors.push(format!("{where_}: no fixture or group \"{t}\"")); }
+            None
+        }) else {
+            continue;
+        };
+        let out = if show.fixtures.contains_key(t) {
+            &mut fix_e
+        } else {
+            &mut group_e
+        };
+        let wrong: Vec<_> = fx
+            .iter()
+            .filter(|f| show.fixtures[*f].space != space_id)
+            .cloned()
+            .collect();
+        if !wrong.is_empty() {
+            errors.push(format!(
+                "{where_}: {t} includes {}, which is not in space {space_id}",
+                wrong.join(", ")
+            ));
+        }
+        let in_space: Vec<_> = fx
+            .into_iter()
+            .filter(|f| {
+                show.fixtures[f].space == space_id
+                    && (show.fixtures.contains_key(t)
+                        || excluded.map(|e| !e.contains(f)).unwrap_or(true))
+            })
+            .collect();
+
+        if let Some(preset_id) = ps
+            .as_object()
+            .filter(|o| o.len() == 1 && o.contains_key("preset"))
+            .and_then(|o| o.get("preset"))
+            .and_then(|v| v.as_str())
+        {
+            let Some(pre_) = show.presets.get(preset_id) else {
+                errors.push(format!("{where_}, {t}: no preset \"{preset_id}\""));
+                continue;
+            };
+            for f in &in_space {
+                if let Some(vals) = pre_.values.get(f) {
+                    for p in vals.keys() {
+                        out.push(Entry {
+                            f: f.clone(),
+                            p: p.clone(),
+                            v: EntryVal::Preset(preset_id.into()),
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        let Some(ps) = ps.as_object() else {
+            errors.push(format!("{where_}, {t}: expected {{ param: value }}"));
+            continue;
+        };
+        for (p, v) in ps {
+            if let Some(preset_id) = v.get("preset").and_then(|x| x.as_str()) {
+                if !show.presets.contains_key(preset_id) {
+                    errors.push(format!("{where_}, {t}.{p}: no preset \"{preset_id}\""));
+                    continue;
+                }
+                for f in &in_space {
+                    out.push(Entry {
+                        f: f.clone(),
+                        p: p.clone(),
+                        v: EntryVal::Preset(preset_id.into()),
+                    });
+                }
+            } else if let Some(n) = num(v) {
+                let (lo, hi) = range_of(p);
+                if n < lo || n > hi {
+                    warnings.push(format!(
+                        "{where_}, {t}.{p}: {n} is outside {lo}..{hi} and will be clamped"
+                    ));
+                }
+                for f in &in_space {
+                    out.push(Entry {
+                        f: f.clone(),
+                        p: p.clone(),
+                        v: EntryVal::Num(n),
+                    });
+                }
+            } else {
+                errors.push(format!("{where_}, {t}.{p}: value must be a number or {{ \"preset\": id }}"));
+            }
+        }
+    }
+    group_e.extend(fix_e);
+    group_e
+}
+
 pub fn load_show(mut raw: Value) -> ShowLoad {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -717,119 +835,10 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
         }
     }
 
-    let compile_set = |set: &Value,
-                       space_id: &str,
-                       where_: &str,
-                       excluded: Option<&HashSet<String>>,
-                       show: &Show,
-                       errors: &mut Vec<String>,
-                       warnings: &mut Vec<String>|
-     -> Vec<Entry> {
-        let mut group_e = Vec::new();
-        let mut fix_e = Vec::new();
-        let Some(obj) = set.as_object() else {
-            if !set.is_null() {
-                errors.push(format!("{where_}: set must be {{ target: {{ param: value }} }}"));
-            }
-            return vec![];
-        };
-        for (t, ps) in obj {
-            let Some(fx) = (if show.fixtures.contains_key(t) {
-                Some(vec![t.clone()])
-            } else if let Some(g) = show.groups.get(t) {
-                Some(g.members.clone())
-            } else {
-                if raw.get("fixtures").and_then(|f| f.get(&*t)).map_or(true, |f| !crate::util::truthy(f)) && !raw_groups.contains_key(&*t) { errors.push(format!("{where_}: no fixture or group \"{t}\"")); }
-                None
-            }) else {
-                continue;
-            };
-            let out = if show.fixtures.contains_key(t) {
-                &mut fix_e
-            } else {
-                &mut group_e
-            };
-            let wrong: Vec<_> = fx
-                .iter()
-                .filter(|f| show.fixtures[*f].space != space_id)
-                .cloned()
-                .collect();
-            if !wrong.is_empty() {
-                errors.push(format!(
-                    "{where_}: {t} includes {}, which is not in space {space_id}",
-                    wrong.join(", ")
-                ));
-            }
-            let in_space: Vec<_> = fx
-                .into_iter()
-                .filter(|f| {
-                    show.fixtures[f].space == space_id
-                        && (show.fixtures.contains_key(t)
-                            || excluded.map(|e| !e.contains(f)).unwrap_or(true))
-                })
-                .collect();
-
-            if let Some(preset_id) = ps
-                .as_object()
-                .filter(|o| o.len() == 1 && o.contains_key("preset"))
-                .and_then(|o| o.get("preset"))
-                .and_then(|v| v.as_str())
-            {
-                let Some(pre_) = show.presets.get(preset_id) else {
-                    errors.push(format!("{where_}, {t}: no preset \"{preset_id}\""));
-                    continue;
-                };
-                for f in &in_space {
-                    if let Some(vals) = pre_.values.get(f) {
-                        for p in vals.keys() {
-                            out.push(Entry {
-                                f: f.clone(),
-                                p: p.clone(),
-                                v: EntryVal::Preset(preset_id.into()),
-                            });
-                        }
-                    }
-                }
-                continue;
-            }
-            let Some(ps) = ps.as_object() else {
-                errors.push(format!("{where_}, {t}: expected {{ param: value }}"));
-                continue;
-            };
-            for (p, v) in ps {
-                if let Some(preset_id) = v.get("preset").and_then(|x| x.as_str()) {
-                    if !show.presets.contains_key(preset_id) {
-                        errors.push(format!("{where_}, {t}.{p}: no preset \"{preset_id}\""));
-                        continue;
-                    }
-                    for f in &in_space {
-                        out.push(Entry {
-                            f: f.clone(),
-                            p: p.clone(),
-                            v: EntryVal::Preset(preset_id.into()),
-                        });
-                    }
-                } else if let Some(n) = num(v) {
-                    let (lo, hi) = range_of(p);
-                    if n < lo || n > hi {
-                        warnings.push(format!(
-                            "{where_}, {t}.{p}: {n} is outside {lo}..{hi} and will be clamped"
-                        ));
-                    }
-                    for f in &in_space {
-                        out.push(Entry {
-                            f: f.clone(),
-                            p: p.clone(),
-                            v: EntryVal::Num(n),
-                        });
-                    }
-                } else {
-                    errors.push(format!("{where_}, {t}.{p}: value must be a number or {{ \"preset\": id }}"));
-                }
-            }
-        }
-        group_e.extend(fix_e);
-        group_e
+    // A target the file names but which did not compile has already been reported.
+    let unreported = |t: &str| raw.get("fixtures").and_then(|f| f.get(t)).map_or(true, |f| !crate::util::truthy(f)) && !raw_groups.contains_key(t);
+    let compile_set = |set: &Value, space_id: &str, where_: &str, excluded: Option<&HashSet<String>>, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>| -> Vec<Entry> {
+        compile_set_in(&unreported, set, space_id, where_, excluded, show, errors, warnings)
     };
 
     // Home / safe / palette on spaces

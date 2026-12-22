@@ -4,11 +4,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::bus::{BusInst, BusRecipe};
+use super::bus::{compile_recipe, BusInst, BusRecipe};
 use super::fx::{positions, RateSpec, ORDERS};
 use super::params::{lerp_param, progress};
 use super::resolve::{cm_tag, SpaceState};
-use super::show::Show;
+use super::show::{compile_set_in, Show};
 
 pub mod colour_punch;
 pub mod colour_wave;
@@ -23,8 +23,8 @@ pub use mix::{mix, Blend, Colour};
 pub enum Generator {
     ColourWave(ColourWave),
     ColourPunch(ColourPunch),
-    /// An old `effectsBus` recipe, run by the previous code until it goes.
-    Legacy(Box<BusRecipe>),
+    /// Pulse, chase and random, and old `effectsBus` recipes: drawn by the wave / chase / random code in `fx`.
+    Recipe(Box<BusRecipe>),
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +50,8 @@ pub struct EffectDef {
     pub stop_on_take: bool,
     pub clear_bus_on_cue_go: bool,
     pub rate: RateSpec,
+    /// From the old `effectsBus` section, not from `effects`.
+    pub legacy: bool,
 }
 
 pub(crate) fn word<'a>(s: &'a Value, key: &str, dflt: &'a str) -> &'a str {
@@ -92,6 +94,9 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
     if !show.spaces.contains_key(space) {
         bad(format!("no space \"{space}\""));
         return None;
+    }
+    if let Some(name @ ("pulse" | "chase" | "random")) = raw.get("generator").and_then(Value::as_str) {
+        return compile_recipe_effect(id, name, raw, show, errors, warnings);
     }
     let none = Value::Object(Default::default());
     let settings = raw.get("settings").unwrap_or(&none);
@@ -204,6 +209,7 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         stop_on_take: flag("stopOnTake"),
         clear_bus_on_cue_go: flag("clearBusOnCueGo"),
         rate,
+        legacy: false,
     })
 }
 
@@ -223,7 +229,7 @@ impl EffectDef {
                 Some((mix(was, Colour { intensity: None, ..c }, env, Blend::Straight), Some(under_intensity + (level - under_intensity) * env)))
             }
             // Drawn by `apply_bus`.
-            Generator::Legacy(_) => None,
+            Generator::Recipe(_) => None,
         }
     }
 
@@ -286,7 +292,8 @@ pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
         stop_on_take: x.stop_on_take,
         clear_bus_on_cue_go: r.clear_bus_on_cue_go,
         rate: x.rate.clone(),
-        generator: Generator::Legacy(Box::new(r.clone())),
+        legacy: true,
+        generator: Generator::Recipe(Box::new(r.clone())),
     }
 }
 
@@ -295,12 +302,12 @@ impl EffectDef {
         match &self.generator {
             Generator::ColourWave(_) => "colour_wave",
             Generator::ColourPunch(_) => "colour_punch",
-            Generator::Legacy(r) => &r.kind,
+            Generator::Recipe(r) => &r.kind,
         }
     }
 
     pub fn is_legacy(&self) -> bool {
-        matches!(self.generator, Generator::Legacy(_))
+        self.legacy
     }
 
     /// A punch with a hit count: it ends by itself, and firing it again starts it over.
@@ -310,7 +317,7 @@ impl EffectDef {
 }
 
 pub fn rate_hz(def: &EffectDef, rate: Option<&RateSpec>) -> f64 {
-    if let Generator::Legacy(r) = &def.generator {
+    if let Generator::Recipe(r) = &def.generator {
         return super::fx::rate_hz(&r.fx, rate);
     }
     let rate = rate.unwrap_or(&def.rate);
@@ -385,4 +392,44 @@ pub fn effect_edit(doc: &Value, cmd: &Value) -> Result<(Value, String), String> 
     };
     let name = named.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id);
     Ok((next, format!("{word} EFFECT {}", name.to_uppercase())))
+}
+
+/// Pulse, chase and random: the effect's common fields plus its settings, compiled by the recipe compiler.
+fn compile_recipe_effect(id: &str, name: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>) -> Option<EffectDef> {
+    const COMMON: [&str; 17] = ["name", "space", "targets", "in", "out", "duration", "priority", "rate", "bpm", "period", "spread", "order", "seed", "exclusive", "stopOnTake", "level", "merge"];
+    let mut obj = raw.get("settings").and_then(Value::as_object).cloned().unwrap_or_default();
+    for k in COMMON.into_iter().chain(["clearBusOnCueGo"]) {
+        if let Some(v) = raw.get(k) {
+            obj.insert(k.into(), v.clone());
+        }
+    }
+    obj.insert("type".into(), Value::String(if name == "pulse" { "wave" } else { name }.into()));
+    let targets = |t: &str, where_: &str, errors: &mut Vec<String>| {
+        let found = if show.fixtures.contains_key(t) { Some(vec![t.to_string()]) } else { show.groups.get(t).map(|g| g.members.clone()) };
+        if found.is_none() {
+            errors.push(format!("{where_}: no fixture or group \"{t}\""));
+        }
+        found
+    };
+    let set = |set: &Value, space: &str, where_: &str, errors: &mut Vec<String>, warnings: &mut Vec<String>| {
+        compile_set_in(&|_| true, set, space, where_, None, show, errors, warnings)
+    };
+    let check = |where_: &str, param: &str, _: f64, errors: &mut Vec<String>| {
+        if !param.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+            errors.push(format!("{where_}: \"{param}\" is not a parameter name"));
+        }
+    };
+    let (mut found, before) = (Vec::new(), errors.len());
+    let recipe = compile_recipe(id, &Value::Object(obj), show, &targets, &set, &check, &mut found, warnings);
+    // The recipe compiler speaks of "FX x" and "Bus recipe x"; the operator made an effect.
+    errors.extend(found.into_iter().map(|m| format!("Effect {id}:{}", m.split_once(id).map_or(m.as_str(), |x| x.1).trim_start_matches(':'))));
+    let mut recipe = recipe?;
+    if errors.len() > before {
+        return None;
+    }
+    recipe.kind = name.into();
+    let mut def = from_recipe(id, &recipe, show);
+    def.legacy = false;
+    def.number = raw.get("number").and_then(Value::as_f64);
+    Some(def)
 }
