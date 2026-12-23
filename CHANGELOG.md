@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- sACN universe discovery (E1.31-2018): sent every 10 s on each sACN adapter.
+
+### Fixed
+- The sACN sender ID (CID) stays the same across restarts (`sacn-cid.json` in the data folder, per machine).
+
 ### Changed
 - Setup rail: FULL or SHORT on every page (toggle on the rail, SYSTEM > PREFS > RAIL, per browser). PATCH no longer folds it alone; SHORT shows an icon and the TAB number.
 - Setup unlock: password-manager and browser autofill blocked on PIN, name and code fields; NAME field hidden until an account exists.

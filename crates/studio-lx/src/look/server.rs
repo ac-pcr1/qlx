@@ -275,10 +275,25 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
     let warnings = Arc::new(Mutex::new(warnings));
 
     let hub = Hub::new();
+    let pair_start = {
+        let mut raw = std::fs::read_to_string(sibling(&show_path, "pair.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!({}));
+        if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
+        super::pair::config(&raw)
+    };
     let mut sacn_out = match &opts.sacn {
         Some(c) => Some(super::sacn::SacnOut::new(c.clone()).map_err(|e| format!("sACN: {e}"))?),
         None => None,
     };
+    // The sender ID is this machine's, kept in the data folder, so receivers see the same source after a restart.
+    if let Some(o) = sacn_out.as_mut() {
+        let dir = show_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let (cid, err) = super::sacn::stored_cid(dir, pair_start["node"].as_str().unwrap_or("A"), &super::pair::hostname());
+        o.set_cid(cid);
+        if let Some(e) = err {
+            let at = crate::util::now_ms();
+            engine.lock().unwrap().log_push(json!({ "at": at, "input": "SYSTEM", "by": "system", "cmd": null, "ok": false, "message": format!("SACN CID NOT SAVED: {e}") }));
+        }
+    }
     let mon = if opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
         let us: Vec<u16> = engine.lock().unwrap().show.spaces.values().flat_map(|s| s.universes.keys().copied()).collect();
         let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, true);
@@ -303,11 +318,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         settings_file: sibling(&show_path, "settings.json"),
         files: Arc::new(super::files::ShowFiles::new(&show_path, &base_of(&show_path))),
         opens: Arc::new(Mutex::new(Vec::new())),
-        pair_cfg: Arc::new(Mutex::new({
-            let mut raw = std::fs::read_to_string(sibling(&show_path, "pair.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!({}));
-            if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
-            super::pair::config(&raw)
-        })),
+        pair_cfg: Arc::new(Mutex::new(pair_start)),
         pair_file: sibling(&show_path, "pair.json"),
         backup_cfg: Arc::new(Mutex::new(super::backup::config(&std::fs::read_to_string(sibling(&show_path, "backup.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!({}))))),
         backup_file: sibling(&show_path, "backup.json"),
