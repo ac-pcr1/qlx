@@ -33,6 +33,7 @@ pub const COMMIT: &str = env!("QLX_COMMIT");
 /// Everything a connection or the pump thread needs.
 #[derive(Clone)]
 pub(crate) struct Shared {
+    demo: bool,
     engine: Arc<Mutex<LookEngine>>,
     doc: Arc<Mutex<Value>>,
     show_seq: Arc<Mutex<u64>>,
@@ -163,6 +164,8 @@ pub struct LookServerOpts {
     pub no_show_arg: bool,
     /// `--library=DIR`: the shows folder, fixed at start.
     pub library: Option<PathBuf>,
+    /// Public demo (`QLX_DEMO=1`): only the routes in `demo_mode` answer, and visitors are not recorded.
+    pub demo: bool,
 }
 
 impl LookServerOpts {
@@ -191,6 +194,7 @@ impl LookServerOpts {
             library: None,
             store: None,
             https: None,
+            demo: false,
         }
     }
 }
@@ -338,9 +342,10 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         viewer_pack: opts.viewer_pack.clone().or_else(|| std::env::var("QLX_VIEWER_PACK").ok()),
         show_pack: PathBuf::from(format!("{}.viewer", base_of(&show_path))),
         store: opts.store.clone(),
+        demo: opts.demo,
         no_show_arg: opts.no_show_arg,
         library_cli: opts.library.is_some(),
-        locations: Arc::new(super::locations::Locations::new(std::env::vars().collect(), Some(show_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()),
+        locations: Arc::new(super::locations::Locations::new(if opts.demo { Default::default() } else { std::env::vars().collect() }, Some(show_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()),
             { let q = opts.quiet; Box::new(move |m: &str| if !q { eprintln!("{m}") }) })),
         auto_loc: Arc::new(Mutex::new(Value::Null)),
         https: Arc::new(super::tls::HttpsState::default()),
@@ -1459,6 +1464,12 @@ fn role_needed(method: &str, path: &str) -> Option<Role> {
 
 fn dispatch(sh: &Shared, method: &str, path_full: &str, mut body: Value, ctx: &ReqCtx) -> (u16, Value) {
     let path_only = path_full.split('?').next().unwrap_or("");
+    if sh.demo {
+        if method == "GET" && path_only == "/api/demo" { return (200, json!({ "ok": true, "demo": true })); }
+        if !super::demo_mode::allowed(method, path_only) { return (403, json!({ "ok": false, "message": "NOT IN THE DEMO" })); }
+        if method == "POST" && path_only == "/api/demo/reset" { super::demo_mode::request_reset(); return (200, json!({ "ok": true, "message": "RESETTING" })); }
+        if super::demo_mode::changes(method, path_only) { super::demo_mode::touched(); }
+    }
     let (role, user) = sh.access.who(ctx.setup.as_deref(), &ctx.addr, ctx.forwarded, method != "GET");
     let mut ctx = ctx.clone();
     ctx.role = Some(role);
@@ -1483,7 +1494,7 @@ fn dispatch(sh: &Shared, method: &str, path_full: &str, mut body: Value, ctx: &R
         return (403, json!({ "ok": false, "message": m, "role": role.name() }));
     }
     let who = json!({ "ip": Some(ctx.addr.trim_start_matches("::ffff:")).filter(|s| !s.is_empty()), "operator": ctx.operator, "device": ctx.device, "mode": ctx.mode, "setup": sh.access.is_setup(ctx.setup.as_deref(), false), "role": role.name() });
-    super::engine::WHO.with(|w| *w.borrow_mut() = Some(who));
+    super::engine::WHO.with(|w| *w.borrow_mut() = (!sh.demo).then_some(who));
     let checked = !(path_only.starts_with("/api/peer/") || path_only.starts_with("/api/k/") || path_only.starts_with("/api/auth/"));
     super::accounts::ROLE.with(|r| r.set(checked.then_some(role)));
     let (status, json) = route(sh, method, path_full, body, ctx);

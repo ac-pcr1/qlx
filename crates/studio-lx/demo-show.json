@@ -1,0 +1,748 @@
+{
+  "_about": "Test fixture, not a real rig. Spaces: Interview (U6), Flash 1 (U8). Run: studio-lx --show=test/fixtures/sample-show.qlx.json.",
+  "qlx": 1,
+  "name": "Sample studio",
+  "showKind": "tv-studio",
+  "location": {
+    "venue": "Sample studio",
+    "site": "Lab"
+  },
+  "output": {
+    "rateHz": 40,
+    "sourceName": "QLX sample",
+    "priority": 150
+  },
+  "homePalette": "home-white",
+  "spaces": {
+    "interview": {
+      "name": "Interview",
+      "universes": {
+        "6": {
+          "priority": 150
+        }
+      },
+      "sync": 6,
+      "fade": {
+        "intensity": 3,
+        "color": 3,
+        "other": 0,
+        "delay": 0
+      },
+      "safe": {
+        "work": {
+          "intensity": 100
+        }
+      },
+      "talentPositions": {
+        "desk_a": {
+          "name": "Desk A",
+          "key": "keys",
+          "fill": "fill",
+          "back": "backs",
+          "side": null
+        },
+        "desk_b": {
+          "name": "Desk B",
+          "key": "keys",
+          "fill": "fill",
+          "back": "backs",
+          "side": null
+        },
+        "weather": {
+          "name": "Weather",
+          "key": "keys",
+          "fill": "fill",
+          "back": "backs",
+          "side": null
+        },
+        "couch": {
+          "name": "Couch",
+          "key": "keys",
+          "fill": "fill",
+          "back": "backs",
+          "side": null
+        }
+      }
+    },
+    "flash1": {
+      "name": "Flash 1",
+      "universes": [
+        8
+      ],
+      "fade": {
+        "intensity": 1,
+        "color": 1
+      },
+      "safe": {
+        "flash1-key": {
+          "intensity": 100,
+          "cct": 5600
+        }
+      }
+    }
+  },
+  "profiles": {
+    "dimmer": {
+      "name": "Dimmer",
+      "modes": {
+        "1ch": {
+          "footprint": 1,
+          "slots": [
+            {
+              "param": "intensity",
+              "ch": 1
+            }
+          ]
+        }
+      }
+    },
+    "bicolour-panel": {
+      "name": "Bicolour panel (dimmer + CCT)",
+      "modes": {
+        "3ch": {
+          "footprint": 3,
+          "slots": [
+            {
+              "param": "intensity",
+              "ch": 1,
+              "bits": 16
+            },
+            {
+              "param": "cct",
+              "ch": 3,
+              "min": 2700,
+              "max": 6500
+            }
+          ]
+        }
+      }
+    },
+    "bicolour-raw": {
+      "name": "Bicolour, one channel per emitter",
+      "modes": {
+        "2ch": {
+          "footprint": 2,
+          "bicolour": {
+            "warm": 3200,
+            "cool": 5600
+          },
+          "slots": [
+            {
+              "param": "warm",
+              "ch": 1
+            },
+            {
+              "param": "cool",
+              "ch": 2
+            }
+          ]
+        }
+      }
+    },
+    "rgbw-par": {
+      "name": "RGBW par (no dimmer channel)",
+      "modes": {
+        "4ch": {
+          "footprint": 4,
+          "slots": [
+            {
+              "param": "red",
+              "ch": 1
+            },
+            {
+              "param": "green",
+              "ch": 2
+            },
+            {
+              "param": "blue",
+              "ch": 3
+            },
+            {
+              "param": "white",
+              "ch": 4
+            }
+          ]
+        }
+      }
+    }
+  },
+  "fixtures": {
+    "key-l": {
+      "label": "Key L",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 1
+    },
+    "key-r": {
+      "label": "Key R",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 4,
+      "trim": {
+        "intensity": 92
+      }
+    },
+    "fill": {
+      "label": "Fill",
+      "profile": "bicolour-raw",
+      "mode": "2ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 7
+    },
+    "back-l": {
+      "label": "Back L",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 9
+    },
+    "back-r": {
+      "label": "Back R",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 10
+    },
+    "bg-1": {
+      "label": "BG 1",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 21
+    },
+    "bg-2": {
+      "label": "BG 2",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 25
+    },
+    "bg-3": {
+      "label": "BG 3",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 29
+    },
+    "work": {
+      "label": "Work",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "interview",
+      "universe": 6,
+      "address": 100
+    },
+    "flash1-key": {
+      "label": "Flash 1 key",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "flash1",
+      "universe": 8,
+      "address": 1
+    }
+  },
+  "groups": {
+    "keys": {
+      "name": "Keys",
+      "members": [
+        "key-l",
+        "key-r"
+      ]
+    },
+    "backs": {
+      "name": "Backs",
+      "members": [
+        "back-l",
+        "back-r"
+      ]
+    },
+    "bg": {
+      "name": "Background",
+      "members": [
+        "bg-1",
+        "bg-2",
+        "bg-3"
+      ]
+    },
+    "talent": {
+      "name": "Talent",
+      "members": [
+        "keys",
+        "fill",
+        "backs"
+      ]
+    }
+  },
+  "presets": {
+    "home-white": {
+      "name": "Home: 5600 K white (measured setpoints)",
+      "profiles": {
+        "bicolour-panel": {
+          "cct": 5600
+        },
+        "bicolour-raw": {
+          "cct": 5450
+        }
+      },
+      "values": {
+        "key-r": {
+          "cct": 5520
+        }
+      }
+    },
+    "key-day": {
+      "name": "Key day",
+      "values": {
+        "keys": {
+          "intensity": 75,
+          "cct": 5600
+        }
+      }
+    },
+    "key-night": {
+      "name": "Key night",
+      "values": {
+        "keys": {
+          "intensity": 65,
+          "cct": 3600
+        }
+      }
+    },
+    "bg-blue": {
+      "name": "BG blue",
+      "values": {
+        "bg": {
+          "hue": 220,
+          "sat": 85
+        }
+      }
+    }
+  },
+  "looks": {
+    "day": {
+      "name": "Day",
+      "space": "interview",
+      "tags": [
+        "day",
+        "2shot"
+      ],
+      "set": {
+        "keys": {
+          "preset": "key-day"
+        },
+        "fill": {
+          "intensity": 40,
+          "cct": 5600
+        },
+        "backs": {
+          "intensity": 70
+        },
+        "bg": {
+          "intensity": 50,
+          "cct": 6500
+        }
+      }
+    },
+    "night": {
+      "name": "Night",
+      "space": "interview",
+      "tags": [
+        "night"
+      ],
+      "timing": {
+        "intensity": {
+          "up": 2,
+          "down": 4
+        },
+        "color": 4
+      },
+      "set": {
+        "keys": {
+          "preset": "key-night"
+        },
+        "fill": {
+          "intensity": 30,
+          "cct": 3600
+        },
+        "backs": {
+          "intensity": 60
+        },
+        "bg": {
+          "intensity": 60,
+          "hue": {
+            "preset": "bg-blue"
+          },
+          "sat": {
+            "preset": "bg-blue"
+          }
+        }
+      }
+    },
+    "flash-on": {
+      "name": "On",
+      "space": "flash1",
+      "set": {
+        "flash1-key": {
+          "intensity": 80,
+          "cct": 5600
+        }
+      }
+    }
+  },
+  "overlays": {
+    "bg-red": {
+      "name": "BG red",
+      "space": "interview",
+      "priority": 1,
+      "in": 0.5,
+      "out": 1,
+      "exclusive": "bg-colour",
+      "set": {
+        "bg": {
+          "hue": 0,
+          "sat": 100
+        }
+      }
+    },
+    "bg-gold": {
+      "name": "BG gold",
+      "space": "interview",
+      "priority": 1,
+      "in": 0.5,
+      "out": 1,
+      "exclusive": "bg-colour",
+      "set": {
+        "bg": {
+          "hue": 45,
+          "sat": 90
+        }
+      }
+    },
+    "goal": {
+      "name": "Goal hit",
+      "space": "interview",
+      "priority": 5,
+      "merge": "htp",
+      "in": 0,
+      "out": 1.5,
+      "hit": {
+        "hold": 2,
+        "retrigger": "restart"
+      },
+      "set": {
+        "bg": {
+          "intensity": 100
+        }
+      }
+    }
+  },
+  "fx": {
+    "back-pulse": {
+      "name": "Back pulse",
+      "space": "interview",
+      "type": "wave",
+      "targets": [
+        "backs"
+      ],
+      "param": "intensity",
+      "shape": "sine",
+      "size": 20,
+      "period": 2,
+      "spread": 100,
+      "in": 1,
+      "out": 1
+    },
+    "bg-rainbow": {
+      "name": "BG rainbow",
+      "space": "interview",
+      "type": "wave",
+      "targets": [
+        "bg"
+      ],
+      "exclusive": "bg-fx",
+      "param": "hue",
+      "shape": "ramp",
+      "low": 0,
+      "high": 360,
+      "period": 6,
+      "spread": 100
+    },
+    "bg-wipe": {
+      "name": "BG wipe",
+      "space": "interview",
+      "type": "chase",
+      "targets": [
+        "bg"
+      ],
+      "exclusive": "bg-fx",
+      "steps": [
+        {
+          "preset": "bg-blue",
+          "intensity": 100
+        },
+        {
+          "preset": "bg-blue",
+          "intensity": 0
+        }
+      ],
+      "bpm": 120,
+      "fade": 30,
+      "spread": 100,
+      "direction": "bounce"
+    },
+    "bg-flicker": {
+      "name": "BG flicker",
+      "space": "interview",
+      "type": "random",
+      "targets": [
+        "bg"
+      ],
+      "exclusive": "bg-fx",
+      "param": "intensity",
+      "low": 40,
+      "high": 100,
+      "rate": 8,
+      "smooth": 50,
+      "seed": 7
+    },
+    "win": {
+      "name": "Win flash",
+      "space": "interview",
+      "type": "chase",
+      "targets": [
+        "bg"
+      ],
+      "priority": 5,
+      "steps": [
+        {
+          "intensity": 100,
+          "hue": 0,
+          "sat": 100
+        },
+        {
+          "intensity": 100,
+          "hue": 220,
+          "sat": 85
+        },
+        {
+          "intensity": 20,
+          "weight": 0.5
+        }
+      ],
+      "period": 1.25,
+      "fade": 20,
+      "duration": 10,
+      "out": 2,
+      "stopOnTake": true
+    }
+  },
+  "effectsBus": {
+    "recipes": {
+      "cyc-pulse": {
+        "name": "Cyc pulse",
+        "space": "interview",
+        "kind": "pulse",
+        "targets": ["bg"],
+        "param": "intensity",
+        "shape": "sine",
+        "size": 25,
+        "period": 1.5,
+        "spread": 100,
+        "in": 0.25,
+        "out": 0.5
+      },
+      "bg-wash": {
+        "name": "BG wash",
+        "space": "interview",
+        "kind": "wash",
+        "targets": ["bg"],
+        "param": "hue",
+        "shape": "sine",
+        "low": 180,
+        "high": 240,
+        "period": 20,
+        "spread": 0,
+        "in": 0.5,
+        "out": 1
+      },
+      "win-bus": {
+        "name": "Win bus",
+        "space": "interview",
+        "kind": "chase",
+        "targets": ["bg"],
+        "steps": [
+          { "intensity": 100, "hue": 0, "sat": 100 },
+          { "intensity": 100, "hue": 220, "sat": 85 },
+          { "intensity": 20, "weight": 0.5 }
+        ],
+        "period": 1.25,
+        "fade": 20,
+        "duration": 8,
+        "out": 1
+      }
+    }
+  },
+  "triggers": {
+    "gpi": {
+      "1": {
+        "op": "fire",
+        "space": "interview",
+        "look": "day"
+      },
+      "2": {
+        "op": "fire",
+        "space": "interview",
+        "look": "night"
+      },
+      "3": {
+        "op": "overlay",
+        "space": "interview",
+        "overlay": "bg-red",
+        "on": true
+      },
+      "4": {
+        "op": "overlay",
+        "space": "interview",
+        "overlay": "bg-red",
+        "on": false
+      },
+      "5": {
+        "op": "overlay",
+        "space": "interview",
+        "overlay": "goal",
+        "on": true
+      },
+      "6": {
+        "op": "release",
+        "space": "interview"
+      },
+      "7": {
+        "op": "fx",
+        "space": "interview",
+        "fx": "win",
+        "on": true
+      },
+      "8": {
+        "op": "fx",
+        "space": "interview",
+        "fx": "all",
+        "on": false
+      },
+      "9": {
+        "op": "panic",
+        "space": "all"
+      }
+    },
+    "rosstalk": {
+      "macro on INTERVIEW-DAY": {
+        "op": "fire",
+        "space": "interview",
+        "look": "day"
+      }
+    },
+    "closures": {
+      "1": {
+        "op": "fire",
+        "space": "flash1",
+        "look": "flash-on",
+        "onOpen": {
+          "op": "release",
+          "space": "flash1"
+        }
+      }
+    }
+  },
+  "talent": {
+    "jane": {
+      "name": "Jane Ortiz",
+      "short": "Jane",
+      "tags": [
+        "evening"
+      ],
+      "trims": {
+        "key": -15,
+        "fill": -10,
+        "back": 5,
+        "side": 0
+      },
+      "cct": 200,
+      "rundown": "5PM A-BLOCK \u00b7 6PM A, C \u00b7 11PM A",
+      "more": "per-position overrides \u00b7 1 (WEATHER)"
+    },
+    "mike": {
+      "name": "Mike Chen",
+      "short": "Mike",
+      "tags": [
+        "evening"
+      ],
+      "trims": {
+        "key": -5,
+        "fill": 0,
+        "back": 0,
+        "side": 0
+      }
+    },
+    "jake": {
+      "name": "Jake Lin",
+      "short": "Jake",
+      "tags": [
+        "evening"
+      ],
+      "trims": {
+        "key": 0,
+        "fill": -5,
+        "back": 10,
+        "side": 0
+      }
+    },
+    "jasmine": {
+      "name": "Jasmine Reyes",
+      "short": "Jasmine",
+      "tags": [
+        "morning"
+      ],
+      "trims": {
+        "key": -8,
+        "fill": -4,
+        "back": 0,
+        "side": 0
+      }
+    },
+    "talent": {
+      "name": "Sam Cole",
+      "short": "Sam",
+      "tags": [
+        "weekend"
+      ],
+      "trims": {
+        "key": -10,
+        "fill": -5,
+        "back": 5,
+        "side": 0
+      }
+    },
+    "val": {
+      "name": "Val Moreno",
+      "short": "Val",
+      "tags": [
+        "morning"
+      ],
+      "trims": {
+        "key": 0,
+        "fill": 0,
+        "back": 0,
+        "side": 0
+      }
+    }
+  }
+}

@@ -76,6 +76,7 @@ pub mod persist;
 pub mod talent;
 pub mod kiosk;
 pub mod readapi;
+pub mod demo_mode;
 pub mod demos;
 pub mod room;
 
