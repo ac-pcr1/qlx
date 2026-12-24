@@ -316,7 +316,9 @@
     keepsSelects: true,
     mount(root) {
       root.append(h('div', { class: 'pad stage' }, h('div', { class: 'row', id: 'sbar' }),
-        h('div', { id: 'stagebody' }, h('div', { class: 'smap', id: 'smap' }), h('div', { class: 'stiles', id: 'stiles' }))));
+        h('div', { class: 'docked' }, h('div', { id: 'stagebody' }, h('div', { class: 'smap', id: 'smap' }), h('div', { class: 'stiles', id: 'stiles' })))));
+      // EDIT: set and record what is selected here (edit.js). RUN > STAGE stays a monitor.
+      if (!monitor()) Q.dock.mount(root.querySelector('.docked'));
       leaving = false;
       clearInterval(timer); timer = setInterval(fetchNext, 400);
       Q.call('GET', '/api/viewer').then(r => {
@@ -380,7 +382,8 @@
       }
       build(S);
       paint();
+      Q.dock.paint();
     },
-    onLevels() { paint(); },
+    onLevels() { paint(); Q.dock.levels(); },
   });
 })();

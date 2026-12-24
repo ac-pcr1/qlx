@@ -1,6 +1,7 @@
 // QLX web UI: EDIT pages. Everything here is a typed line on this tab's command line (the bar shows it and the
 // trigger log records it), so a button teaches the line and the line does what the button does.
 //   PROGRAMMER: select groups and fixtures, set levels, colour and palettes, record and update looks and overlays.
+//   The dock (Q.dock) is PROGRAMMER's side column: set, check, record. EDIT STAGE and GROUPS carry the same one.
 //   EDIT PLAYBACK: stored looks and overlays, with a staged channel draft for the open one (effects: recipes.js).
 //   GROUPS and PALETTES: select or apply, record from the selection, label, delete. No Setup PIN (AC, Dec 6).
 (() => {
@@ -38,9 +39,9 @@
   // ---------- PROGRAMMER ----------
   let layers = null, layersKey = '', layersRequest = 0, programmerGrid;
   async function loadLayers(space) {
-    const request = ++layersRequest, grid = programmerGrid;
+    const request = ++layersRequest;
     const result = await Q.call('GET', `/api/layers?space=${encodeURIComponent(space)}`).catch(() => null);
-    if (request !== layersRequest || Q.spaceOf()?.id !== space || !grid?.root.isConnected) return;
+    if (request !== layersRequest || Q.spaceOf()?.id !== space || !$('#pinprog')) return;
     if (result?.ok) layers = result;
     const t = $('#ltab'); if (t) drawLayers(t);
     paintChannels();
@@ -151,8 +152,10 @@
   const wStep = () => (Q.progFine() ? 1 : 5);
   const hasSel = () => (Q.bar?.targets || []).length > 0;
   const selLevel = () => {
-    const S = Q.spaceOf(), values = S && previewValues(S.id); if (!values) return null;
-    const v = [...selectedFixtures()].map(id => values[id]?.intensity).filter(x => x != null);
+    const S = Q.spaceOf(), values = S && previewValues(S.id);
+    // STAGE takes the plan's levels, by fixture position.
+    const frame = S && !values && Q.levelsHaveProgrammer() ? Q.levels[S.id] : null, at = frame && new Map(S.fixtures.map((id, k) => [id, k]));
+    const v = [...selectedFixtures()].map(id => (values ? values[id]?.intensity : frame?.i[at.get(id)])).filter(x => x != null);
     return v.length ? Math.round(v.reduce((a, x) => a + x, 0) / v.length) : null;
   };
   function wheelReadout() {
@@ -174,8 +177,10 @@
   // Up/Down nudge the selected level, as the wheel does, unless a text field has the keys. The command line counts
   // only once the operator clicks or types in it (check.js): a tile click fills and focuses it, and the arrows still
   // change the level until then. Returns whether it took the key.
+  // GROUPS is a long list that the arrows scroll: there only the focused wheel takes them.
+  const nudgePage = () => Q.page !== 'groups';
   Q.levelNudge = n => {
-    if (Q.page !== 'programmer' || !wheel?.isConnected || !hasSel()) return false;
+    if (!nudgePage() || !wheel?.isConnected || !hasSel()) return false;
     turn(n);
     return true;
   };
@@ -189,7 +194,7 @@
   });
   function levelBox() {
     let wx = null;
-    wheel = h('div', { class: 'pwhl off', tabindex: '0', title: 'Drag or scroll to change the selected level. Up/Down arrows work anywhere on this page except in a text box or the command line.',
+    wheel = h('div', { class: 'pwhl off', tabindex: '0', title: `Drag or scroll to change the selected level.${nudgePage() ? ' Up/Down arrows work anywhere on this page except in a text box or the command line.' : ''}`,
       onpointerdown: e => { if (!hasSel()) return; wx = e.clientX - e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); },
       onpointermove: e => { if (wx == null || !e.buttons) return; const p = e.clientX - e.clientY, n = Math.trunc((p - wx) / 8); if (n) { wx += n * 8; turn(n); } },
       onpointerup: () => { wx = null; }, onpointercancel: () => { wx = null; },
@@ -248,6 +253,47 @@
         return h('label', { class: 'po' + (lock ? ' lock' : '') }, h('span', {}, U(p)), inp, h('i', { class: lock ? '' : 'ghost' }, 'LOCKED'));
       })));
   }
+  // ---------- DOCK: the selection's level, colour and other parameters, what the programmer holds, RECORD and UPDATE ----------
+  // One at a time: PROGRAMMER's side column, or the panel beside STAGE and GROUPS (Q.dock.mount), which folds to a rail.
+  function dockBody() {
+    layers = null; layersKey = ''; palSig = ''; otherSig = '';
+    // Task order: set values, check what the programmer holds, record it.
+    return [levelBox(), colourRow(), h('div', { class: 'pother', id: 'pother', hidden: true }), h('div', { class: 'pinprog', id: 'pinprog' }), recordBar()];
+  }
+  function paintDock() {
+    const S = Q.spaceOf(); if (!S || !$('#pinprog')) return;
+    const layerKey = `${S.id}:${Q.state.seq}`;
+    if (layerKey !== layersKey) { layersKey = layerKey; loadLayers(S.id); }
+    inProgrammer(Q.spaceState(S.id), progFix());
+    // Palettes: one dropdown, rebuilt only when the show changes.
+    if (String(Q.show.seq) !== palSig) {
+      palSig = String(Q.show.seq);
+      const KINDS = [['color', 'COLOUR'], ['intensity', 'INTENSITY'], ['all', 'PRESETS']];
+      const pals = Object.entries(Q.show.presets);
+      $('#ppal').replaceChildren(h('option', { value: '' }, pals.length ? 'PALETTE…' : 'NO PALETTES'),
+        ...KINDS.map(([k, l]) => { const list = pals.filter(([, P]) => (P.palette || 'all') === k); return list.length ? h('optgroup', { label: l }, list.map(([id, P]) => h('option', { value: id }, `${palLabel(id)} · ${U(P.name)}`))) : null; }).filter(Boolean));
+    }
+    wheelReadout();
+    otherBox();
+    paintUpdate();
+  }
+  Q.dock = {
+    mount(root) {
+      const shut = () => Q.store.get('qlx.dock') === 'shut';
+      const box = h('aside', { id: 'pdock', 'aria-label': 'Set and record' });
+      const draw = () => {
+        const isShut = shut();
+        box.className = isShut ? 'dockrail' : 'pside';
+        const flip = h('button', { class: 'mini', id: 'docktog', 'aria-expanded': String(!isShut), title: isShut ? 'Level, colour, programmer, RECORD and UPDATE' : 'Fold to the edge',
+          onclick: () => { Q.store.set('qlx.dock', isShut ? 'open' : 'shut'); draw(); paintDock(); } }, isShut ? '◂ SET + RECORD' : 'HIDE ▸');
+        box.replaceChildren(...(isShut ? [flip] : [h('div', { class: 'hd' }, 'SET + RECORD', flip), ...dockBody()]));
+      };
+      draw();
+      root.append(box);
+    },
+    paint: paintDock,
+    levels: wheelReadout,
+  };
   Q.addPage('programmer', {
     keepsSelects: true,
     mount(root) {
@@ -272,15 +318,9 @@
             h('summary', { class: 'hd' }, 'GROUPS', h('span', { class: 'r', id: 'pgcount' })),
             h('div', { class: 'row findrow' }, Q.findBox('pgq', 'FIND A GROUP')),
             h('div', { class: 'glist', id: 'pglist' }))),
-        // Task order: set values, check what the programmer holds, record it.
         h('div', { class: 'col pside' },
-          levelBox(),
-          colourRow(),
-          h('div', { class: 'pother', id: 'pother', hidden: true }),
-          h('div', { class: 'pinprog', id: 'pinprog' }),
-          recordBar(),
+          dockBody(),
           h('details', { class: 'pvals' }, h('summary', { class: 'hd' }, 'PROGRAMMER AND MANUAL VALUES', h('span', { class: 'r', id: 'pstage' })), h('table', { class: 't', id: 'ltab' })))));
-      layers = null; layersKey = ''; palSig = ''; otherSig = '';
     },
     onLevels() { paintChannels(); wheelReadout(); },
     render() {
@@ -292,11 +332,8 @@
         h('div', { class: 'pstrip edit-source' }, h('span', { class: 'k' }, 'EDIT SOURCE'), h('b', {}, `PROGRAMMER · ${U(S.name)}`),
           h('span', { class: 'chg' }, st.onAir ? 'HELD OFF STAGE' : 'CAN REACH STAGE')));
       Q.wantLevels([S.id], false, true);
-      const layerKey = `${S.id}:${Q.state.seq}`;
-      if (layerKey !== layersKey) { layersKey = layerKey; loadLayers(S.id); }
       $('#pstage').textContent = st.onAir ? 'ON AIR: HELD OFF STAGE' : st.programmer ? 'ON STAGE' : '';
       const targets = Q.bar?.targets || [];
-      inProgrammer(st, progFix());
       const clearSelBtn = $('#chclearsel'); if (clearSelBtn) clearSelBtn.disabled = !targets.length;
       // Groups: numbered list, sorted by number, filtered by the find box.
       const pickedGroups = new Set(targets.filter(t => t.startsWith('group:')).map(t => t.slice(6)));
@@ -314,17 +351,7 @@
       }, l)));
       const mode = $('#selmode'); if (mode) mode.replaceChildren(Q.selModes());
       paintChannels();
-      // Palettes: one dropdown, rebuilt only when the show changes.
-      if (String(Q.show.seq) !== palSig) {
-        palSig = String(Q.show.seq);
-        const KINDS = [['color', 'COLOUR'], ['intensity', 'INTENSITY'], ['all', 'PRESETS']];
-        const pals = Object.entries(Q.show.presets);
-        $('#ppal').replaceChildren(h('option', { value: '' }, pals.length ? 'PALETTE…' : 'NO PALETTES'),
-          ...KINDS.map(([k, l]) => { const list = pals.filter(([, P]) => (P.palette || 'all') === k); return list.length ? h('optgroup', { label: l }, list.map(([id, P]) => h('option', { value: id }, `${palLabel(id)} · ${U(P.name)}`))) : null; }).filter(Boolean));
-      }
-      wheelReadout();
-      otherBox();
-      paintUpdate();
+      paintDock();
     },
   });
 
@@ -660,6 +687,7 @@
   // ---------- GROUPS ----------
   const gsort = Q.sorter('groups', { num: Q.byNum(([, G]) => G.number), name: Q.byText(([, G]) => G.name), size: Q.byNum(([, G]) => G.members.length) }, { key: 'num', dir: 1 });
   Q.addPage('groups', {
+    keepsSelects: true,
     // Delete key: the one selected group (asks first).
     async del() {
       const ids = (Q.bar?.targets || []).filter(t => t.startsWith('group:')).map(t => t.slice(6)).filter(id => Q.show.groups[id]);
@@ -677,14 +705,18 @@
       const gq = Q.findBox('gq', 'FIND A GROUP: NUMBER, NAME OR CHANNEL');
       root.append(h('div', { class: 'pad' },
         Q.toolbar('gtitle', gq, 'gqcount', h('button', { class: 'act', title: 'Record selection as group (number or name)',
-          onclick: () => ask('Record selection as group. Number or name:', v => `RECORD GROUP ${v}`) }, 'RECORD…')),
-        h('div', { class: 'gsplit' },
+          onclick: () => ask('Record selection as group. Number or name:', v => `RECORD GROUP ${v}`) }, 'RECORD GROUP…')),
+        h('div', { class: 'docked' }, h('div', { class: 'gsplit' },
           h('div', { class: 'gtabwrap' }, h('table', { class: 't', id: 'gtab' })),
             h('div', { class: 'panel gpick' }, h('div', { class: 'hd' }, 'CHANNELS', h('span', { class: 'r', id: 'gpcount' }, '')), h('div', { id: 'gselmode' }),
-            h('div', { class: 'row' }, find), h('div', { class: 'gchips', id: 'gchips' })))));
+            h('div', { class: 'row' }, find), h('div', { class: 'gchips', id: 'gchips' }))))));
+      Q.dock.mount(root.querySelector('.docked'));
     },
+    onLevels() { Q.dock.levels(); },
     render() {
       const S = Q.spaceOf(); if (!S) return;
+      Q.wantLevels([S.id], false, true);
+      Q.dock.paint();
       const sel = selectedFixtures(), targets = Q.bar?.targets || [];
       const pickedGroups = new Set(targets.filter(t => t.startsWith('group:')).map(t => t.slice(6)));
       $('#gtitle').textContent = `GROUPS · ${U(S.name)}`;

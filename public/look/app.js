@@ -896,6 +896,8 @@
 
   // ---------- live feed ----------
   let ws, wantLevels = null, levelKey = '';
+  // Whether Q.levels carries the programmer (STAGE's PROG view), not what goes out.
+  Q.levelsHaveProgrammer = () => wantLevels?.stage === true;
   const resetLevels = () => { Q.levels = {}; Q.priorLevels = {}; Q.programmerLevels = null; };
   resetLevels();
   Q.wantLevels = (spaces, stage = false, programmer = false) => {
@@ -957,7 +959,7 @@
       else if (m.type === 'levels' && receiveLevels(m)) Q.pages[Q.page]?.onLevels?.();
       else if (m.type === 'programmerLevels' && m.seq === Q.show?.seq && wantLevels?.programmer) {
         Q.programmerLevels = m;
-        if (Q.page === 'programmer') Q.pages.programmer?.onLevels?.();
+        Q.pages[Q.page]?.onLevels?.();
       }
     };
     ws.onclose = lost;

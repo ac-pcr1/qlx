@@ -367,6 +367,35 @@ test('effect editor: a typed FX line asks about unsaved edits, and the page and 
   must(barOpen() === 'fresh' && title() === 'FRESH', `a new effect: the page has ${title()}, the bar ${barOpen()}`);
 });
 
+for (const page of ['stage', 'groups']) test(`${page.toUpperCase()}: what is selected can be set and recorded there`, async T => {
+  const once = () => ['#pinprog', '#ppal', '#pother', '#pupdate', '#pdock', '.pwhl'].filter(x => $$(x).length !== 1);
+  await T.open('edit', page);
+  must(!once().length, `not there once: ${once()}`);
+  must($(page === 'stage' ? '#smap .fx' : '#gchips .chip'), 'the page lost its fixtures');
+  await press(page === 'stage' ? $$('#smap .fx').find(x => /Fill/.test(x.innerText)) : $$('#gchips .chip').find(x => /Fill/.test(x.innerText))); await sleep(400);
+  must(QLX.bar.targets.join() === 'fix:fill', `selected ${QLX.bar.targets}`);
+  await press(button('FULL', $('#pdock'))); await sleep(1200);
+  must((await T.state()).spaces.interview.programmerFixtures === 1 && /FILL/i.test($('#pinprog').innerText), `IN PROGRAMMER reads ${$('#pinprog').innerText}`);
+  must($('.pwhl .wv b').innerText === '100%', `the wheel reads ${$('.pwhl .wv b').innerText}`);
+  // The palette list stays open across a state tick.
+  $('#ppal').focus(); const list = $('#ppal'); await T.cmd({ op: 'fire', space: 'interview', look: 'day', fade: 0 }); await sleep(900);
+  must($('#ppal') === list && document.activeElement === list, 'a tick closed the palette list'); list.blur();
+  await press(button('RECORD LOOK…', $('#pdock'))); fill($('dialog[open] input'), 'From here'); await key('Enter'); await sleep(900);
+  must((await T.doc()).looks['from-here']?.set.fill, 'not recorded');
+  must(/FROM HERE$/.test($('#pupdate').innerText), `UPDATE reads ${$('#pupdate').innerText}`);
+  // Folded, it is a rail: nothing on it can change a level.
+  await press($('#docktog')); must(!$('.pwhl') && $('#docktog'), 'HIDE does not fold it');
+  must(!QLX.levelNudge(1), 'the arrows change levels with the dock folded');
+  await QLX.go('programmer'); await sleep(400); must($$('.pwhl').length === 1 && !$('#pdock'), 'PROGRAMMER does not have its column once');
+  await QLX.go(page); await sleep(300); must(!$('.pwhl'), 'not remembered folded');
+  await press($('#docktog')); await sleep(300); must(!once().length && /FILL/i.test($('#pinprog').innerText), 'does not open again');
+});
+test('RUN > STAGE stays read-only: no dock', async T => {
+  await T.open('edit', 'stage'); must($('#pdock'), 'no dock in EDIT');
+  await QLX.setMode('run'); await QLX.go('stage'); await sleep(400);
+  must($('#smap .fx') && !$('#pdock') && !$('.precord'), 'RUN > STAGE has editing controls');
+});
+
 // ---------- SETUP ----------
 test('patch: NEW with a used ID does not replace the channel', async T => {
   await T.open('setup', 'patch'); must(await until(() => $('#pform input')), 'no form');

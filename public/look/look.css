@@ -567,12 +567,13 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .gchips .chip span{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .gchips .chip.on{border-color:var(--sel);background:#12263d;box-shadow:inset 0 0 0 1px var(--sel)}
 .gchips .chip.on span{color:#cfe4ff}
-@media (max-width:1100px){.gsplit{grid-template-columns:1fr}}
+/* One column: the group list scrolls in its own box, so the channel picker under it stays in view. */
+@media (max-width:1100px){.gsplit{grid-template-columns:1fr}.gtabwrap{max-height:42vh;overflow:auto}.gchips{max-height:24vh}}
 /* Design Book soft cell chrome — shared by Patch address map and related tiles (KD-12 live chrome). */
 :root{--cell-line:#252f39;--cell-occupied:#1b2631;--cell-occupied-line:#384b60;--cell-pin:var(--warn)}
 /* PROGRAMMER and EDIT PLAYBACK: shared channel slots; values and selection never resize a tile. */
 .prog2{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;padding:14px;align-items:start}
-.prog2 .col{background:var(--p1);border:1px solid var(--ln);border-radius:8px;padding:10px;min-width:0}
+.prog2 .col,.docked > .pside{background:var(--p1);border:1px solid var(--ln);border-radius:8px;padding:10px;min-width:0}
 .prog2 .findrow{flex-wrap:wrap;gap:8px}
 #gpcount,#pgcount,#palqcount,#libqcount,#gqcount{flex:none;display:inline-block;min-width:18ch;text-align:right;white-space:nowrap}
 #pstage{display:inline-block;width:22ch;text-align:right;overflow:hidden;white-space:nowrap}
@@ -629,6 +630,16 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
   .chgrid .ch{padding-inline:4px}
 }
 .pside{position:sticky;top:0;max-height:calc(100vh - 170px);overflow:auto}
+/* The same column beside EDIT > STAGE and GROUPS; folded, a rail with the button that opens it. */
+.docked{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}
+.docked > *{min-width:0}
+.docked:not(:has(> aside)){display:block}
+.docked > .pside{width:380px}
+.docked > .pside > .hd{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.dockrail{position:sticky;top:0}
+.dockrail button{writing-mode:vertical-rl;padding:14px 8px}
+.docked:has(> .pside) .gsplit{grid-template-columns:minmax(0,1fr) 320px}
+@media (max-width:1100px){.docked:has(> .pside) .gsplit{grid-template-columns:minmax(0,1fr)}}
 .glist{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow:auto;margin:6px 0 12px}
 .glist .grp{display:grid;grid-template-columns:5ch minmax(0,1fr) 4ch;align-items:center;gap:8px;padding:6px 8px;text-align:left;font:600 11px var(--mono);border-color:transparent;background:none}
 .glist .grp:hover{background:#141b23}
@@ -681,7 +692,7 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .pgroups .findrow{margin-top:6px}
 .pvals summary{cursor:pointer;list-style:revert;margin-top:6px}
 .pvals table{margin-top:6px}
-@media (max-width:1000px){.prog2{grid-template-columns:1fr}.pside{position:static;max-height:none}}
+@media (max-width:1000px){.prog2,.docked:has(> .pside){grid-template-columns:minmax(0,1fr)}.pside{position:static;max-height:none}.docked > .pside{width:auto}}
 /* SETUP > SHOW: pinned show-file actions, then overview + import (left) / wizard + history (right). */
 .showpage{display:flex;flex-direction:column;gap:12px;align-items:stretch}
 .showpage-grid{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:12px;align-items:start}
