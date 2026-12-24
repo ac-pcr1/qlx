@@ -1029,7 +1029,14 @@ impl<'a> P<'a> {
             else if k == "TIME" { self.next(); let x = self.next(); t = Some(self.time(x.as_deref())?); }
             else { return fail(format!("UNRECOGNIZED {}", self.peek(0).unwrap_or("").to_uppercase())); }
         }
-        if targets.is_empty() { return fail("NOTHING SELECTED"); }
+        if targets.is_empty() {
+            // A palette named alone with nothing selected opens it, like LOOK name: bare UPDATE and LABEL then act on it.
+            if presets.len() == 1 && values.is_empty() && t.is_none() && !out_of {
+                let id = presets[0].clone();
+                return Ok(json!({ "ok": true, "force": self.force, "commands": [], "echo": object_text(show, "preset", &id, None, None), "open": { "kind": "preset", "id": id } }));
+            }
+            return fail("NOTHING SELECTED");
+        }
         if out_of {
             if any { return fail("AT NEEDS A LEVEL"); }
             let mut c = json!({ "op": "clear", "space": space, "layer": self.layer, "targets": targets });

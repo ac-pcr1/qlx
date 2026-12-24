@@ -617,6 +617,25 @@ fn command_bar_keeps_selection_asks_and_answers() {
 }
 
 #[test]
+fn palette_noun_applies_to_a_selection_or_opens_with_none() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let line = |l: &str| s.request("POST", "/api/cmd", Some(json!({ "client": "t1", "line": l }))).1;
+    assert_eq!(line("GROUP keys")["ok"], true);
+    assert_eq!(line("CCT 3200")["ok"], true);
+    assert_eq!(line("RECORD CP 5")["message"], "RECORDED CP 5");
+    let r = line("RECORD CP 5");
+    assert_eq!(r["ask"]["answers"][0]["label"], "REPLACE", "{r}");
+    // Nothing selected (another tab): the noun opens the palette, and the bar shows it.
+    let r = s.request("POST", "/api/cmd", Some(json!({ "client": "t2", "line": "CP 5" }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["bar"]["open"]["id"], "cp5", "{r}");
+    // With a selection it applies instead.
+    let r = line("CP 5");
+    assert_eq!(r["message"], "PROGRAMMER 2 FIXTURES", "{r}");
+}
+
+#[test]
 fn state_and_trigger_log_survive_a_restart_and_paths_move() {
     let show = sample_copy();
     let mut o = LookServerOpts::for_tests(&show);
