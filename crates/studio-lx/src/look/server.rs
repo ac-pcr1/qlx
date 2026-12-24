@@ -279,10 +279,25 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
     let warnings = Arc::new(Mutex::new(warnings));
 
     let hub = Hub::new();
+    let pair_start = {
+        let mut raw = std::fs::read_to_string(sibling(&show_path, "pair.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!({}));
+        if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
+        super::pair::config(&raw)
+    };
     let mut sacn_out = match &opts.sacn {
         Some(c) => Some(super::sacn::SacnOut::new(c.clone()).map_err(|e| format!("sACN: {e}"))?),
         None => None,
     };
+    // The sender ID is this machine's, kept in the data folder, so receivers see the same source after a restart.
+    if let Some(o) = sacn_out.as_mut() {
+        let dir = show_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let (cid, err) = super::sacn::stored_cid(dir, pair_start["node"].as_str().unwrap_or("A"), &super::pair::hostname());
+        o.set_cid(cid);
+        if let Some(e) = err {
+            let at = crate::util::now_ms();
+            engine.lock().unwrap().log_push(json!({ "at": at, "input": "SYSTEM", "by": "system", "cmd": null, "ok": false, "message": format!("SACN CID NOT SAVED: {e}") }));
+        }
+    }
     let mon = if opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
         let us: Vec<u16> = engine.lock().unwrap().show.spaces.values().flat_map(|s| s.universes.keys().copied()).collect();
         let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, true);
@@ -307,11 +322,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         settings_file: sibling(&show_path, "settings.json"),
         files: Arc::new(super::files::ShowFiles::new(&show_path, &base_of(&show_path))),
         opens: Arc::new(Mutex::new(Vec::new())),
-        pair_cfg: Arc::new(Mutex::new({
-            let mut raw = std::fs::read_to_string(sibling(&show_path, "pair.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!({}));
-            if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
-            super::pair::config(&raw)
-        })),
+        pair_cfg: Arc::new(Mutex::new(pair_start)),
         pair_file: sibling(&show_path, "pair.json"),
         backup_cfg: Arc::new(Mutex::new(super::backup::config(&std::fs::read_to_string(sibling(&show_path, "backup.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!({}))))),
         backup_file: sibling(&show_path, "backup.json"),
@@ -1857,7 +1868,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 },
             }
         }
-        "GET /api/deck/companion" | "GET /api/deck/companion-export" | "GET /api/deck/companion-export-all" | "GET /api/deck/companion-poll" => deck_companion(sh, &path, &q, ctx),
+        "GET /api/deck/companion" | "GET /api/deck/companion-export" | "GET /api/deck/companion-export-all" | "GET /api/deck/companion-poll" | "GET /api/deck/companion-alert-jump" => deck_companion(sh, &path, &q, ctx),
         "POST /api/deck/companion-import" => {
             // Preview only: the plan and the deck it would make. The panel saves it as a normal DECKS config write.
             let doc = sh.doc.lock().unwrap().clone();
@@ -3682,6 +3693,9 @@ fn companion_json(sh: &Shared) -> Value {
     v.insert("out_priority".into(), if os["priority"].is_null() { json!("") } else { os["priority"].clone() });
     v.insert("out_text".into(), json!(super::deck::output_text(&os)));
     for (k, x) in super::deck::companion_pair_vars(&pair_status(sh), n, handover_armed(sh)) { v.insert(k, x); }
+    let (attn, why) = super::deck::attention(&v);
+    v.insert("attn".into(), json!(attn as i32));
+    v.insert("attn_text".into(), json!(why));
     let stale = sh.deck_stale.lock().unwrap();
     v.insert("deck_stale".into(), json!((!stale.is_empty()) as i32));
     v.insert("deck_stale_text".into(), json!(stale.iter().map(|(k, x)| format!("{} {}", k.to_uppercase(), x["kind"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" \u{b7} ")));
@@ -3740,6 +3754,7 @@ fn deck_press(sh: &Shared, q: &HashMap<String, String>, ctx: &ReqCtx) -> (u16, V
     match key["do"].as_str().unwrap_or("") {
         "page" => return (200, json!({ "ok": true, "page": key["page"], "message": format!("PAGE {}", key["page"].as_i64().unwrap_or(-1) + 1) })),
         "pair" => return (200, json!({ "ok": true, "message": super::deck::pair_text(&pair_status(sh)) })),
+        "alert" => { let v = companion_json(sh); return (200, json!({ "ok": true, "message": if v["attn"] == 1 { v["attn_text"].as_str().unwrap_or("").to_string() } else { "OK".into() } })); }
         "handover" => {
             let Some(p) = sh.pair.lock().unwrap().clone() else { return (200, json!({ "ok": false, "message": "NOT PAIRED" })) };
             if !handover_armed(sh) { *sh.handover_at.lock().unwrap() = Some(std::time::Instant::now()); return (200, json!({ "ok": true, "armed": true, "message": "HAND OVER ARMED \u{b7} PRESS AGAIN" })); }
@@ -3839,6 +3854,14 @@ fn deck_companion(sh: &Shared, path: &str, q: &HashMap<String, String>, ctx: &Re
     if path == "/api/deck/companion-poll" {
         let name = if opts.pair.is_some() { "qlx-tally-poll-pair.companionconfig" } else { "qlx-tally-poll.companionconfig" };
         return dl(name.into(), None, ce::pretty(&ce::poll_export(&opts)));
+    }
+    if path == "/api/deck/companion-alert-jump" {
+        let surface = q.get("surface").map(|s| s.trim().to_string()).unwrap_or_default();
+        let num = |k: &str| q.get(k).filter(|p| !p.is_empty()).map(|p| p.trim().parse::<u32>().ok().filter(|n| (1..=99).contains(n)));
+        let Some(Some(page)) = num("page") else { return bad("PAGE 1 TO 99 REQUIRED") };
+        if surface.is_empty() || surface.len() > 80 { return bad("SURFACE ID REQUIRED (COMPANION > SURFACES)"); }
+        let back = match num("back") { None => None, Some(Some(b)) => Some(b), Some(None) => return bad("BACK PAGE 1 TO 99") };
+        return dl("qlx-alert-jump.companionconfig".into(), None, ce::pretty(&ce::alert_jump_export(&opts, &surface, page, back)));
     }
     let Some(d) = deck else { return bad("NO SUCH DECK") };
     let did = d["id"].as_str().unwrap_or("").to_string();

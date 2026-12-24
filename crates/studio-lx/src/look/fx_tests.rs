@@ -322,8 +322,16 @@ fn look_change_clears_talent_and_it_times_out() {
     e.tick(None);
     assert_eq!(e.rt_ref("interview").unwrap().talent_assign.len(), 1);
     clock.at(11_000.0 + 60.0 * 60_000.0);
+    let before = e.log.len();
     e.tick(None);
     assert!(e.rt_ref("interview").unwrap().talent_assign.is_empty());
+    let row = e.log.last().unwrap();
+    assert_eq!(e.log.len(), before + 1);
+    assert_eq!((row["by"].as_str(), row["space"].as_str()), (Some("timer"), Some("interview")));
+    assert!(row["message"].as_str().unwrap().ends_with("TIMED OUT"), "{row}");
+    // nothing left to end: no more rows
+    e.tick(None);
+    assert_eq!(e.log.len(), before + 1);
     // 0 = off
     e.talent_timeout_min = 0.0;
     put(&mut e);
@@ -377,4 +385,16 @@ fn overlay_survive_and_release_fade_follow_the_look_fade() {
     let lvl = |t: f64| super::resolve::overlay_level(o, &i, t);
     assert!(lvl(r + 2_000.0) < lvl(r) && lvl(r + 2_000.0) > 0.0, "still fading at +2 s of 4 s (now {now})");
     assert!(super::resolve::overlay_done(o, &i, r + 4_001.0));
+}
+
+#[test]
+fn an_fx_that_ends_leaves_a_timer_row() {
+    let (clock, mut e) = day_rig();
+    e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": true }));
+    e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": false }));
+    clock.at(10_000.0 + 600_000.0);
+    e.tick(None);
+    let rows: Vec<_> = e.log.iter().filter(|r| r["by"] == "timer").collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["message"], "EFFECT BACK-PULSE FADE OUT DONE");
 }
