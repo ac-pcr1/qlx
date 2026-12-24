@@ -517,7 +517,8 @@
         unstage.disabled = !values.has(focus.id) || !!draft?.busy;
       } });
     }
-    gridArea.append(h('div', { class: 'lib-draft-actions' }, changesCount, review, discard), status, grid.root, h('div', { class: 'lib-channel-actions' }, remove, unstage));
+    // The draft's buttons sit together under the channels they act on.
+    gridArea.append(grid.root, h('div', { class: 'lib-draft-actions' }, remove, unstage, changesCount, review, discard), status);
     draw();
     return gridArea;
   }
