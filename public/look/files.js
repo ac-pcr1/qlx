@@ -84,9 +84,10 @@
   const click = async sel => { for (let i = 0; i < 20 && !document.querySelector(sel); i++) await new Promise(r => setTimeout(r, 50)); const b = document.querySelector(sel); if (b) b.click(); return !!b; };
   async function line(text) {
     const w = String(text || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    if (/^(RESTORE\b|EXPORT PART\b|APPLY$|CANCEL$)/.test(w) && Q.part) return Q.part.line(text);
     if (w === 'SAVE') { await Q.saveShow(); return { ok: true, echo: 'SAVE' }; }
     if (w === 'SAVE AS') { Q.saveShowAs(); return { ok: true, echo: 'SAVE AS' }; }
-    const page = { 'EXPORT': 'export', 'OPEN SHOW': 'open', 'IMPORT': 'import' }[w];
+    const page = { 'EXPORT': 'export', 'OPEN SHOW': 'open', 'IMPORT': 'import', 'RESTORE PART': 'part' }[w];
     if (!page) return null;
     if (Q.page !== 'show') await Q.go('show');
     const ok = await click(`[data-fileop="${page}"]`);

@@ -1241,6 +1241,81 @@ fn import_read(sh: &Shared, b: &Value) -> Value {
         "spaces": imp.spaces, "sections": sections, "mode": mode, "room": room_json, "review": review(&cur, &merge_show(&cur, &imp, &mo)) })
 }
 
+
+/// RESTORE PART: read a source (HISTORY copy, BACKUP or file) into the import cache, then list what it has per section.
+fn part_read(sh: &Shared, b: &Value) -> Value {
+    use super::part::{check_source, overview};
+    let fail = |m: &str| json!({ "ok": false, "message": m });
+    let (src, name) = match b["from"].as_str().unwrap_or("") {
+        "history" => {
+            let Some(f) = sh.files.hist_file(b["file"].as_str().unwrap_or("")) else { return fail("NO SUCH COPY") };
+            let Some(d) = sh.files.read_history_file(&f) else { return fail("THAT COPY CAN'T BE READ") };
+            (d, format!("HISTORY {f}"))
+        }
+        "backup" => {
+            let f = b["file"].as_str().unwrap_or("");
+            let Some(d) = super::backup::read(&backup_dir(sh), f) else { return fail("NO SUCH BACKUP, OR IT CAN'T BE READ") };
+            (d, format!("BACKUP {f}"))
+        }
+        "file" => {
+            let data = crate::util::b64_decode(&if b["data"].is_null() { String::new() } else { qlx_cli::util::js_str(&b["data"]) });
+            if data.is_empty() { return fail("EMPTY FILE"); }
+            if data.len() > 64 * 1024 * 1024 { return fail("FILE TOO LARGE"); }
+            let Ok(d) = serde_json::from_slice::<Value>(&data) else { return fail("NOT A QLX SHOW") };
+            (super::import::js_normalize(d), format!("FILE {}", js_slice(&if crate::util::truthy(&b["name"]) { qlx_cli::util::js_str(&b["name"]) } else { "file".into() }, 120)))
+        }
+        _ => return fail("PICK A SOURCE: HISTORY, BACKUP OR FILE"),
+    };
+    if let Err(e) = check_source(&src) { return fail(&e); }
+    let cur = sh.doc.lock().unwrap().clone();
+    let id = new_uuid();
+    let over = overview(&cur, &src);
+    let show = qlx_cli::util::js_str(&src["name"]);
+    let mut imp = super::import::Imported::new(src, vec![]);
+    imp.whole = true;
+    imp.label = "part restore".into();
+    {
+        let mut g = sh.imports.lock().unwrap();
+        let now = now_ms();
+        g.retain(|(_, v)| now - v.at <= 30.0 * 60_000.0);
+        while g.len() >= 5 { g.remove(0); }
+        g.push((id.clone(), StoredImport { imp, name: name.clone(), at: now, room: None }));
+    }
+    json!({ "ok": true, "id": id, "name": name, "show": if show == "undefined" { String::new() } else { show }, "sections": over })
+}
+
+/// The merged document and its review for one request, or the refusal.
+fn part_next(sh: &Shared, b: &Value) -> Result<(Value, Value, String, Value), Value> {
+    let fail = |m: &str| json!({ "ok": false, "message": m });
+    let st = sh.imports.lock().unwrap().iter().find(|(k, _)| b["id"].as_str() == Some(k.as_str())).map(|(_, v)| v.clone());
+    let Some(st) = st else { return Err(fail("SOURCE EXPIRED: READ IT AGAIN")) };
+    let parts = super::part::parse_parts(&b["parts"]).map_err(|e| fail(&e))?;
+    let cur = sh.doc.lock().unwrap().clone();
+    let next = super::part::apply_parts(&cur, &st.imp.show, &parts);
+    let mut review = super::import::review(&cur, &next);
+    review["needs"] = json!(super::part::needs(&parts, &st.imp.show));
+    if review["errors"].as_array().map_or(false, |e| e.iter().any(|x| x.as_str().map_or(false, |x| x.contains("overlaps")))) { review["hints"] = json!(super::part::hints(&next)); }
+    Ok((cur, next, st.name, review))
+}
+
+fn part_apply(sh: &Shared, b: &Value) -> Value {
+    let (cur, next, name, review) = match part_next(sh, b) { Ok(x) => x, Err(e) => return e };
+    if review["errorCount"].as_u64().unwrap_or(0) > 0 {
+        let first = review["errors"][0].as_str().unwrap_or("").to_uppercase();
+        return json!({ "ok": false, "message": format!("REFUSED: {first}"), "review": review });
+    }
+    if review["sections"].as_object().map_or(true, |m| m.values().all(|s| s["counts"]["added"] == 0 && s["counts"]["changed"] == 0 && s["counts"]["removed"] == 0)) {
+        return json!({ "ok": true, "changed": false, "message": "NOTHING TO CHANGE", "review": review });
+    }
+    let kept = sh.files.snapshot(&cur, &format!("before part restore {name}"), false, None);
+    let mut r = replace_doc_keep(sh, next, "PART RESTORE", true);
+    if r["ok"] != true { return r; }
+    r["kept"] = json!(kept);
+    r["changed"] = json!(true);
+    r["review"] = review;
+    r
+}
+
 /// Node `replaceDoc` for a whole document: checked, refused whole on the first error. keep_undo leaves a Setup step.
 fn replace_doc_keep(sh: &Shared, new_doc: Value, why: &str, keep_undo: bool) -> Value {
     if !keep_undo { return replace_doc(sh, new_doc, why); }
@@ -2429,6 +2504,26 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let Some(imp) = imp else { return (200, json!({ "ok": false, "message": "IMPORT EXPIRED: READ THE FILE AGAIN" })) };
             let cur = doc.lock().unwrap().clone();
             (200, json!({ "ok": true, "review": super::import::review(&cur, &super::import::merge_show(&cur, &imp.imp, &import_opts(&imp.imp, &body))) }))
+        }
+        "POST /api/part/read" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, part_read(sh, &body))
+        }
+        "POST /api/part/review" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, match part_next(sh, &body) { Ok((_, _, _, review)) => json!({ "ok": true, "review": review }), Err(e) => e })
+        }
+        "GET /api/part/export" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            let sections: Vec<String> = q.get("parts").map(|p| p.split(',').filter(|s| super::import::SECTIONS.contains(s)).map(String::from).collect()).unwrap_or_default();
+            if sections.is_empty() { return (200, json!({ "ok": false, "message": "NO PARTS PICKED" })); }
+            let d = doc.lock().unwrap().clone();
+            let name = format!("{}-part-{}-{}.qlx.json", super::import::slug(&qlx_cli::util::js_str(&d["name"])), sections.join("-"), &stamp_utc().chars().take(10).collect::<String>());
+            (200, json!({ "download": { "name": name, "type": "application/json; charset=utf-8", "body": serde_json::to_string_pretty(&super::part::export(&d, &sections)).unwrap_or_default() } }))
+        }
+        "POST /api/part/apply" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, part_apply(sh, &body))
         }
         "POST /api/import/apply" => {
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }

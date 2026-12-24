@@ -304,3 +304,96 @@ fn save_on_a_copy_that_took_the_leaders_show_leaves_its_own_named_show_alone() {
     b.close();
     a.close();
 }
+
+// ---- RESTORE PART
+fn part(s: &LookServer, ctx: &ReqCtx, path: &str, body: Value) -> Value { s.request_as("POST", path, Some(body), ctx.clone()).1 }
+fn b64(v: &Value) -> String { crate::util::b64_encode(v.to_string().as_bytes()) }
+
+#[test]
+fn restoring_looks_from_a_file_leaves_the_patch_and_can_be_undone() {
+    let d = tmp("part-looks");
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    let before = s.request("GET", "/api/show", None).1;
+    let mut src = other("Old");
+    src["looks"]["day"]["name"] = json!("Day (old)");
+    src["fixtures"].as_object_mut().unwrap().remove("key-l"); // a patch change the restore must not bring
+    let r = part(&s, &ctx, "/api/part/read", json!({ "from": "file", "name": "old.qlx.json", "data": b64(&src) }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["sections"]["looks"]["changed"], json!(["day"]));
+    let parts = json!([{ "section": "looks", "mode": "merge" }]);
+    let rv = part(&s, &ctx, "/api/part/review", json!({ "id": r["id"], "parts": parts }));
+    assert_eq!(rv["review"]["sections"]["looks"]["changed"], json!(["day"]), "{rv}");
+    assert!(rv["review"]["sections"].get("fixtures").map_or(true, |f| f["counts"]["removed"] == 0 && f["counts"]["changed"] == 0), "{rv}");
+    let a = part(&s, &ctx, "/api/part/apply", json!({ "id": r["id"], "parts": parts }));
+    assert_eq!(a["ok"], true, "{a}");
+    let now = s.request("GET", "/api/show", None).1;
+    assert_eq!(now["looks"]["day"]["name"], "Day (old)");
+    assert_eq!(now["fixtures"], before["fixtures"]);
+    assert!(a["kept"].is_string(), "a safety copy is kept: {a}");
+    let (_, u) = s.request_as("POST", "/api/command", Some(json!({ "cmd": { "op": "undo" } })), ctx.clone());
+    assert_eq!(u["ok"], true, "{u}");
+    assert_eq!(s.request("GET", "/api/show", None).1["looks"], before["looks"]);
+    s.close();
+}
+
+#[test]
+fn a_restore_that_leaves_a_missing_reference_or_a_patch_overlap_is_refused() {
+    let d = tmp("part-refuse");
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    let before = s.request("GET", "/api/show", None).1;
+    // Groups from a show whose patch has other fixtures: members point at ids the live patch lacks.
+    let mut src = other("Old");
+    src["groups"]["ghosts"] = json!({ "name": "Ghosts", "members": ["no-such-fixture"] });
+    let r = part(&s, &ctx, "/api/part/read", json!({ "from": "file", "name": "old.qlx.json", "data": b64(&src) }));
+    let a = part(&s, &ctx, "/api/part/apply", json!({ "id": r["id"], "parts": [{ "section": "groups" }] }));
+    assert_eq!(a["ok"], false, "{a}");
+    // Patch: two fixtures on one address.
+    let mut src2 = other("Old");
+    let f = src2["fixtures"]["key-l"].clone();
+    src2["fixtures"]["clash"] = f;
+    let r2 = part(&s, &ctx, "/api/part/read", json!({ "from": "file", "name": "old.qlx.json", "data": b64(&src2) }));
+    let a2 = part(&s, &ctx, "/api/part/apply", json!({ "id": r2["id"], "parts": [{ "section": "fixtures" }] }));
+    assert_eq!(a2["ok"], false, "{a2}");
+    let hint = a2["review"]["hints"][0].as_str().unwrap_or("");
+    assert!(hint.starts_with("CLASH FIRST FREE U"), "a free gap is named: {a2}");
+    // Looks alone point at groups and fixtures the source has: both are offered.
+    let rn = part(&s, &ctx, "/api/part/review", json!({ "id": r2["id"], "parts": [{ "section": "looks" }] }));
+    assert!(rn["review"]["needs"].as_array().unwrap().iter().any(|x| x == "fixtures"), "{rn}");
+    assert_eq!(s.request("GET", "/api/show", None).1, before, "nothing changed");
+    // A newer file version and a locked Setup are refused.
+    let mut v2 = other("New");
+    v2["qlx"] = json!(2);
+    assert_eq!(part(&s, &ctx, "/api/part/read", json!({ "from": "file", "data": b64(&v2) }))["ok"], false);
+    assert_eq!(s.request("POST", "/api/part/read", Some(json!({ "from": "file", "data": b64(&src) }))).1["setup"], false);
+    s.close();
+}
+
+#[test]
+fn a_history_copy_is_a_source() {
+    let d = tmp("part-hist");
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    let h = s.request_as("GET", "/api/show/history", None, ctx.clone()).1;
+    let file = h["items"][0]["file"].as_str().map(String::from);
+    if let Some(file) = file {
+        let r = part(&s, &ctx, "/api/part/read", json!({ "from": "history", "file": file }));
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    assert_eq!(part(&s, &ctx, "/api/part/read", json!({ "from": "history", "file": "../x.qlx.json" }))["ok"], false);
+    s.close();
+}
+
+#[test]
+fn a_part_export_restores_into_another_show() {
+    let d = tmp("part-export");
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    let (_, e) = s.request_as("GET", "/api/part/export?parts=looks,presets", None, ctx.clone());
+    let body = e["download"]["body"].as_str().expect("download").to_string();
+    assert!(e["download"]["name"].as_str().unwrap().contains("-part-looks-presets-"));
+    let exp: Value = serde_json::from_str(&body).unwrap();
+    assert!(exp.get("fixtures").is_none());
+    let r = part(&s, &ctx, "/api/part/read", json!({ "from": "file", "name": "p.qlx.json", "data": crate::util::b64_encode(body.as_bytes()) }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["sections"]["fixtures"]["source"] == 0 && r["sections"]["looks"]["same"].as_u64().unwrap() > 0, "{r}");
+    assert_eq!(s.request("GET", "/api/part/export?parts=looks", None).1["setup"], false, "Setup PIN needed");
+    s.close();
+}
