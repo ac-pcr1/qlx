@@ -262,7 +262,7 @@
      "release to HOME"
     ]
    ],
-   "notes": "A TAKE clears MANUAL unless the space keeps it. Effects keep running unless set ONTAKE STOP."
+   "notes": "A TAKE clears MANUAL unless the space keeps it. TAKE, BACK and RELEASE end every running effect over the look’s fade; !! cuts them."
   },
   {
    "id": "overlay",
