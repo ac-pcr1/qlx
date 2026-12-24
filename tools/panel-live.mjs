@@ -122,6 +122,13 @@ test('command line: a typed line survives a reconnect', async T => {
   await T.stop(); await T.start(); must(await until(() => QLX.connected), 'no reconnect'); await sleep(700);
   must($('#cmdline').value === 'TAKE LOOK NIGHT', 'the typed line is gone');
 });
+test('no link: the state bar does not go on reading LIVE', async T => {
+  await T.open();
+  const was = $('#sbstate').innerText;
+  await T.stop(); await sleep(400);
+  must(/NO LINK/.test($('#sbstate').innerText), `the bar said ${was}, and with no link ${$('#sbstate').innerText}`);
+  await T.start(); must(await until(() => QLX.connected && $('#sbstate').innerText === was), 'the bar does not come back');
+});
 test('no link: a button and a typed line say so', async T => {
   await T.open();
   T.offline(/api\/(command|cmd)/);

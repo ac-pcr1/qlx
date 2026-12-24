@@ -69,8 +69,8 @@
   function body() {
     const o = Q.state?.output || info?.output;
     const k = info?.kill;
-    const state = k ? 'off' : (o?.state || 'off');
-    const label = k ? `KILLED · ${k.how === 'terminate' ? 'TERMINATED' : 'STOPPED'}` : (o?.label || 'OUTPUT —');
+    const state = k || !Q.connected ? 'off' : (o?.state || 'off');
+    const label = !Q.connected ? 'NO LINK' : k ? `KILLED · ${k.how === 'terminate' ? 'TERMINATED' : 'STOPPED'}` : (o?.label || 'OUTPUT —');
     const can = !!Q.setupOk && !busy;
     const p = Q.state?.pair || {};
     const targets = info?.targets || [];
@@ -118,7 +118,7 @@
   }
 
   // Counters patch in place; a rebuild only when something else changed, so keyboard focus stays on its button.
-  const keyOf = () => JSON.stringify([{ ...info, targets: (info?.targets || []).map(({ packets, errors, ...t }) => t), summary: 0 }, Q.state?.output, Q.state?.pair, busy, killHow, Q.setupOk]);
+  const keyOf = () => JSON.stringify([{ ...info, targets: (info?.targets || []).map(({ packets, errors, ...t }) => t), summary: 0 }, Q.state?.output, Q.state?.pair, Q.connected, busy, killHow, Q.setupOk]);
   function patch() {
     for (const t of info?.targets || []) {
       const tr = dlg.querySelector(`tr[data-id="${CSS.escape(t.id)}"]`); if (!tr) continue;

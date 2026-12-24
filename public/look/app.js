@@ -1549,6 +1549,11 @@
   // priority this copy sent in its last frame, its universes, and who wins the rig on the wire. Tap: the OUTPUT panel (output.js).
   function renderStateBar() {
     const el = $('#statebar'), info = $('#sbinfo'), badge = $('#sbstate'); if (!el || !info || !badge) return;
+    if (!Q.connected) { // what is on the page is the last state heard, not what goes out now
+      el.dataset.state = 'off'; delete el.dataset.key; badge.textContent = 'NO LINK';
+      info.replaceChildren(h('span', { class: 'sb-reason' }, 'NO LINK TO SERVER · LAST KNOWN STATE BELOW')); info.title = badge.title = '';
+      return;
+    }
     const o = Q.state?.output;
     if (!o) { el.dataset.state = 'off'; delete el.dataset.key; info.replaceChildren(); badge.textContent = 'OUTPUT —'; return; }
     const host = u => (u ? ` ${u}` : '');
