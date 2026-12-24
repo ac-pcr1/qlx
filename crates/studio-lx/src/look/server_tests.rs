@@ -1072,6 +1072,52 @@ fn api_look_and_state_answer_with_sacn_monitor_on() {
     }
 }
 
+/// A server sending sACN to a loopback socket.
+fn sending(show: &PathBuf) -> (super::server::LookServer, std::net::UdpSocket) {
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let mut o = LookServerOpts::for_tests(show);
+    o.sacn = Some(super::sacn::SacnConfig { unicast: super::sacn::parse_unicast("127.0.0.1").unwrap(), iface: None, port: Some(rx.local_addr().unwrap().port()), art_port: None });
+    o.sacn_monitor = Some(false);
+    o.setup_pin = Some("1234".into());
+    (start_look_server(o).expect("start"), rx)
+}
+
+/// Read packets for `ms`; the data of the last one of universe `u`, and how many were stream terminated.
+fn listen(rx: &std::net::UdpSocket, u: u16, ms: u64) -> (Option<Vec<u8>>, usize) {
+    let (end, mut last, mut term, mut b) = (std::time::Instant::now() + Duration::from_millis(ms), None, 0, [0u8; 1500]);
+    rx.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    while std::time::Instant::now() < end {
+        let Ok((n, _)) = rx.recv_from(&mut b) else { continue };
+        if n != 638 || u16::from_be_bytes([b[113], b[114]]) != u { continue; }
+        if b[112] & 0x40 != 0 { term += 1 } else { last = Some(b[126..638].to_vec()) }
+    }
+    (last, term)
+}
+
+#[test]
+fn a_panic_with_the_engine_locked_does_not_stop_the_output() {
+    let (s, rx) = sending(&sample_copy());
+    assert!(listen(&rx, 6, 300).0.is_some());
+    let eng = s.engine.clone();
+    for _ in 0..3 {
+        let e = eng.clone();
+        let _ = std::thread::spawn(move || { let _g = e.lock(); std::thread::sleep(Duration::from_millis(60)); panic!("test: a request failed with the engine locked"); }).join();
+    }
+    listen(&rx, 6, 100);
+    assert!(listen(&rx, 6, 300).0.is_some(), "output goes on");
+    assert_eq!(s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "fire", "look": "day", "fade": 0 } }))).1["ok"], true, "and so do commands");
+    let day = listen(&rx, 6, 300).0.unwrap();
+    assert!(day.iter().any(|v| *v > 0));
+    // A frame that cannot be drawn: the last one is held.
+    let fixtures = std::mem::take(&mut eng.lock().unwrap().show.fixtures);
+    listen(&rx, 6, 200);
+    assert_eq!(listen(&rx, 6, 300).0.as_ref(), Some(&day), "the last good frame is held");
+    eng.lock().unwrap_or_else(|e| e.into_inner()).show.fixtures = fixtures;
+    listen(&rx, 6, 200);
+    assert_eq!(listen(&rx, 6, 300).0, Some(day));
+}
+
 #[test]
 fn output_command_needs_pin_asks_then_kills_and_releases() {
     let show = sample_copy();

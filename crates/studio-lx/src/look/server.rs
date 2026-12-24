@@ -943,27 +943,37 @@ fn tsl_targets(sh: &Shared) -> Vec<super::tsl::Target> {
     out
 }
 
+/// Take a lock that a panicking thread may have left poisoned, and clear the mark so the other threads go on too.
+fn relock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| { m.clear_poison(); e.into_inner() })
+}
+
 /// The output loop: every frame at the show's rate, then stream terminated when the server stops.
 fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
     let mut next = std::time::Instant::now();
+    let mut period = std::time::Duration::from_millis(25);
+    let mut frames = HashMap::new();
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
-        let (period, frames) = {
-            let mut e = sh.engine.lock().unwrap();
+        // Output must outlive a bug anywhere else: a panic here holds the last good frame, and one elsewhere leaves its
+        // lock usable (`relock`).
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut e = relock(&sh.engine);
             e.tick(None);
             let hz = e.show.output.rate_hz;
-            (std::time::Duration::from_secs_f64(1.0 / if hz.is_finite() && hz >= 1.0 { hz } else { 40.0 }), e.frames())
-        };
-        // LABS player: its raw universes replace the engine's for the universes the show owns.
-        let mut frames = frames;
-        for (u, data) in sh.player.frames(crate::util::now_ms()) {
-            for sp in frames.values_mut() { if let Some(f) = sp.get_mut(&u) { *f = data.to_vec(); } }
-        }
-        {
-            let e = sh.engine.lock().unwrap();
-            if let Some(out) = sh.sacn.lock().unwrap().as_mut() {
+            let mut f = e.frames();
+            // LABS player: its raw universes replace the engine's for the universes the show owns.
+            for (u, data) in sh.player.frames(crate::util::now_ms()) {
+                for sp in f.values_mut() { if let Some(x) = sp.get_mut(&u) { *x = data.to_vec(); } }
+            }
+            (std::time::Duration::from_secs_f64(1.0 / if hz.is_finite() && hz >= 1.0 { hz } else { 40.0 }), f)
+        }));
+        if let Ok((p, f)) = drawn { period = p; frames = f; }
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let e = relock(&sh.engine);
+            if let Some(out) = relock(&sh.sacn).as_mut() {
                 out.tick(&e.show, &frames);
             }
-        }
+        }));
         next += period;
         let now = std::time::Instant::now();
         if next > now {
@@ -972,8 +982,8 @@ fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             next = now; // fell behind: don't burst to catch up
         }
     }
-    let e = sh.engine.lock().unwrap();
-    if let Some(out) = sh.sacn.lock().unwrap().as_mut() {
+    let e = relock(&sh.engine);
+    if let Some(out) = relock(&sh.sacn).as_mut() {
         out.terminate(&e.show);
     }
 }
@@ -991,7 +1001,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         thread::sleep(std::time::Duration::from_millis(100));
         let now = now_ms();
         let (seq, show_seq) = {
-            let mut e = sh.engine.lock().unwrap();
+            let mut e = relock(&sh.engine);
             e.tick(None);
             (e.runtime.seq, *sh.show_seq.lock().unwrap())
         };
