@@ -19,6 +19,9 @@
 ### Recordings
 - STAGE and VIEWER show a playing recording. They drew the look under it; the DMX output was right.
 
+### Fixtures
+- Cineo Quantum Studio profiles get all 13 personalities' layouts on Eos and station import: HSIK, RGBK, with or without +/-G, 8 and 16-bit, DIM, DIM+CCT. The imported layout stays as is. Slot order other than RGBK +/-G 8-bit and the 16-bit pairing are unverified (docs/FIXTURES.md).
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
