@@ -230,7 +230,7 @@
     const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid).map(([id, O]) => `${id}:${O.hit ? 1 : 0}`).join(',');
     const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid).map(([id]) => id).join(',');
     const recs = Object.entries(Q.show.recordings || {}).filter(([, R]) => R.space === sid).map(([id, R]) => `${id}:${R.name}`).join(',');
-    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
+    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe || Q.spaceState(sid).safe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
   }
 
   function paintBoard(el, S) {

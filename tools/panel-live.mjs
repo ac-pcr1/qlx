@@ -167,6 +167,14 @@ test('a removed space is not left as the home space', async T => {
   must(QLX.show.spaces.some(s => s.id === QLX.space), `commands still go to ${QLX.space}`);
 }, { edit: d => { d.spaces.spare = { name: 'Spare', universes: { 9: {} } }; } });
 
+test('WORK LIGHTS: a board can release SAFE in a space with no work lights set', async T => {
+  await T.open();
+  must(!$(`${board}.safebtn`), 'the space has work lights');
+  await T.cmd({ op: 'panic', space: 'interview', on: true }); await sleep(900);
+  must($(`${board}.safebtn`), 'SAFE is on and the board has no button for it');
+  await press($(`${board}.safebtn`)); await sleep(500);
+  must(!(await T.state()).spaces.interview.safe, 'still on');
+}, { edit: d => { delete d.spaces.interview.safe; } });
 test('HELP opens again after a mode change', async T => {
   await T.open();
   QLX.help(); must($('dialog#help[open]'), 'did not open'); await press(button('CLOSE', $('#help'))); await sleep(50);
