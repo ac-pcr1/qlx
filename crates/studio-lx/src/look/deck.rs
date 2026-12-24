@@ -60,6 +60,7 @@ pub fn key_label(doc: &Value, key: &Value) -> String {
         "handover" => return "HAND OVER".into(),
         "pair" => return "PAIR".into(),
         "output" => return "OUTPUT KILL".into(),
+        "alert" => return "ALERT".into(),
         _ => {}
     }
     let sp = s(key, "space");
@@ -120,6 +121,18 @@ pub fn layout_rev(d: &Value) -> String {
 }
 
 const QUERY_DOS: [&str; 10] = ["look", "overlay", "fx", "rec", "fxstop", "release", "onair", "blackout", "safe", "output"];
+
+/// Hold time a key has when it sets none: BLACKOUT and OUTPUT KILL ask for a 1 s hold, the rest fire on press.
+pub fn hold_default(d: &str) -> u32 { if matches!(d, "blackout" | "output") { 1000 } else { 0 } }
+
+/// Hold-to-fire time in ms: the key's `hold` (200 to 3000, clamped; 0 = fires on press), else the action's default.
+pub fn key_hold(key: &Value) -> u32 {
+    match key.get("hold").and_then(|h| h.as_f64()) {
+        Some(h) if h > 0.0 => (h as u32).clamp(200, 3000),
+        Some(_) => 0,
+        None => hold_default(s(key, "do")),
+    }
+}
 
 pub fn key_query(key: &Value) -> String {
     let d = s(key, "do");
@@ -218,6 +231,27 @@ pub fn output_text(st: &Value) -> String {
 }
 fn jsn(v: &Value) -> String { v.as_str().map(String::from).unwrap_or_else(|| v.to_string()) }
 
+/// One word for what a space is doing, highest priority first.
+pub fn space_state(sp: &Value) -> &'static str {
+    if sp["safe"] == true { "SAFE" }
+    else if sp["blackout"] == true { "BLACKOUT" }
+    else if sp["fade"].is_object() { "FADE" }
+    else if sp["manual"].as_i64().unwrap_or(0) > 0 || sp["programmer"].as_i64().unwrap_or(0) > 0 { "MANUAL" }
+    else if sp["onAir"] == true { "ON AIR" }
+    else if sp["look"].as_str().map_or(false, |l| !l.is_empty()) { "LOOK" }
+    else { "HOME" }
+}
+
+/// Attention: 1 when something needs an operator, with the reason: output killed, or `pair_alert`. OUTPUT OFF is not
+/// one (a copy set OFF on purpose would flash for good).
+/// `st` = the finished variables (pair and output already in).
+pub fn attention(v: &Map<String, Value>) -> (bool, String) {
+    let g = |k: &str| v.get(k).cloned().unwrap_or(Value::Null);
+    if g("out_killed") == json!(1) { return (true, "OUTPUT KILLED".into()); }
+    if g("pair_alert") == json!(1) { return (true, g("pair_alert_text").as_str().unwrap_or("PAIR").to_string()); }
+    (false, String::new())
+}
+
 /// `GET /api/companion`: flat variables, one per thing a button wants to light up.
 pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
     let mut v = Map::new();
@@ -240,7 +274,18 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
         v.insert(format!("{id}_fx_running"), json!((n(sp, "fx") > 0) as i32));
         v.insert(format!("{id}_bus"), json!(list(sp, "bus", "recipe")));
         v.insert(format!("{id}_fxgm"), if sp["fxgm"].is_null() { json!(100) } else { sp["fxgm"].clone() });
+        v.insert(format!("{id}_fading"), json!(sp["fade"].is_object() as i32));
+        v.insert(format!("{id}_fade_ms"), json!(sp["fade"]["left"].as_i64().unwrap_or(0)));
+        v.insert(format!("{id}_manual_on"), json!((sp["manual"].as_i64().unwrap_or(0) > 0) as i32));
+        v.insert(format!("{id}_prog_on"), json!((sp["programmer"].as_i64().unwrap_or(0) > 0) as i32));
+        v.insert(format!("{id}_state"), json!(space_state(sp)));
     }
+    let any = |k: &str| spaces.iter().any(|id| st.get(id).map_or(false, |sp| sp[k] == true));
+    v.insert("any_onair".into(), json!(any("onAir") as i32));
+    v.insert("any_blackout".into(), json!(any("blackout") as i32));
+    v.insert("any_safe".into(), json!(any("safe") as i32));
+    v.insert("any_fx".into(), json!(spaces.iter().any(|id| st.get(id).map_or(false, |sp| n(sp, "fx") > 0)) as i32));
+    v.insert("any_fading".into(), json!(spaces.iter().any(|id| st.get(id).map_or(false, |sp| sp["fade"].is_object())) as i32));
     let on = |sp: &str, k: &str, f: &str, id: &str| st.get(sp).and_then(|x| x.get(k)).and_then(|l| l.as_array()).map_or(false, |l| l.iter().any(|o| o[f] == id));
     if let Some(o) = doc.get("looks").and_then(|x| x.as_object()) {
         for (id, l) in o { v.insert(format!("look_{id}"), json!((st.get(s(l, "space")).map_or(false, |x| x["look"] == id.as_str())) as i32)); }
@@ -300,6 +345,18 @@ mod tests {
         let out = json!({ "do": "output" });
         assert_eq!(key_query(&out), "do=output");
         assert_eq!(key_label(&doc, &out), "OUTPUT KILL");
+        assert_eq!(key_hold(&json!({ "hold": 50 })), 200);
+        assert_eq!(key_hold(&json!({ "hold": 99999 })), 3000);
+        assert_eq!(key_hold(&json!({})), 0);
+        assert_eq!(key_hold(&json!({ "do": "blackout" })), 1000);
+        assert_eq!(key_hold(&json!({ "do": "output", "hold": 0 })), 0);
+        assert_eq!(space_state(&json!({ "safe": true, "blackout": true })), "SAFE");
+        assert_eq!(space_state(&json!({ "onAir": true, "look": "x" })), "ON AIR");
+        assert_eq!(space_state(&json!({})), "HOME");
+        let mut vars = Map::new();
+        assert_eq!(attention(&vars), (false, String::new()));
+        vars.insert("out_killed".into(), json!(1));
+        assert_eq!(attention(&vars), (true, "OUTPUT KILLED".into()));
         let q: std::collections::HashMap<String, String> = [("do".to_string(), "output".to_string())].into();
         assert_eq!(key_from_query(&doc, &q), Ok(Some(out)));
     }

@@ -254,10 +254,24 @@ impl<'a> P<'a> {
         if let Some(pk) = pal_kind(&k) {
             self.next();
             let n = self.next();
+            // CP/IP/PR by name or id: a palette recorded without a number, or typed from the library.
+            if let Some(w) = n.as_deref().filter(|w| !is_num(w) && !w.is_empty()) {
+                let hit = show["presets"].as_object().and_then(|o| o.values().find(|p| {
+                    let kind_ok = p["palette"].as_str().map_or(true, |x| x == pk);
+                    kind_ok && (s(&p["id"]).eq_ignore_ascii_case(w) || js_str(&p["name"]).trim().eq_ignore_ascii_case(w.trim()))
+                })).and_then(|p| p["id"].as_str().map(String::from));
+                return match hit {
+                    Some(id) => Ok(Some(Obj { kind: "preset".into(), id, number: None, palette: None, is_new: false })),
+                    None => fail(format!("BAD {k} {}", w.to_uppercase())),
+                };
+            }
             let Some(n) = n.filter(|n| is_int(n) && n.parse::<f64>().map_or(false, |v| v >= 1.0)) else { return fail(format!("BAD {k} {}", self.tokens.get(self.i.wrapping_sub(1)).map(|t| t.to_uppercase()).unwrap_or_default()).trim().to_string()) };
             let nv: f64 = n.parse().unwrap_or(0.0);
             if let Some(id) = find_palette(show, pk, nv) { return Ok(Some(Obj { kind: "preset".into(), id, number: None, palette: None, is_new: false })); }
-            if !create { return fail(format!("NO {k} {n}")); }
+            if !create {
+                let other = ["CP", "IP", "PR"].iter().find(|o| **o != k && pal_kind(o).map_or(false, |ok| find_palette(show, ok, nv).is_some()));
+                return fail(match other { Some(o) => format!("NO {k} {n} · {o} {n} EXISTS"), None => format!("NO {k} {n}") });
+            }
             return Ok(Some(Obj { kind: "preset".into(), id: free_id(&show["presets"], &format!("{}{}", k.to_lowercase(), js_num(nv))), number: Some(num(nv)), palette: Some(pk.into()), is_new: true }));
         }
         if k == "PALETTE" {
@@ -267,6 +281,9 @@ impl<'a> P<'a> {
                 let n: f64 = r.parse().unwrap_or(0.0);
                 if n < 1.0 { return fail(format!("BAD PRESET {r}")); }
                 if let Some(pid) = find_palette(show, "all", n) { return Ok(Some(Obj { kind: "preset".into(), id: pid, number: None, palette: None, is_new: false })); }
+                // PALETTE n when only one palette of any kind carries that number.
+                let any: Vec<String> = ["color", "intensity"].iter().filter_map(|k| find_palette(show, k, n)).collect();
+                if any.len() == 1 { return Ok(Some(Obj { kind: "preset".into(), id: any[0].clone(), number: None, palette: None, is_new: false })); }
                 if !create { return fail(format!("NO PRESET {}", js_num(n))); }
                 return Ok(Some(Obj { kind: "preset".into(), id: free_id(&show["presets"], &format!("pr{}", js_num(n))), number: Some(num(n)), palette: Some("all".into()), is_new: true }));
             }
@@ -1012,7 +1029,14 @@ impl<'a> P<'a> {
             else if k == "TIME" { self.next(); let x = self.next(); t = Some(self.time(x.as_deref())?); }
             else { return fail(format!("UNRECOGNIZED {}", self.peek(0).unwrap_or("").to_uppercase())); }
         }
-        if targets.is_empty() { return fail("NOTHING SELECTED"); }
+        if targets.is_empty() {
+            // A palette named alone with nothing selected opens it, like LOOK name: bare UPDATE and LABEL then act on it.
+            if presets.len() == 1 && values.is_empty() && t.is_none() && !out_of {
+                let id = presets[0].clone();
+                return Ok(json!({ "ok": true, "force": self.force, "commands": [], "echo": object_text(show, "preset", &id, None, None), "open": { "kind": "preset", "id": id } }));
+            }
+            return fail("NOTHING SELECTED");
+        }
         if out_of {
             if any { return fail("AT NEEDS A LEVEL"); }
             let mut c = json!({ "op": "clear", "space": space, "layer": self.layer, "targets": targets });
@@ -1130,5 +1154,88 @@ mod tests {
         assert_eq!(c("output")["ok"], false);
         assert_eq!(c("output sideways")["ok"], false);
         assert_eq!(c("output off now")["ok"], false);
+    }
+}
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+    fn show() -> Value {
+        json!({ "spaces": { "main": { "name": "Main", "fixtures": ["101", "102"] } },
+            "fixtures": { "101": { "id": "101", "space": "main", "label": "A", "address": 1, "params": [] }, "102": { "id": "102", "space": "main", "label": "B", "address": 4, "params": [] } },
+            "looks": {}, "overlays": {}, "fx": {}, "groups": { "keys": { "id": "keys", "name": "Keys", "number": 1, "members": ["101", "102"] } },
+            "presets": { "cp5": { "id": "cp5", "name": "Warm", "number": 5, "palette": "color", "values": {} }, "ip3": { "id": "ip3", "number": 3, "palette": "intensity", "values": {} },
+                "pr2": { "id": "pr2", "number": 2, "palette": "all", "values": {} }, "ip5": { "id": "ip5", "number": 5, "palette": "intensity", "values": {} }, "day": { "id": "day", "name": "Key day", "values": {} } },
+            "effectsBus": { "recipes": {} } })
+    }
+    fn run(l: &str) -> Value { parse(l, &Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() }, &show()) }
+
+    #[test]
+    fn palette_lines_parse() {
+        for l in ["GROUP keys CP 5", "GROUP keys CP5", "group 1 cp 5", "101 CP 5", "101 THRU 102 CP5", "GROUP keys CP 5 TIME 2", "GROUP keys CP 5 AT 50", "GROUP keys IP 3", "GROUP keys PR 2",
+            "GROUP keys PRESET 2", "GROUP keys PR2", "GROUP keys PALETTE Warm", "GROUP keys PALETTE 2", "GROUP keys CP 5 IP 3", "GROUP keys IP 3 CP 5", "GROUP keys CP 05", "101 HUE CP 5",
+            "GROUP keys CP warm", "GROUP keys CP Warm", "GROUP keys PALETTE day", "GROUP keys PR day", "RECORD CP 7", "RECORD CP5", "RECORD CP 7 LABEL Warm", "RECORD CP 5!", "RECORD CP 5 REPLACE",
+            "UPDATE CP 5", "DELETE CP5", "COPY CP 5 TO 6", "C CP5 TO 6", "MOVE CP 5 TO 9", "MV CP5 TO 9", "LABEL CP 5 Warm"] {
+            let r = run(l);
+            assert_eq!(r["ok"], true, "{l:?} -> {}", r["message"]);
+        }
+    }
+    #[test]
+    fn palette_by_number_or_name_resolves_to_the_same_palette() {
+        assert_eq!(run("GROUP keys CP warm")["commands"], run("GROUP keys CP 5")["commands"]);
+        assert_eq!(run("GROUP keys PALETTE 3")["commands"], run("GROUP keys IP 3")["commands"]);
+    }
+    #[test]
+    fn palette_errors_say_what_is_missing() {
+        let m = |l: &str| run(l)["message"].as_str().unwrap_or("").to_string();
+        assert_eq!(m("GROUP keys CP 99"), "NO CP 99");
+        assert_eq!(m("GROUP keys CP 3"), "NO CP 3 · IP 3 EXISTS");
+        assert_eq!(m("GROUP keys CP nope"), "BAD CP NOPE");
+        assert_eq!(m("GROUP keys PALETTE 5"), "NO PRESET 5");
+        assert_eq!(m("CP 5"), "NOTHING SELECTED");
+        assert_eq!(m("GROUP keys CP"), "BAD CP");
+    }
+    /// Typos around valid lines: never a panic, a failure always carries a message, an `at` span stays inside the line.
+    #[test]
+    fn near_miss_lines_never_panic() {
+        let seeds = ["GROUP keys CP 5 TIME 2", "101 THRU 102 IP 3 AT 50", "RECORD CP 7 LABEL Warm", "COPY CP 5 TO 6", "HUE CP 5", "GROUP keys PALETTE Warm"];
+        let mut n = 0;
+        for seed in seeds {
+            let cs: Vec<char> = seed.chars().collect();
+            let mut variants = vec![seed.to_lowercase(), seed.replace(' ', "  "), seed.replace(' ', ""), format!("  {seed}  "), format!("{seed}!"), format!("{seed} ?")];
+            for i in 0..cs.len() {
+                let mut d = cs.clone(); d.remove(i); variants.push(d.iter().collect());
+                let mut t = cs.clone(); t.insert(i, '~'); variants.push(t.iter().collect());
+                if i + 1 < cs.len() { let mut w = cs.clone(); w.swap(i, i + 1); variants.push(w.iter().collect()); }
+                variants.push(cs[..i].iter().collect());
+            }
+            for v in variants {
+                n += 1;
+                let r = run(&v);
+                if r["ok"] != true {
+                    assert!(r["message"].as_str().map_or(false, |m| !m.is_empty()), "no message for {v:?}");
+                    if let Some(a) = r["at"].as_array() { assert!(a[1].as_u64().unwrap() as usize <= v.encode_utf16().count(), "span outside {v:?}"); }
+                }
+            }
+        }
+        assert!(n > 300);
+    }
+    /// Every documented example either parses or fails only for show state (missing object, empty selection, unfinished line).
+    #[test]
+    fn help_examples_fail_only_for_context() {
+        let d: Value = serde_json::from_str(include_str!("../data/cli.json")).unwrap();
+        let (mut bad, mut n) = (vec![], 0);
+        for t in d["topics"].as_array().unwrap() {
+            for e in t["examples"].as_array().unwrap() {
+                let l = e[0].as_str().unwrap();
+                n += 1;
+                let r = run(l);
+                if r["ok"] == true { continue; }
+                let m = r["message"].as_str().unwrap_or("");
+                let ctx_only = m.starts_with("NO ") || m == "NOTHING SELECTED" || m.ends_with(" WHAT") || m.contains("NEEDS");
+                if !ctx_only { bad.push(format!("{l:?} -> {m}")); }
+            }
+        }
+        assert!(n > 80);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }
