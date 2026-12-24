@@ -1684,3 +1684,17 @@ fn a_failing_show_copy_does_not_lock_up_against_test_failover() {
     });
     rx.recv_timeout(std::time::Duration::from_secs(20)).expect("locked up");
 }
+
+#[test]
+fn a_peer_with_no_usable_pair_key_raises_the_pair_alert() {
+    // lx.conf as shipped has an empty QLX_PAIR_KEY; a short one is not usable either
+    for key in ["", "short"] {
+        let mut o = LookServerOpts::for_tests(sample_copy());
+        o.pair_cli = json!({ "node": "A", "peer": format!("127.0.0.1:{}", free_port()), "key": key });
+        let s = start_look_server(o).expect("start");
+        let p = s.request("GET", "/api/pair", None).1;
+        assert_eq!((p["paired"].clone(), p["ignored"].clone()), (json!(false), json!("PAIR KEY NEEDED \u{b7} RUNNING ALONE")), "{p}");
+        assert_eq!(s.request("GET", "/api/companion", None).1["pair_alert"], 1);
+        s.close();
+    }
+}

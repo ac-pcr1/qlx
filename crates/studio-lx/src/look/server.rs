@@ -3526,6 +3526,7 @@ fn pair_status_base(sh: &Shared) -> Value {
     v
 }
 
+const PAIR_NO_KEY: &str = "PAIR KEY NEEDED \u{b7} RUNNING ALONE";
 const PAIR_SELF: &str = "PAIR FILE POINTS AT THIS COPY \u{b7} IGNORED";
 
 /// The show's identity, so the leader sends its show only when it changed (a new random tag per change).
@@ -3672,7 +3673,14 @@ fn start_pair(sh: &Shared, start_as_leader: bool) {
     stop_pair(sh);
     *sh.pair_ignored.lock().unwrap() = None;
     let cfg = sh.pair_cfg.lock().unwrap().clone();
-    if cfg["enabled"] != true || cfg["peer"] == "" || cfg["key"] == "" { return; }
+    if cfg["enabled"] != true || cfg["peer"] == "" { return; }
+    if cfg["key"] == "" {
+        // Both copies would run alone, each at the full show priority.
+        *sh.pair_ignored.lock().unwrap() = Some(PAIR_NO_KEY.to_string());
+        eprintln!("Pair: a peer is set but no usable pair key (16-128 characters, A-Z a-z 0-9 _ -). Pair off; running alone.");
+        sh.engine.lock().unwrap().log_fail("PAIR", "pair", PAIR_NO_KEY);
+        return;
+    }
     if super::pair::points_at_self(cfg["peer"].as_str().unwrap_or(""), sh.port) { ignore_pair(sh, "own address and port"); return; }
     let link = Arc::new(HttpLink { peer: cfg["peer"].as_str().unwrap_or("").to_string(), key: cfg["key"].as_str().unwrap_or("").to_string(), failover_ms: cfg["failoverMs"].as_f64().unwrap_or(1500.0) });
     let env = Arc::new(ServerEnv { sh: sh.clone() });
