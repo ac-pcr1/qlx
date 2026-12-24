@@ -753,6 +753,11 @@
   // dirty? () => bool for an editor whose draft is not in its inputs (by default: any input, select or textarea in
   // scope, except file and search inputs and anything inside [data-nosave], differs from when it was drawn).
   // Wire the editor's SAVE button to the returned guard's save(), so a good save counts as the new baseline.
+  // Where the last click or key went: picking an option inside the form (a select's list, a button that redraws it)
+  // is not leaving it.
+  let lastDown = null;
+  addEventListener('pointerdown', e => { lastDown = e.target; }, true);
+  addEventListener('keydown', () => { lastDown = null; }, true);
   Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null }) => {
     const status = bar && !compact ? h('span', { class: 'savestate m' }) : null;
     if (bar) bar.classList.add('guarded');
@@ -780,6 +785,7 @@
     let asking = false;
     scope.addEventListener('focusout', () => setTimeout(async () => {
       if (asking || !g.dirty() || !document.hasFocus()) return;
+      if (lastDown && (scope.contains(lastDown) || bar?.contains(lastDown))) return;
       const to = document.activeElement;
       if (to && (scope.contains(to) || bar?.contains(to) || to.closest?.('#cmd, #top, dialog, .rowmenu'))) return;
       if (document.querySelector('dialog[open], .rowmenu')) return;

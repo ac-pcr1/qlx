@@ -386,11 +386,15 @@
       if (selected && !draft && saved()[selected]) { draft = structuredClone(saved()[selected]); copiedFrom = Q.doc; }
       // Rebuilt only when its shape changes; typing and sliders repaint the header and graph in place.
       const names = inSpace(saved()).map(([id, E]) => `${id}:${E.name}:${E.generator || ''}`).join(',');
-      const want = `${Q.show.seq}|${spaceId()}|${selected}|${!!draft}|${names}`;
+      // An unsaved effect has no row, and its id follows the name; the form must not be rebuilt on each letter.
+      const want = `${Q.show.seq}|${spaceId()}|${saved()[selected] ? selected : selected && 'new'}|${!!draft}|${names}`;
       if (want !== sig) {
         const page = document.getElementById('page'), top = page?.scrollTop ?? 0;
         sig = want;
+        // A rebuild keeps the control in use (a unit select, a slider) focused.
+        const f = document.activeElement, fk = f && box.contains(f) ? (f.id ? `#${f.id}` : f.getAttribute?.('aria-label') ? `[aria-label="${f.getAttribute('aria-label')}"]` : null) : null;
         box.replaceChildren(library(), editor());
+        if (fk) box.querySelector(`.busedit ${fk}`)?.focus({ preventScroll: true });
         if (page) page.scrollTop = top;
         preview();
       }

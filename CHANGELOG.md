@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### FX editor
+- Typing in the effect name no longer drops focus to the command line.
+- Picking an option inside an edited form (SPEED unit, select lists) no longer asks DISCARD UNSAVED CHANGES.
+
 ### Recordings and snapshots
 - SAVE AS RECORDING on the sACN page turns a TIMELINE or SNAPSHOT capture into a recording for one space.
 - Each has a name, number, IN and OUT, loop or play once, fade in and fade out (EDIT > RECORDINGS).
