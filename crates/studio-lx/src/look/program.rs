@@ -58,13 +58,13 @@ fn js_round(x: f64) -> f64 { (x + 0.5).floor() }
 pub fn round(v: f64) -> f64 { if v.abs() < 1.0 { js_round(v * 1e5) / 1e5 } else { js_round(v * 1000.0) / 1000.0 } }
 
 pub fn section_of(kind: &str) -> &'static str {
-    match kind { "look" => "looks", "overlay" => "overlays", "preset" => "presets", "group" => "groups", "fx" => "fx", _ => "" }
+    match kind { "look" => "looks", "overlay" => "overlays", "preset" => "presets", "group" => "groups", "fx" => "effects", _ => "" }
 }
 pub const CONFIG_SECTIONS: [&str; 9] = ["spaces", "fixtures", "profiles", "triggers", "output", "kiosks", "decks", "show", "talent"];
 const KINDS: [&str; 5] = ["look", "overlay", "preset", "group", "fx"];
 const FIELD_KINDS: [&str; 3] = ["look", "overlay", "fx"];
 const NUMBERED: [&str; 5] = ["preset", "group", "look", "overlay", "fx"];
-const LIBRARY: [&str; 3] = ["looks", "overlays", "fx"];
+const LIBRARY: [&str; 3] = ["looks", "overlays", "effects"];
 
 fn key(f: &str, p: &str) -> String { format!("{f}\u{0}{p}") }
 fn unkey(k: &str) -> (&str, &str) { k.split_once('\u{0}').unwrap_or((k, "")) }
@@ -100,6 +100,11 @@ pub fn program_view(eng: &LookEngine, doc: &Value) -> Value {
     for (id, pre_) in &s.presets {
         let vals: Vec<(String, Value)> = pre_.values.iter().map(|(f, m)| (f.clone(), Value::Object(m.iter().map(|(p, n)| (p.clone(), jnum(*n))).collect()))).collect();
         v["presets"][id]["values"] = Value::Object(vals.into_iter().collect());
+    }
+    // Effects as the file has them, under the section the edits write, with the numbers they play by.
+    for (id, e) in &s.effects {
+        v["effects"][id] = doc["effects"][id].clone();
+        if let Some(n) = e.number { v["effects"][id]["number"] = jnum(n); }
     }
     for (id, lk_) in &s.looks { v["looks"][id]["entries"] = entries_json(&lk_.entries); }
     for (id, ov_) in &s.overlays { v["overlays"][id]["entries"] = entries_json(&ov_.entries); v["overlays"][id]["merge"] = json!(ov_.merge); }
@@ -565,18 +570,20 @@ fn record_object(c: &RecordCtx, cmd: &Value) -> Out {
         }
         if targets.is_none() && (existing.is_null() || mode == "record") { return fail("NOTHING SELECTED"); }
         if !existing.is_null() && mode == "record" && !replace { return ask_replace(cmd, &name); }
+        // Recorded and edited flat (type, param, low...), written as a generator and its settings.
         let mut def: Value;
         if mode == "record" {
             def = json!({ "name": if truthy(&raw_existing["name"]) { raw_existing["name"].clone() } else { json!(id) }, "space": sp });
             let d = fx_defaults(if cmd["type"].is_null() { "wave" } else { s_of(&cmd["type"]) }, if cmd["param"].is_null() { "intensity" } else { s_of(&cmd["param"]) });
             for (k, v) in d.as_object().unwrap() { def[k] = v.clone(); }
         } else {
-            def = retype(raw_existing.clone(), cmd["type"].as_str(), cmd["param"].as_str());
+            let Some(flat) = flat_effect(raw_existing) else { return fail(format!("{name} IS A {}: EDIT IT IN THE EFFECT EDITOR", up(&s_of(&raw_existing["generator"]).replace('_', " ")))) };
+            def = retype(flat, cmd["type"].as_str(), cmd["param"].as_str());
             if truthy(&cmd["param"]) && s_of(&def["type"]) != "chase" { def["param"] = cmd["param"].clone(); }
         }
-        def["number"] = if !cmd["number"].is_null() { cmd["number"].clone() } else if !existing["number"].is_null() { existing["number"].clone() } else { jnum(next_library_number(&show["fx"], sp)) };
+        def["number"] = if !cmd["number"].is_null() { cmd["number"].clone() } else if !existing["number"].is_null() { existing["number"].clone() } else { jnum(next_library_number(&show["effects"], sp)) };
         if let Some(t) = targets { def["targets"] = json!(t); }
-        next["fx"][id] = def;
+        next["effects"][id] = effect_of(def);
         return done(next, format!("{word} {name}"));
     }
 
@@ -893,39 +900,8 @@ pub fn fields(show: &Value, doc: &Value, cmd: &Value) -> Out {
     done(next, format!("{} SET", label(kind, id, show)))
 }
 
-fn fx_fields(show: &Value, mut next: Value, cmd: &Value) -> Out {
-    let s = &cmd["set"];
-    let id = s_of(&cmd["id"]);
-    if truthy(&s["type"]) {
-        let o = next["fx"][id].take();
-        next["fx"][id] = retype(o, s["type"].as_str(), s["param"].as_str());
-    }
-    let ty = next["fx"][id]["type"].as_str().unwrap_or("wave").to_string();
-    let only: [(&str, &[&str]); 9] = [("param", &["wave", "random"]), ("low", &["wave", "random"]), ("high", &["wave", "random"]), ("size", &["wave", "random"]), ("shape", &["wave"]),
-        ("smooth", &["random"]), ("steps", &["chase"]), ("fade", &["chase"]), ("direction", &["chase"])];
-    if let Some((bad, _)) = only.iter().find(|(k, types)| s.get(*k).is_some() && !types.contains(&ty.as_str())) {
-        return fail(format!("{} IS A {}: NO {}", label("fx", id, show), up(&ty), up(bad)));
-    }
-    let o = &mut next["fx"][id];
-    if !s["name"].is_null() { o["name"] = json!(js_str(&s["name"]).trim()); }
-    for k in ["param", "shape", "spread", "order", "direction", "fade", "smooth", "seed", "in", "out", "priority", "stopOnTake", "survive", "steps"] { if let Some(v) = s.get(k) { o[k] = v.clone(); } }
-    if truthy(&s["param"]) && o["size"].is_null() && s.get("low").is_none() && s.get("high").is_none() {
-        let (lo, hi) = range_of(s_of(&s["param"]));
-        o["low"] = jnum(lo);
-        o["high"] = jnum(hi);
-    }
-    if let Some(sz) = s.get("size") { o["size"] = sz.clone(); del(o, "low"); del(o, "high"); }
-    for k in ["low", "high"] {
-        if let Some(v) = s.get(k) {
-            o[k] = v.clone();
-            if !o["size"].is_null() {
-                del(o, "size");
-                let (lo, hi) = range_of(if o["param"].is_null() { "intensity" } else { s_of(&o["param"]) });
-                if o["low"].is_null() { o["low"] = jnum(lo); }
-                if o["high"].is_null() { o["high"] = jnum(hi); }
-            }
-        }
-    }
+/// Speed, length and exclusive group, as every effect keeps them.
+fn common_fields(o: &mut Value, s: &Value) {
     if truthy(&s["rate"]) {
         del(o, "rate"); del(o, "bpm"); del(o, "period");
         if let Some((k, v)) = entries(&s["rate"]).into_iter().next() { o[if k == "hz" { "rate" } else { k.as_str() }] = v.clone(); }
@@ -933,7 +909,80 @@ fn fx_fields(show: &Value, mut next: Value, cmd: &Value) -> Out {
     if let Some(d) = s.get("duration") { if d.is_null() { del(o, "duration"); } else { o["duration"] = d.clone(); } }
     if let Some(x) = s.get("exclusive") { if x.is_null() { del(o, "exclusive"); } else { o["exclusive"] = x.clone(); } }
     if o["stopOnTake"] == false { del(o, "stopOnTake"); }
-    if o["survive"] == false { del(o, "survive"); }
+}
+
+/// A pulse, chase or random effect with its settings beside the common fields and `type` naming it; None for other
+/// generators, which have no flat form.
+fn flat_effect(e: &Value) -> Option<Value> {
+    let ty = match e["generator"].as_str()? { "pulse" => "wave", "chase" => "chase", "random" => "random", _ => return None };
+    let mut o = e.clone();
+    del(&mut o, "generator");
+    for (k, v) in entries(&e["settings"]) { o[k.as_str()] = v.clone(); }
+    del(&mut o, "settings");
+    o["type"] = json!(ty);
+    Some(o)
+}
+
+/// The reverse of `flat_effect`.
+fn effect_of(mut o: Value) -> Value {
+    let ty = o["type"].as_str().unwrap_or("wave").to_string();
+    del(&mut o, "type");
+    let mut settings = json!({});
+    for k in ["param", "shape", "low", "high", "size", "smooth", "steps", "fade", "direction", "satLow", "satHigh"] {
+        if o.get(k).is_some() {
+            settings[k] = o[k].clone();
+            del(&mut o, k);
+        }
+    }
+    o["generator"] = json!(if ty == "wave" { "pulse" } else { &ty });
+    o["settings"] = settings;
+    o
+}
+
+fn fx_fields(show: &Value, mut next: Value, cmd: &Value) -> Out {
+    let s = &cmd["set"];
+    let id = s_of(&cmd["id"]);
+    let Some(mut o) = flat_effect(&next["effects"][id]) else {
+        // Colour effects take only the fields every effect has.
+        let colour = up(&s_of(&next["effects"][id]["generator"]).replace('_', " "));
+        const COMMON: [&str; 11] = ["name", "spread", "order", "seed", "in", "out", "priority", "stopOnTake", "rate", "duration", "exclusive"];
+        if let Some(bad) = entries(s).into_iter().map(|(k, _)| k).find(|k| !COMMON.contains(&k.as_str())) {
+            return fail(format!("{} IS A {colour}: NO {}", label("fx", id, show), up(bad)));
+        }
+        let o = &mut next["effects"][id];
+        if !s["name"].is_null() { o["name"] = json!(js_str(&s["name"]).trim()); }
+        for k in ["spread", "order", "seed", "in", "out", "priority", "stopOnTake"] { if let Some(v) = s.get(k) { o[k] = v.clone(); } }
+        common_fields(o, s);
+        return done(next, format!("{} SET", label("fx", id, show)));
+    };
+    if truthy(&s["type"]) { o = retype(o, s["type"].as_str(), s["param"].as_str()); }
+    let ty = o["type"].as_str().unwrap_or("wave").to_string();
+    let only: [(&str, &[&str]); 9] = [("param", &["wave", "random"]), ("low", &["wave", "random"]), ("high", &["wave", "random"]), ("size", &["wave", "random"]), ("shape", &["wave"]),
+        ("smooth", &["random"]), ("steps", &["chase"]), ("fade", &["chase"]), ("direction", &["chase"])];
+    if let Some((bad, _)) = only.iter().find(|(k, types)| s.get(*k).is_some() && !types.contains(&ty.as_str())) {
+        return fail(format!("{} IS A {}: NO {}", label("fx", id, show), up(&ty), up(bad)));
+    }
+    if !s["name"].is_null() { o["name"] = json!(js_str(&s["name"]).trim()); }
+    for k in ["param", "shape", "spread", "order", "direction", "fade", "smooth", "seed", "in", "out", "priority", "stopOnTake", "steps"] { if let Some(v) = s.get(k) { o[k] = v.clone(); } }
+    if truthy(&s["param"]) && o["size"].is_null() && s.get("low").is_none() && s.get("high").is_none() {
+        let (lo, hi) = range_of(s_of(&s["param"]));
+        o["low"] = jnum(lo);
+        o["high"] = jnum(hi);
+    }
+    if let Some(sz) = s.get("size") { o["size"] = sz.clone(); del(&mut o, "low"); del(&mut o, "high"); }
+    for k in ["low", "high"] {
+        if let Some(v) = s.get(k) {
+            o[k] = v.clone();
+            if !o["size"].is_null() {
+                del(&mut o, "size");
+                let (lo, hi) = range_of(if o["param"].is_null() { "intensity" } else { s_of(&o["param"]) });
+                if o["low"].is_null() { o["low"] = jnum(lo); }
+                if o["high"].is_null() { o["high"] = jnum(hi); }
+            }
+        }
+    }
+    common_fields(&mut o, s);
+    next["effects"][id] = effect_of(o);
     done(next, format!("{} SET", label("fx", id, show)))
 }
 

@@ -11,8 +11,8 @@ Addresses are case-insensitive. A missing space means ALL.
 | `/qlx/fire` | `look [fade-seconds]` | take a look |
 | `/qlx/overlay` | `name [on]` | overlay on (default) or off |
 | `/qlx/fx` | `name [on]` | effect on or off |
-| `/qlx/bus` | `recipe [on]` | bus recipe on or off |
-| `/qlx/busoff` | `[space]` | every bus recipe off |
+| `/qlx/bus` | `recipe [on]` | effect on or off (older address) |
+| `/qlx/busoff` | `[space]` | every effect off |
 | `/qlx/fxgm` | `space level` | effects grand master |
 | `/qlx/gm` | `space level` | grand master |
 | `/qlx/release` | `[space]` | release |

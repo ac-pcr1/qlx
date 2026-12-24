@@ -1117,7 +1117,7 @@
   // Import: choose a file -> the server reads it (format detected) -> options for that format (target space; for
   // Eos / grandMA sequences, the cue lists that become looks) -> review: per section new / changed / removed, fixtures moved from another
   // space, and the show checker's errors -> pick the mode and sections -> APPLY. A copy of the show is kept first.
-  const SECT_LABEL = { spaces: 'SPACES', profiles: 'FIXTURE TYPES', fixtures: 'FIXTURES', groups: 'GROUPS', presets: 'PALETTES', looks: 'LOOKS', overlays: 'OVERLAYS', fx: 'FX', triggers: 'TRIGGERS' };
+  const SECT_LABEL = { spaces: 'SPACES', profiles: 'FIXTURE TYPES', fixtures: 'FIXTURES', groups: 'GROUPS', presets: 'PALETTES', looks: 'LOOKS', overlays: 'OVERLAYS', effects: 'EFFECTS', triggers: 'TRIGGERS' };
   const MODES = { replace: ['REPLACE SHOW', 'Replace the show with the file'], new: ['NEW SHOW', 'New show from the file; current show saved to HISTORY'],
     merge: ['MERGE', 'Add and update from the file; keep the rest'], sync: ['UPDATE SPACE', 'Merge, then remove items missing from the file'] };
   const IMPORT_FORMATS = 'EOS CSV EXPORT + ASCII (.CSV/.ASC) · EOS ASCII (.ASC) · GRANDMA2/3 XML (.XML/.GMA) · STATION FILE · CSV PATCH · GDTF · MVR · OPEN FIXTURE LIBRARY (.JSON)';
@@ -1558,7 +1558,7 @@
         tallyCell(sectCount(doc.groups), 'GROUPS'),
         tallyCell(sectCount(doc.looks), 'LOOKS'),
         tallyCell(sectCount(doc.overlays), 'OVERLAYS'),
-        tallyCell(sectCount(doc.fx), 'FX')),
+        tallyCell(sectCount(doc.effects), 'FX')),
       h('div', { class: 'showpreset-kinds' },
         [['home', 'HOME'], ['color', 'CP'], ['intensity', 'IP'], ['all', 'PR']].map(([k, l]) =>
           h('span', { class: 'chip' + (byKind[k].length ? '' : ' dim') }, `${l} ${byKind[k].length}`)),
@@ -1828,7 +1828,7 @@
         h('button', { class: 'act', title: 'Own page: new show, this show\'s type and location', onclick: openWizardPage }, 'SHOW WIZARD…'),
         roomOn ? Q.roomLink('ROOM EDITOR', { class: 'btn act', id: 'roomed-show' }) : null,
         h('button', { class: 'act danger', title: 'RESET STATE: all spaces to home (programmer, manual, overlays, FX, bus, parked). GM, SAFE, BLACKOUT, ON AIR kept. Old state copied to <show>.state-history.',
-          onclick: async () => { if (await Q.confirm('RESET STATE · PROGRAMMER, MANUAL, OVERLAYS, FX, BUS TO HOME · OLD STATE KEPT IN STATE-HISTORY', 'RESET', true)) Q.send({ op: 'reset', confirm: true }); } }, 'RESET STATE…'),
+          onclick: async () => { if (await Q.confirm('RESET STATE · PROGRAMMER, MANUAL, OVERLAYS, FX TO HOME · OLD STATE KEPT IN STATE-HISTORY', 'RESET', true)) Q.send({ op: 'reset', confirm: true }); } }, 'RESET STATE…'),
         chooser, openChooser),
       h('div', { class: 'ov-body' },
         h('div', { class: 'kv ov-kv' },
@@ -2002,7 +2002,7 @@
       const k = K[kPick], kid = kPick;
       const f = { name: inp(k.name || kPick), space: sel(k.space, spaces.map(([id, S]) => [id, `${U(S.name || id)} (${id})`])), release: h('input', { type: 'checkbox', checked: !!k.release }) };
       // The kiosk being edited: its tiles in order (with their own labels) and its layout and branding.
-      const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx' };
+      const SECT = { look: 'looks', overlay: 'overlays', fx: 'effects' };
       const d = { items: (k.items || []).map(it => { const kind = ['look', 'overlay', 'fx'].find(x => it[x] != null); return { kind, id: String(it[kind]) }; }), style: structuredClone(k.style || {}) };
       d.style.labels ||= {};
       // EXTENDED: select channels and groups and drive them (intensity, palette, colour). Off unless ticked; the lists are the allow-list.
@@ -2033,7 +2033,7 @@
               drawOrder();
             } }), ` ${U(o.name || id)}`)))) : null;
         };
-        box.replaceChildren(...[group('LOOKS', 'look', 'looks'), group('OVERLAYS', 'overlay', 'overlays'), group('FX', 'fx', 'fx')].filter(Boolean));
+        box.replaceChildren(...[group('LOOKS', 'look', 'looks'), group('OVERLAYS', 'overlay', 'overlays'), group('FX', 'fx', 'effects')].filter(Boolean));
         if (!box.children.length) box.append(h('div', { class: 'dim m' }, 'NOTHING IN THIS SPACE'));
         drawOrder();
       };

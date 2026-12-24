@@ -125,7 +125,13 @@ impl<'a> P<'a> {
         true
     }
 
-    fn out(&self, c: Vec<Value>) -> Value {
+    fn out(&self, mut c: Vec<Value>) -> Value {
+        // A look change ends effects over the look's fade; `!!` cuts them.
+        if self.bangs >= 2 {
+            for cmd in c.iter_mut().filter(|x| matches!(x["op"].as_str(), Some("fire" | "back" | "release"))) {
+                cmd["cutFx"] = json!(true);
+            }
+        }
         let commands: Vec<Value> = if self.force {
             c.into_iter().map(|mut cmd| {
                 if cmd["op"] != "fx" || cmd["on"] != false { return cmd; }
@@ -193,6 +199,20 @@ impl<'a> P<'a> {
     fn seconds(&self, tok: Option<&str>) -> R<f64> {
         let t = self.time(tok)?;
         match t.as_f64() { Some(n) => Ok(n), None => fail(format!("BAD TIME {}", tok.unwrap_or("").to_uppercase())) }
+    }
+    /// REC is also short for RECORD, so after TAKE or RELEASE either word means a recording.
+    fn pw_is_rec(&self) -> bool { matches!(self.pw().as_deref(), Some("REC") | Some("RECORD") | Some("RECORDING") | Some("RECORDINGS")) }
+    /// `TAKE REC 5`, `RELEASE REC [name]`.
+    fn recording(&mut self, show: &Value, space: &str, on: bool) -> R<Value> {
+        self.next();
+        if !on && self.end() { return Ok(self.out(vec![json!({ "op": "rec", "space": space, "rec": "all", "on": false })])); }
+        let Some(r) = self.next() else { return fail("REC NEEDS A NUMBER OR NAME") };
+        let Some(id) = find_library(&show["recordings"], &r, space) else { return fail(format!("NO REC {}", r.to_uppercase())) };
+        self.done()?;
+        let cut = !on && self.force;
+        let mut c = json!({ "op": "rec", "space": s(&show["recordings"][&id]["space"]), "rec": id, "on": on });
+        if cut { c["cut"] = json!(true); }
+        Ok(self.out(vec![c]))
     }
     fn all_or(&mut self) -> String { if self.pw_is("ALL") { self.next(); "all".into() } else { self.space.clone() } }
     fn on_off(&mut self) -> bool { if self.pw_is("OFF") { self.next(); return false; } if self.pw_is("ON") { self.next(); } true }
@@ -331,6 +351,7 @@ impl<'a> P<'a> {
             self.next();
             if self.pw_is("OVERLAY") { let o = self.object(false)?.unwrap(); self.done()?; let sp = s(&show["overlays"][&o.id]["space"]).to_string(); return Ok(self.out(vec![json!({ "op": "overlay", "space": sp, "overlay": o.id, "on": true })])); }
             if self.pw_is("FX") { let o = self.object(false)?.unwrap(); self.done()?; let sp = s(&show["fx"][&o.id]["space"]).to_string(); return Ok(self.out(vec![json!({ "op": "fx", "space": sp, "fx": o.id, "on": true })])); }
+            if self.pw_is_rec() { return self.recording(show, &space, true); }
             if self.pw_is("LOOK") { self.next(); }
             let Some(r) = self.next() else { return fail("TAKE WHAT") };
             let Some(id) = find_library(&show["looks"], &r, &space) else { return fail(format!("NO LOOK {}", r.to_uppercase())) };
@@ -351,6 +372,7 @@ impl<'a> P<'a> {
                 let sp = s(&show["fx"][&o.id]["space"]).to_string();
                 return Ok(self.out(vec![json!({ "op": "fx", "space": sp, "fx": o.id, "on": false })]));
             }
+            if self.pw_is_rec() { return self.recording(show, &space, false); }
             let sp = self.all_or(); self.done()?;
             return Ok(self.out(vec![json!({ "op": "release", "space": sp })]));
         }
@@ -1055,6 +1077,29 @@ mod tests {
             "looks": { "day": { "id": "day", "name": "Day", "space": "main", "number": 1 } }, "overlays": {}, "fx": {}, "groups": {}, "presets": {}, "effectsBus": { "recipes": {} } })
     }
     fn ctx() -> Ctx { Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() } }
+    #[test]
+    fn a_double_bang_on_a_look_change_cuts_effects() {
+        for (line, echo) in [("TAKE day !!", "TAKE LOOK day!!"), ("BACK!!", "BACK!!"), ("RELEASE !!", "RELEASE!!")] {
+            let r = parse(line, &ctx(), &show());
+            assert_eq!(r["commands"][0]["cutFx"], json!(true), "{line}: {r}");
+            assert_eq!(r["echo"], echo, "{line}");
+        }
+        assert!(parse("TAKE day !", &ctx(), &show())["commands"][0].get("cutFx").is_none());
+    }
+    #[test]
+    fn recordings_are_taken_and_released_like_looks() {
+        let mut show = show();
+        show["recordings"] = json!({ "intro": { "id": "intro", "name": "Intro", "number": 5, "space": "main" } });
+        for (line, on, cut) in [("TAKE REC 5", true, false), ("take rec intro", true, false), ("RELEASE REC", false, false), ("RELEASE REC intro!!", false, true)] {
+            let r = parse(line, &ctx(), &show);
+            let c = &r["commands"][0];
+            assert_eq!((c["op"].as_str(), c["on"].as_bool(), c["cut"] == true), (Some("rec"), Some(on), cut), "{line}: {r}");
+            assert_eq!(parse(r["echo"].as_str().unwrap(), &ctx(), &show)["commands"][0], *c, "{line} echoes back: {r}");
+        }
+        assert_eq!(parse("TAKE REC 5", &ctx(), &show)["commands"][0]["rec"], "intro");
+        assert_eq!(parse("RELEASE REC", &ctx(), &show)["commands"][0]["rec"], "all");
+        assert_eq!(parse("TAKE REC 9", &ctx(), &show)["ok"], false);
+    }
     #[test]
     fn take_and_set() {
         let r = parse("take day time 3", &ctx(), &show());

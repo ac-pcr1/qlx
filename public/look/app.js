@@ -310,7 +310,7 @@
     // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX'], ['recordings', 'RECORDINGS']],
     // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays. SHOW INFO has no tab:
     // it is edited with the save (SAVE AS, EDIT INFO… on the SHOW FILE overview and the show chip).
     setup: [['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
@@ -753,6 +753,11 @@
   // dirty? () => bool for an editor whose draft is not in its inputs (by default: any input, select or textarea in
   // scope, except file and search inputs and anything inside [data-nosave], differs from when it was drawn).
   // Wire the editor's SAVE button to the returned guard's save(), so a good save counts as the new baseline.
+  // Where the last click or key went: picking an option inside the form (a select's list, a button that redraws it)
+  // is not leaving it.
+  let lastDown = null;
+  addEventListener('pointerdown', e => { lastDown = e.target; }, true);
+  addEventListener('keydown', () => { lastDown = null; }, true);
   Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null }) => {
     const status = bar && !compact ? h('span', { class: 'savestate m' }) : null;
     if (bar) bar.classList.add('guarded');
@@ -780,6 +785,7 @@
     let asking = false;
     scope.addEventListener('focusout', () => setTimeout(async () => {
       if (asking || !g.dirty() || !document.hasFocus()) return;
+      if (lastDown && (scope.contains(lastDown) || bar?.contains(lastDown))) return;
       const to = document.activeElement;
       if (to && (scope.contains(to) || bar?.contains(to) || to.closest?.('#cmd, #top, dialog, .rowmenu'))) return;
       if (document.querySelector('dialog[open], .rowmenu')) return;
@@ -852,7 +858,7 @@
     d.onclose = () => d.remove();
     document.body.append(d); d.showModal();
   };
-  Q.name = (kind, id) => (id == null ? 'HOME' : ({ look: Q.show.looks, overlay: Q.show.overlays, fx: Q.show.fx, group: Q.show.groups, preset: Q.show.presets }[kind]?.[id]?.name || id));
+  Q.name = (kind, id) => (id == null ? 'HOME' : ({ look: Q.show.looks, overlay: Q.show.overlays, fx: Q.show.fx, rec: Q.show.recordings, group: Q.show.groups, preset: Q.show.presets }[kind]?.[id]?.name || id));
   Q.spaceState = id => Q.state?.spaces[id] || {};
 
   // Swatches may fall back to emitter brightness on fixtures without an intensity parameter.

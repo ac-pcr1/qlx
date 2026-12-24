@@ -69,6 +69,19 @@ pub fn run(argv: Vec<String>) -> i32 {
             _ => usage(2),
         }
     }
+    // The demo ignores the show, data folder, store, accounts and every network option it was given.
+    let demo = crate::look::demo_mode::enabled();
+    let again: Vec<String> = std::env::args().skip(1).collect();
+    if demo {
+        let file = crate::look::demo_mode::fresh_show().unwrap_or_else(|e| die(&format!("demo show: {e}")));
+        o = LookServerOpts { port: o.port, host: o.host, log: false, persist: false, demo: true, no_tsl: true, sacn_monitor: Some(false), show: Some(file), pair_cli: serde_json::json!({}), ..Default::default() };
+        data = None;
+        recover = None;
+        seed = None;
+        no_https = true;
+        no_sacn = true;
+        ports = (0, 0, 0);
+    }
     // No --show: the show lives in --data (or ./shows), made empty the first time; the panel then offers the demos.
     if o.show.is_none() {
         let dir = data.clone().unwrap_or_else(|| "shows".into());
@@ -99,7 +112,7 @@ pub fn run(argv: Vec<String>) -> i32 {
     }
     // QLX_STORE (hosted deploy): the data folder (the show's folder) kept in that S3 store. Its copies come down before
     // the show is read. Unset: no store, nothing changes.
-    if std::env::var("QLX_STORE").map_or(false, |v| !v.trim().is_empty()) {
+    if !demo && std::env::var("QLX_STORE").map_or(false, |v| !v.trim().is_empty()) {
         let dir = o.show.as_ref().and_then(|s| s.parent().map(|p| p.to_path_buf())).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| ".".into());
         let env: std::collections::HashMap<String, String> = std::env::vars().collect();
         if let Some(st) = crate::look::store::store_from_env(&env, &dir, Box::new(|m| eprintln!("{m}"))) {
@@ -118,7 +131,10 @@ pub fn run(argv: Vec<String>) -> i32 {
     install_stop_handlers();
     match start_look_server(o) {
         Ok(server) => {
-            while !stop_requested() { std::thread::sleep(std::time::Duration::from_millis(100)); }
+            while !stop_requested() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if demo && crate::look::demo_mode::reset_due() { restart(&again); }
+            }
             eprintln!("studio-lx: stopping");
             server.close();
             // The output thread sends sACN stream-terminated once it sees the stop; give it a moment to go out.
@@ -127,6 +143,18 @@ pub fn run(argv: Vec<String>) -> i32 {
         }
         Err(e) => die(&e),
     }
+}
+
+/// Start over as a new process, which writes a fresh demo show. Sockets close on exec, so the port is free again.
+fn restart(args: &[String]) -> ! {
+    std::thread::sleep(std::time::Duration::from_millis(300)); // let the RESET reply go out
+    let exe = std::env::current_exe().unwrap_or_else(|e| die(&e.to_string()));
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args);
+    #[cfg(unix)]
+    { use std::os::unix::process::CommandExt; die(&format!("demo reset: {}", cmd.exec())) }
+    #[cfg(not(unix))]
+    { let _ = cmd.spawn(); std::process::exit(0) }
 }
 
 fn die(m: &str) -> ! { eprintln!("studio-lx: {m}"); std::process::exit(1) }

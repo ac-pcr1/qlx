@@ -300,7 +300,9 @@
 
   // ---- REC: capture the merged levels (docs/design/capture.md). Universe: the selected one, else every live one. ----
   const rec = { st: null };
+  let saved = ''; // the last SAVE AS RECORDING answer, kept over the 2 s poll
   async function recPost(body) {
+    saved = '';
     const r = await fetch('/api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, message: 'NO ANSWER' }));
     rec.st = r; recDraw(r.message);
   }
@@ -310,17 +312,35 @@
     const run = st.recording;
     $('#recbtn').hidden = !!run; $('#recrun').hidden = !run;
     $('#radd').hidden = !run || run.mode !== 'step';
-    $('#recmsg').textContent = msg || (run ? `RECORDING ${run.mode.toUpperCase()}` : st.monitor === false ? 'SACN MONITOR OFF' : `LIVE ${(st.live || []).join(', ') || 'NONE'}`);
+    $('#recmsg').textContent = msg || saved || (run ? `RECORDING ${run.mode.toUpperCase()}` : st.monitor === false ? 'SACN MONITOR OFF' : `LIVE ${(st.live || []).join(', ') || 'NONE'}`);
     $('#reclist').innerHTML = (st.captures || []).map(c => `<div class="dim"><b>${esc(c.name)}</b> ${esc(c.mode.toUpperCase())} U${(c.universes || []).join(',')} ` +
       `${c.mode === 'timeline' ? `${c.events} EV ${(c.durationMs / 1000).toFixed(1)} S` : `${c.cues} CUE`}${c.open ? ' REC' : ''} ` +
-      `<a href="/api/capture?id=${esc(c.id)}" download="${esc(c.name)}.json">JSON</a> <a href="#" data-del="${esc(c.id)}">DEL</a></div>`).join('');
+      `<a href="/api/capture?id=${esc(c.id)}" download="${esc(c.name)}.json">JSON</a> <a href="#" data-del="${esc(c.id)}">DEL</a>` +
+      `${c.open || c.mode === 'step' ? '' : ` <a href="#" data-save="${esc(c.id)}">SAVE AS RECORDING</a>`}</div>`).join('');
   }
   $('#rsnap').onclick = () => recPost({ op: 'snapshot', ...recUs() });
   $('#rstep').onclick = () => recPost({ op: 'step', ...recUs() });
   $('#rtl').onclick = () => recPost({ op: 'timeline', ...recUs() });
   $('#radd').onclick = () => recPost({ op: 'stepadd' });
   $('#rstop').onclick = () => recPost({ op: 'stop' });
-  $('#reclist').onclick = e => { const id = e.target.dataset?.del; if (id) { e.preventDefault(); recPost({ op: 'delete', id }); } };
+  // SAVE AS RECORDING: into the space picked above the list; the look engine can then TAKE it (EDIT > RECORDINGS).
+  fetch('/api/show').then(r => r.json()).then(show => {
+    $('#recspace').innerHTML = Object.entries(show.spaces || {}).map(([id, s]) => `<option value="${esc(id)}">${esc(s.name || id)}</option>`).join('');
+  }).catch(() => {});
+  $('#reclist').onclick = e => {
+    const { del, save } = e.target.dataset || {};
+    if (!del && !save) return;
+    e.preventDefault();
+    if (del) { recPost({ op: 'delete', id: del }); return; }
+    const was = (rec.st?.captures || []).find(c => c.id === save);
+    const name = window.prompt('Name for the recording:', was?.name || '');
+    if (name === null) return;
+    saveRec({ op: 'save', id: save, name, space: $('#recspace').value });
+  };
+  async function saveRec(body) {
+    const r = await fetch('/api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, message: 'NO ANSWER' }));
+    saved = r.message; recDraw(r.message);
+  }
   async function recPoll() { const r = await fetch('/api/capture').then(x => x.json()).catch(() => null); if (r) { rec.st = r; recDraw(); } }
   recPoll(); setInterval(recPoll, 2000);
 })();

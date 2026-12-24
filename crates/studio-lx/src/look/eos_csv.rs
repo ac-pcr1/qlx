@@ -458,7 +458,7 @@ pub fn eos_to_qlx(m: &Model, o: &Opts) -> Result<(Value, ConvReport), String> {
         "source": { "from": "Eos CSV export", "file": o.file_name, "importer": "tools/eos-to-qlx.js" },
         "homePalette": format!("{space}.home"),
         "spaces": { space.clone(): { "name": o.space_name, "universes": unis, "sync": 1, "fade": { "intensity": 2, "color": 2, "other": 2 } } },
-        "profiles": {}, "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "fx": {}, "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} },
+        "profiles": {}, "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "effects": {}, "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} },
     });
 
     // ---- profiles

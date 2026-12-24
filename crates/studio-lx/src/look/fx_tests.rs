@@ -60,15 +60,11 @@ fn near(a: f64, b: f64, eps: f64) {
 }
 
 #[test]
-fn sample_compiles_five_fx() {
+fn sample_compiles_its_effects() {
     let show = load_sample();
-    assert_eq!(show.fx.len(), 5);
-    for id in ["back-pulse", "bg-rainbow", "bg-wipe", "bg-flicker", "win"] {
-        assert!(show.fx.contains_key(id), "missing {id}");
+    for (id, kind) in [("back-pulse", "pulse"), ("bg-rainbow", "pulse"), ("bg-wipe", "chase"), ("bg-flicker", "random"), ("win", "chase")] {
+        assert_eq!(show.effects.get(id).map(|e| e.kind()), Some(kind), "{id}");
     }
-    assert_eq!(show.fx["back-pulse"].type_, "wave");
-    assert_eq!(show.fx["bg-wipe"].type_, "chase");
-    assert_eq!(show.fx["bg-flicker"].type_, "random");
 }
 
 #[test]
@@ -179,7 +175,7 @@ fn random_bg_flicker_deterministic() {
 }
 
 #[test]
-fn stop_on_take_and_exclusive() {
+fn a_take_ends_effects_and_exclusive() {
     let (clock, mut e) = day_rig();
     e.exec(&json!({ "op": "fx", "fx": "win", "on": true }));
     e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": true }));
@@ -201,9 +197,9 @@ fn stop_on_take_and_exclusive() {
     let ids: Vec<_> = e
         .rt_ref("interview")
         .unwrap()
-        .fx
+        .bus
         .iter()
-        .map(|i| i.fx.clone())
+        .map(|i| i.recipe.clone())
         .collect();
     assert_eq!(ids, vec!["back-pulse".to_string()]);
 
@@ -212,10 +208,10 @@ fn stop_on_take_and_exclusive() {
     e.exec(&json!({ "op": "fire", "look": "night" }));
     clock.at(24_000.0);
     let fx = e.status(None)["interview"]["fx"].as_array().unwrap().clone();
-    // fades out over the look's fade (night: 4 s), 1 s in
+    // Both leave over the look's fade (4 s), 1 s in.
     assert_eq!(fx.iter().find(|f| f["fx"] == "win").unwrap()["level"], 75);
-    // a look change releases every FX, not only stopOnTake ones
-    assert!(e.rt_ref("interview").unwrap().fx.iter().all(|i| i.rel.is_some()));
+    let running: Vec<_> = e.rt_ref("interview").unwrap().bus.iter().filter(|i| i.rel.is_none()).map(|i| i.recipe.clone()).collect();
+    assert!(running.is_empty(), "{running:?}");
 
     // exclusive
     let (clock, mut e) = day_rig();
@@ -269,18 +265,16 @@ fn release_fx_all_leaves_look() {
     );
     clock.at(14_000.0);
     e.tick(None);
-    assert!(e.rt_ref("interview").unwrap().fx.is_empty());
+    assert!(e.rt_ref("interview").unwrap().bus.is_empty());
 }
 
 #[test]
 fn bounce_chase_sequence() {
     let text = std::fs::read_to_string(sample_path()).unwrap();
     let mut raw: serde_json::Value = serde_json::from_str(&text).unwrap();
-    raw["fx"]["b"] = json!({
-        "name": "B", "space": "interview", "type": "chase", "targets": ["bg"],
-        "direction": "bounce", "spread": 0,
-        "steps": [{ "intensity": 10 }, { "intensity": 20 }, { "intensity": 30 }],
-        "bpm": 60
+    raw["effects"]["b"] = json!({
+        "name": "B", "space": "interview", "generator": "chase", "targets": ["bg"], "spread": 0, "bpm": 60,
+        "settings": { "direction": "bounce", "steps": [{ "intensity": 10 }, { "intensity": 20 }, { "intensity": 30 }] }
     });
     let loaded = load_show(raw);
     assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
@@ -297,23 +291,19 @@ fn bounce_chase_sequence() {
 }
 
 fn live_fx(e: &LookEngine) -> usize {
-    e.rt_ref("interview").unwrap().fx.iter().filter(|i| i.rel.is_none()).count()
+    e.rt_ref("interview").unwrap().bus.iter().filter(|i| i.rel.is_none()).count()
 }
 
 #[test]
-fn look_change_releases_fx_unless_survive_and_retake_releases_all() {
+fn every_look_change_ends_every_effect() {
     let (clock, mut e) = day_rig();
     e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": true }));
-    e.exec(&json!({ "op": "fx", "fx": "bg-wipe", "on": true }));
+    e.exec(&json!({ "op": "fx", "fx": "win", "on": true }));
     assert_eq!(live_fx(&e), 2);
-    e.show.fx.get_mut("bg-wipe").unwrap().survive = true;
     clock.at(11_000.0);
     let r = e.exec(&json!({ "op": "fire", "look": "night" }));
-    assert!(r.message.contains("RELEASED 0 OVL 1 FX 0 TALENT"), "{}", r.message);
-    assert_eq!(live_fx(&e), 1, "survive stays");
-    clock.at(12_000.0);
-    e.exec(&json!({ "op": "fire", "look": "night" }));
-    assert_eq!(live_fx(&e), 0, "re-take releases even a survive FX");
+    assert!(r.message.contains("RELEASED 0 OVL 2 FX 0 TALENT"), "{}", r.message);
+    assert_eq!(live_fx(&e), 0);
 }
 
 #[test]
@@ -358,7 +348,8 @@ fn surface_hit_after_automation_take_survives_the_next_automation_take() {
         clock.at(20_000.0);
         e.exec_logged(&json!({ "op": "fire", "look": "night" }), "RT", "rosstalk 10.0.0.1");
         clock.at(20_500.0);
-        e.exec_logged(&json!({ "op": "fx", "fx": "back-pulse", "on": true }), "KEY", "deck studio");
+        // `win` stops on a take, so only MANUAL AFTER AUTO can keep it.
+        e.exec_logged(&json!({ "op": "fx", "fx": "win", "on": true }), "KEY", "deck studio");
         clock.at(25_000.0);
         e.exec_logged(&json!({ "op": "fire", "look": "day" }), "RT", "rosstalk 10.0.0.1");
         assert_eq!(live_fx(&e), on as usize, "switch {on}");
@@ -405,5 +396,5 @@ fn an_fx_that_ends_leaves_a_timer_row() {
     e.tick(None);
     let rows: Vec<_> = e.log.iter().filter(|r| r["by"] == "timer").collect();
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["message"], "FX BACK-PULSE FADE OUT DONE");
+    assert_eq!(rows[0]["message"], "EFFECT BACK-PULSE FADE OUT DONE");
 }
