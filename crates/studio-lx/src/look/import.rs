@@ -7,8 +7,8 @@ use serde_json::{json, Map, Value};
 use super::zipxml::{parse_xml, unzip, Node};
 use crate::util::{num, to_num};
 
-pub const SECTIONS: [&str; 11] = ["spaces", "profiles", "fixtures", "groups", "presets", "looks", "overlays", "fx", "triggers", "kiosks", "decks"];
-pub const LIBRARY_SECTIONS: [&str; 3] = ["looks", "overlays", "fx"];
+pub const SECTIONS: [&str; 11] = ["spaces", "profiles", "fixtures", "groups", "presets", "looks", "overlays", "effects", "triggers", "kiosks", "decks"];
+pub const LIBRARY_SECTIONS: [&str; 3] = ["looks", "overlays", "effects"];
 
 pub fn format_label(f: &str) -> &'static str {
     match f {
@@ -609,7 +609,7 @@ pub fn merge_show(cur: &Value, imp: &Imported, o: &MergeOpts) -> Value {
     if o.mode == "new" {
         let title = if !o.show_name.is_empty() { o.show_name.clone() } else if !imp.title.is_empty() { imp.title.clone() } else { imp.show["name"].as_str().filter(|s| !s.is_empty()).unwrap_or("New show").to_string() };
         let output = if imp.show["output"].is_object() { imp.show["output"].clone() } else if cur["output"].is_object() { cur["output"].clone() } else { json!({ "rateHz": 40, "sourceName": "QLX", "priority": 150 }) };
-        let mut empty = json!({ "qlx": 1, "name": title, "output": output, "spaces": {}, "profiles": {}, "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "fx": {}, "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} } });
+        let mut empty = json!({ "qlx": 1, "name": title, "output": output, "spaces": {}, "profiles": {}, "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "effects": {}, "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} } });
         if imp.show["profiles"].get("dimmer").map_or(true, |d| !truthy(d)) && cur["profiles"].get("dimmer").map_or(false, truthy) { empty["profiles"]["dimmer"] = cur["profiles"]["dimmer"].clone(); }
         let m = MergeOpts { mode: "merge".into(), spaces: o.spaces.clone(), ..Default::default() };
         return named(merge_show(&empty, imp, &m));

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
-pub const SECTIONS: [&str; 3] = ["looks", "overlays", "fx"];
+pub const SECTIONS: [&str; 3] = ["looks", "overlays", "effects"];
 
 pub fn number_ok(n: f64) -> bool {
     n.is_finite() && n > 0.0 && n <= 9_007_199_254_740_991.0

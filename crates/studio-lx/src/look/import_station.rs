@@ -114,7 +114,7 @@ pub fn show_from_station(config: &Value, want: Option<&[String]>, name: Option<&
     let src = config["controller"]["sacn"]["sourceName"].as_str().filter(|s| !s.is_empty()).unwrap_or("QLX");
     let mut show = json!({ "qlx": 1, "name": nm, "output": { "rateHz": 40, "sourceName": src, "priority": 150 }, "spaces": {},
         "profiles": { "dimmer": { "name": "Dimmer", "modes": { "std": { "footprint": 1, "slots": [{ "param": "intensity", "ch": 1 }] } } } },
-        "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "fx": {}, "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} } });
+        "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "effects": {}, "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} } });
     let mut kind: HashMap<String, &str> = HashMap::new();
     let mut then_of: HashMap<String, Vec<String>> = HashMap::new();
     let lid = |sid: &str, n: &str| format!("{sid}.{n}");
@@ -377,13 +377,13 @@ pub fn show_from_station(config: &Value, want: Option<&[String]>, name: Option<&
             steps.retain(|st| st["set"].as_object().map_or(false, |m| !m.is_empty()));
             if steps.is_empty() { report.push(format!("Space {sid}: chase {n} has no levels; left out")); continue; }
             let period: f64 = steps.iter().map(|st| to_num(&st["weight"])).sum();
-            let mut fx = json!({ "name": if truthy(&c["label"]) { jstr(&c["label"]) } else { n.clone() }, "space": sid, "type": "chase", "exclusive": format!("{sid}.chases"),
-                "steps": steps, "period": num(r_to(period, 1000.0)) });
+            let mut fx = json!({ "name": if truthy(&c["label"]) { jstr(&c["label"]) } else { n.clone() }, "space": sid, "generator": "chase", "exclusive": format!("{sid}.chases"),
+                "settings": { "steps": steps }, "period": num(r_to(period, 1000.0)) });
             if !truthy(&c["loop"]) { fx["duration"] = nn(&c["runSec"], &json!(20)).clone(); }
             fx["out"] = nn(&c["returnFadeSec"], &json!(0)).clone();
-            show["fx"][&lid(&sid, n)] = fx;
+            show["effects"][&lid(&sid, n)] = fx;
         }
-        if chases.iter().any(|(k, _)| !k.starts_with('_')) { report.push(format!("Space {sid}: chases became chase FX; a look taken while one runs now leaves it running")); }
+        if chases.iter().any(|(k, _)| !k.starts_with('_')) { report.push(format!("Space {sid}: chases became chase effects; a look taken while one runs now leaves it running")); }
     }
 
     // Triggers
@@ -473,7 +473,7 @@ fn cmd_for(a: &Value, where_: &str, want: Option<&[String]>, show: &Value, kind:
     }
     if truthy(&a["space"]) && truthy(&a["chase"]) {
         let id = lid(&a["space"], &a["chase"]);
-        if show["fx"].get(&id).is_none() { report.push(format!("{where_}: chase {} not imported", jstr(&a["chase"]))); return None; }
+        if show["effects"].get(&id).is_none() { report.push(format!("{where_}: chase {} not imported", jstr(&a["chase"]))); return None; }
         return Some(json!({ "op": "fx", "space": a["space"], "fx": id, "on": true }));
     }
     if truthy(&a["space"]) && truthy(&a["stopChase"]) { return Some(json!({ "op": "fx", "space": a["space"], "fx": "all", "on": false })); }
