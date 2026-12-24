@@ -21,17 +21,39 @@ on:
         description: 'Sign with a throwaway self-signed certificate, to test the signing step without a real one'
         type: boolean
         default: false
+      skip_mac:
+        description: 'Leave the Mac jobs out (no .dmg, no Mac engine binary). A tag push cannot take inputs: set the repository variable RELEASE_SKIP_MAC to 1 instead'
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
+  plan:
+    # Mac runners can sit in the queue for hours. RELEASE_SKIP_MAC=1 (repository variable) or the skip_mac input drops them.
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.p.outputs.mac }}
+      engines: ${{ steps.p.outputs.engines }}
+    steps:
+      - id: p
+        env:
+          SKIP: ${{ inputs.skip_mac == true || vars.RELEASE_SKIP_MAC == '1' }}
+        run: |
+          base='{"os":"ubuntu-latest","name":"linux-x64"},{"os":"windows-latest","name":"windows-x64"}'
+          if [ "$SKIP" = "true" ]; then
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+            echo "engines=[$base]" >> "$GITHUB_OUTPUT"
+            echo "Mac jobs skipped for this run"
+          else
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+            echo "engines=[$base,{\"os\":\"macos-15\",\"name\":\"mac-arm64\"}]" >> "$GITHUB_OUTPUT"
+          fi
   engine:
+    needs: [plan]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, name: linux-x64 }
-          - { os: macos-15, name: mac-arm64 }
-          - { os: windows-latest, name: windows-x64 }
+        include: ${{ fromJSON(needs.plan.outputs.engines) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -174,6 +196,8 @@ jobs:
             dist/*-setup.exe
             dist/*-portable.zip
   mac-app:
+    needs: [plan]
+    if: needs.plan.outputs.mac == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -267,6 +291,8 @@ jobs:
           fi
   checksums:
     needs: [engine, windows-app, mac-app, docker]
+    # mac-app may be skipped on purpose (plan); anything else must have succeeded.
+    if: ${{ !cancelled() && needs.engine.result == 'success' && needs.windows-app.result == 'success' && needs.docker.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.mac-app.result) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
