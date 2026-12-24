@@ -36,6 +36,7 @@
 - Dockerfile: build arg `CARGO_FEATURES` (default empty). `CARGO_FEATURES=dev-tools` puts DEV NOTES in the image.
 
 ### Operator
+- Stream Deck: ALERT JUMP trigger file (surface to alert page on `attn`). HOLD guard per key (Companion press-and-hold, default 1 s on BLACKOUT and OUTPUT KILL), ALERT key (flashes on output killed or pair alert), new Companion variables (`<space>_state`, `_fading`, `_fade_ms`, `any_*`, `attn`, `attn_text`). docs/STREAM-DECK.md.
 - Command line: `CP`, `IP`, `PR` take a palette name as well as a number (`GROUP keys CP warm`); `PALETTE n` finds the one palette with that number; `NO CP 3 · IP 3 EXISTS` when the number is in another kind.
 - Phone: SETTINGS, SHOW FILE and LABS are gone from the TOOLS menu, and setup pages do not open there (links, `PAGE` jumps, bookmarks). A phone has RUN only.
 - Clicking off an edited row or form (TRIGGERS, TSL, SPACES, PATCH fixture, KIOSKS, DECK, recipes) asks "Discard unsaved changes?": KEEP EDITING, DISCARD or SAVE (also on leaving a page). An invalid entry that fails SAVE returns to the field. Moving inside the form, to its own SAVE bar, the command line or the top bar does not ask.

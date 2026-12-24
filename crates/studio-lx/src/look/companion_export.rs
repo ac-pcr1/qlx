@@ -1,7 +1,7 @@
 //! Bitfocus Companion import files for Stream Deck layouts. Port of `src/look/companion-export.js`; the files are
 //! the same (Companion 4.3 page format, version 12) apart from the random ids.
 
-use super::deck::{enc, key_label, key_query, model};
+use super::deck::{enc, key_hold, key_label, key_query, model};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -17,6 +17,9 @@ const BLACK: u32 = 0;
 const OFF_BG: u32 = 0x1b2026;
 const PAIR_OK: u32 = 0x2fd17c;
 const PAIR_DOWN: u32 = 0xe5383b;
+const ALERT_DIM: u32 = 0x5a1214;
+/// Flash phase: on for even seconds. `$(internal:time_s)` changes each second, so the key re-draws without a poll.
+const FLASH: &str = "$(internal:time_s) % 2 == 0";
 
 /// (url, state, n, miss) variable names of copy A / B.
 fn pv(l: char) -> (&'static str, &'static str, &'static str, &'static str) {
@@ -125,10 +128,17 @@ fn lit_feedback(ids: &mut Ids, bg: u32, expr: &str) -> Value {
         "isInverted": { "isExpression": false, "value": false }, "style": { "bgcolor": bg, "color": BLACK } })
 }
 
-struct Steps { down: Vec<Value>, up: Vec<Value>, left: Vec<Value>, right: Vec<Value> }
+fn flash_feedback(ids: &mut Ids, bg: u32, expr: &str) -> Value {
+    json!({ "id": ids.next(), "type": "feedback", "definitionId": "check_expression", "connectionId": "internal",
+        "options": { "expression": { "isExpression": false, "value": expr } },
+        "isInverted": { "isExpression": false, "value": false }, "style": { "bgcolor": bg, "color": WHITE } })
+}
+
+struct Steps { down: Vec<Value>, up: Vec<Value>, left: Vec<Value>, right: Vec<Value>, hold: u32 }
 fn button(text: &str, bg: u32, st: Steps, feedbacks: Vec<Value>, rotary: bool, text_expr: bool) -> Value {
     let mut sets = Map::new();
-    sets.insert("down".into(), json!(st.down));
+    // Hold guard: the press runs after `hold` ms held, released earlier does nothing. Companion names that set by its ms.
+    if st.hold > 0 { sets.insert("down".into(), json!([])); sets.insert(st.hold.to_string(), json!(st.down)); } else { sets.insert("down".into(), json!(st.down)); }
     sets.insert("up".into(), json!(st.up));
     if rotary { sets.insert("rotate_left".into(), json!(st.left)); sets.insert("rotate_right".into(), json!(st.right)); }
     json!({
@@ -139,7 +149,7 @@ fn button(text: &str, bg: u32, st: Steps, feedbacks: Vec<Value>, rotary: bool, t
         "localVariables": [],
     })
 }
-fn steps(down: Vec<Value>, up: Vec<Value>) -> Steps { Steps { down, up, left: vec![], right: vec![] } }
+fn steps(down: Vec<Value>, up: Vec<Value>) -> Steps { Steps { down, up, left: vec![], right: vec![], hold: 0 } }
 
 fn connection(base: &str) -> Value {
     json!({ CONNECTION: { "label": CONNECTION, "moduleId": "generic-http", "enabled": true, "sortOrder": 0, "isFirstInit": false, "lastUpgradeIndex": 2,
@@ -175,14 +185,24 @@ fn page_content(doc: &Value, deck_id: &str, d: &Value, n: usize, o: &Opts, ids: 
             let r = refresh(ids, o);
             let f1 = lit_feedback(ids, PAIR_OK, &format!("{st}[\"pair_on\"] == 1 && {st}[\"pair_peer_ok\"] == 1"));
             let f2 = lit_feedback(ids, PAIR_DOWN, &format!("{st}[\"pair_on\"] == 1 && {st}[\"pair_peer_ok\"] != 1"));
-            button(&format!("{st}[\"pair_text\"] ?? {}", s(&text)), bg, steps(vec![r], vec![]), vec![f1, f2], false, true)
+            let f3 = flash_feedback(ids, ALERT_DIM, &format!("{st}[\"pair_alert\"] == 1 && !({FLASH})"));
+            button(&format!("{st}[\"pair_text\"] ?? {}", s(&text)), bg, steps(vec![r], vec![]), vec![f1, f2, f3], false, true)
+        } else if kd == "alert" {
+            // Any alert: pair trouble, output killed or off. Flashes while on, shows the reason. Press = refresh only.
+            let st = cv(STATE_VAR);
+            let r = refresh(ids, o);
+            let f1 = flash_feedback(ids, PAIR_DOWN, &format!("{st}[\"attn\"] == 1 && {FLASH}"));
+            let f2 = flash_feedback(ids, ALERT_DIM, &format!("{st}[\"attn\"] == 1 && !({FLASH})"));
+            button(&format!("{st}[\"attn\"] == 1 ? {st}[\"attn_text\"] : \"OK\""), bg, steps(vec![r], vec![]), vec![f1, f2], false, true)
         } else {
             let kq = key_query(key);
             let url = at(o, &format!("/api/deck/press?deck={}&page={n}&key={k}&v={}{}", enc(deck_id), super::deck::layout_rev(d), if kq.is_empty() { String::new() } else { format!("&{kq}") }));
             let press = http_get(ids, &url, o, "");
             let up = refresh(ids, o);
             let fb = match lit_var(key) { Some(v) => vec![lit_feedback(ids, lit_color(kd), &format!("{}[{}] == 1", cv(STATE_VAR), s(&v)))], None => vec![] };
-            button(&text, bg, steps(vec![press], vec![up]), fb, false, false)
+            let mut stp = steps(vec![press], vec![up]);
+            stp.hold = key_hold(key);
+            button(&text, bg, stp, fb, false, false)
         };
         controls.entry(pos.0).or_default().insert(pos.1, c);
     }
@@ -195,7 +215,7 @@ fn page_content(doc: &Value, deck_id: &str, d: &Value, n: usize, o: &Opts, ids: 
         let up = vec![refresh(ids, o)];
         let left = vec![http_get(ids, &format!("{dial}&step=-1"), o, "")];
         let right = vec![http_get(ids, &format!("{dial}&step=1"), o, "")];
-        controls.entry(pos.0).or_default().insert(pos.1, button(&format!("{name}\\nLOOKS"), OFF_BG, Steps { down, up, left, right }, vec![], true, false));
+        controls.entry(pos.0).or_default().insert(pos.1, button(&format!("{name}\\nLOOKS"), OFF_BG, Steps { down, up, left, right, hold: 0 }, vec![], true, false));
     }
     let ctl: Map<String, Value> = controls.into_iter().map(|(r, row)| (r.to_string(), Value::Object(row.into_iter().map(|(c, v)| (c.to_string(), v)).collect()))).collect();
     let name = page["name"].as_str().filter(|x| !x.is_empty()).map(String::from).unwrap_or_else(|| format!("{} {}", d["name"].as_str().filter(|x| !x.is_empty()).unwrap_or(deck_id), n + 1));
@@ -219,6 +239,28 @@ fn poll_triggers(o: &Opts, ids: &mut Ids) -> Value {
 pub fn poll_export(o: &Opts) -> Value {
     let mut ids = Ids;
     json!({ "version": 12, "type": "trigger_list", "companionBuild": o.build, "triggers": poll_triggers(o, &mut ids), "instances": connection(&base_url(o)) })
+}
+
+/// Optional trigger file: jump a surface to an alert page when `attn` goes on, and (if `back` is given) back when it clears.
+/// `surface` is Companion's surface id (Surfaces tab), pages are 1-based Companion pages.
+pub fn alert_jump_export(o: &Opts, surface: &str, page: u32, back: Option<u32>) -> Value {
+    let mut ids = Ids;
+    let tid = ids.next();
+    let jump = |ids: &mut Ids, p: u32| json!({ "id": ids.next(), "type": "action", "definitionId": "set_page", "connectionId": "internal",
+        "options": { "surfaceId": { "isExpression": false, "value": surface }, "page": { "isExpression": false, "value": p.to_string() } } });
+    let expr = format!("{}[\"attn\"] == 1", cv(STATE_VAR));
+    let cond = json!({ "id": ids.next(), "type": "feedback", "definitionId": "check_expression", "connectionId": "internal",
+        "options": { "expression": { "isExpression": false, "value": expr } }, "isInverted": { "isExpression": false, "value": false } });
+    let ev = |ids: &mut Ids, t: &str| json!({ "id": ids.next(), "type": t, "enabled": true, "options": {} });
+    let mut triggers = Map::new();
+    triggers.insert(tid, json!({ "type": "trigger", "options": { "name": "QLX ALERT JUMP", "enabled": true, "sortOrder": 1 },
+        "actions": [jump(&mut ids, page)], "condition": [cond.clone()], "events": [ev(&mut ids, "condition_true")], "localVariables": [] }));
+    if let Some(b) = back {
+        let tid2 = ids.next();
+        triggers.insert(tid2, json!({ "type": "trigger", "options": { "name": "QLX ALERT CLEAR", "enabled": true, "sortOrder": 2 },
+            "actions": [jump(&mut ids, b)], "condition": [cond], "events": [ev(&mut ids, "condition_false")], "localVariables": [] }));
+    }
+    json!({ "version": 12, "type": "trigger_list", "companionBuild": o.build, "triggers": Value::Object(triggers), "instances": connection(&base_url(o)) })
 }
 
 pub fn deck_export(doc: &Value, deck_id: &str, d: &Value, o: &Opts) -> Result<Value, String> {
@@ -280,7 +322,7 @@ pub fn sheet(doc: &Value, id: &str, d: &Value, base: &str) -> String {
             let Some(key) = p["keys"].get(k.to_string()).filter(|x| !x.is_null()) else { continue };
             let kq = key_query(key);
             let kd = key["do"].as_str().unwrap_or("");
-            let press = if kd == "page" { format!("Companion: go to page {}", key["page"].as_i64().unwrap_or(-1) + 1) } else { format!("`{base}/api/deck/press?deck={id}&page={n}&key={k}&v={}{}`", super::deck::layout_rev(d), if kq.is_empty() { String::new() } else { format!("&{kq}") }) };
+            let press = if kd == "alert" { "none (refresh)".to_string() } else if kd == "page" { format!("Companion: go to page {}", key["page"].as_i64().unwrap_or(-1) + 1) } else { format!("`{base}/api/deck/press?deck={id}&page={n}&key={k}&v={}{}`", super::deck::layout_rev(d), if kq.is_empty() { String::new() } else { format!("&{kq}") }) };
             let lit = match kd {
                 "look" | "overlay" | "fx" | "rec" => lit_var(key).unwrap_or_default(),
                 "onair" | "blackout" | "safe" => lit_var(key).unwrap_or_default(),
@@ -288,6 +330,7 @@ pub fn sheet(doc: &Value, id: &str, d: &Value, base: &str) -> String {
                 "handover" => "pair_armed".into(),
                 "pair" => "pair_peer_ok".into(),
                 "output" => "out_killed".into(),
+                "alert" => "attn".into(),
                 _ => String::new(),
             };
             l.push(format!("| {} | {} | {} | {press} | {} |", k / cols + 1, k % cols + 1, key_label(doc, key).to_uppercase(), if lit.is_empty() { String::new() } else { format!("`$(generic:{lit})` = 1") }));

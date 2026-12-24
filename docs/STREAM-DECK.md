@@ -61,6 +61,37 @@ To move a deck to another server later, change only the `qlx` connection's Base 
 
 Key action `output` (`do=output`, no space). Press: STOP sending (same as OUTPUT > KILL STOP). Press again: RELEASE. Lit from `out_killed` = 1. Operator level, logged as the deck; the panel's KILL still needs the Setup PIN. Hold guard and red `▼ OUTPUT KILLED` style are in the Companion file, not the server.
 
+## State variables
+
+`GET /api/companion`, read in Companion as `$(custom:qlx)["name"]`. Space ids are the show's (`main_state`).
+
+| Variable | Value |
+|---|---|
+| `<space>_state` | `SAFE` > `BLACKOUT` > `FADE` > `MANUAL` > `ON AIR` > `LOOK` > `HOME` |
+| `<space>_fading`, `<space>_fade_ms` | 0/1, ms left in the look fade |
+| `<space>_manual_on`, `<space>_prog_on` | 0/1, manual or programmer has content |
+| `any_onair`, `any_blackout`, `any_safe`, `any_fx`, `any_fading` | 0/1, any space |
+| `attn`, `attn_text` | 0/1, reason. On for output killed or `pair_alert`. OUTPUT OFF is not an alert |
+
+The per-space variables from before (`_look`, `_onair`, `_gm`, `_fx`, ...) are unchanged.
+
+## HOLD guard
+
+Key field `hold`, 200 to 3000 ms (SETTINGS > SHOW > DECKS > key > HOLD). The Companion file puts the press in a
+press-and-hold set: released early does nothing, held that long fires. Default 1 s for BLACKOUT and OUTPUT KILL, on press for the rest; `hold: 0` sets a key to on press. Export and import keep it.
+The server doesn't enforce it: a key without it fires on press. Not tested on a real deck.
+
+## ALERT key
+
+Key action `alert`. Text is `attn_text` or `OK`. While `attn` = 1 it flashes red and dark red once a second
+(`$(internal:time_s)`), and the PAIR key flashes dark red on `pair_alert`. Press only refreshes.
+
+## ALERT JUMP trigger
+
+DECKS > ⋯ > COMPANION ALERT JUMP TRIGGER… asks for the Companion surface id (Surfaces tab), the alert page and an optional
+back page, and downloads a trigger file (`/api/deck/companion-alert-jump?surface=&page=&back=`). Import it as a trigger
+list. Trigger QLX ALERT JUMP sets that surface to the alert page when `attn` goes on; QLX ALERT CLEAR (only with `back`)
+returns it when `attn` clears. Put an ALERT key on the alert page. Needs the tally poll.
 ## Keys that don't match the show
 
 Every key in an export carries `v=<layout stamp>`: a hash of what the deck's keys do (action, look or space, page jump, command
