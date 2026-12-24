@@ -188,6 +188,19 @@ test('the show chip follows a renamed show', async T => {
 });
 
 // ---------- EDIT ----------
+test('talent: FIND keeps the keys', async T => {
+  await T.open('edit', 'talent');
+  $('.talfind input').focus(); await type('mike', 170); await sleep(100);
+  must($('.talfind input').value === 'mike' && !$('#cmdline').value, `FIND holds "${$('.talfind input').value}", the command line "${$('#cmdline').value}"`);
+  must($$('.talrow').length === 1, 'FIND does not narrow the list');
+});
+test('talent: a trim drag is kept', async T => {
+  await T.open('edit', 'talent');
+  await press(button('MIKE', $('#tallist')));
+  await drag($('input[aria-label="fill trim"]'), [2, 5, 8, 11, 14, 17, 20, 23]); await sleep(900);
+  const saved = (await T.doc()).talent.mike.trims.fill;
+  must(saved === 23 && Number($('input[aria-label="fill trim"]').value) === 23, `dragged to 23, saved ${saved}, shows ${$('input[aria-label="fill trim"]').value}`);
+});
 test('recordings: SAVE from the leave question saves and leaves', async T => {
   await T.open('edit', 'recordings');
   await press($('[data-recording="r1"]')); await sleep(100);
