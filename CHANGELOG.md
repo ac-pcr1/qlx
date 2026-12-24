@@ -27,6 +27,7 @@
 
 ### Development
 - DEV NOTES (Cargo feature `dev-tools`, off by default): NOTE button / `NOTE text` saves panel image, state and text to `.dev-notes/inbox`; `/fix-notes` works through them. LABS > DEV NOTES. See docs/DEV-NOTES.md.
+- Dockerfile: build arg `CARGO_FEATURES` (default empty). `CARGO_FEATURES=dev-tools` puts DEV NOTES in the image.
 
 ### Operator
 - Phone: SETTINGS, SHOW FILE and LABS are gone from the TOOLS menu, and setup pages do not open there (links, `PAGE` jumps, bookmarks). A phone has RUN only.
