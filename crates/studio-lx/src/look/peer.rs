@@ -94,8 +94,10 @@ struct Core {
     instance: String,
     s: Settings,
     term: i64,
+    /// Times in `PairRun::mono` milliseconds, so a wall-clock step (NTP) is not mistaken for a silent leader.
     started_at: f64,
     last_peer_ok: Option<f64>,
+    last_eval: f64,
     peer: Peer,
     polling: bool,
     takeovers: u64,
@@ -115,6 +117,7 @@ pub struct PairRun {
     env: Arc<dyn Env>,
     link: Arc<dyn Link>,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    born: std::time::Instant,
     pub cfg: Value,
     pub copy_error: Mutex<Option<String>>,
 }
@@ -125,12 +128,11 @@ impl PairRun {
     pub fn start(cfg: Value, instance: String, start_as_leader: bool, env: Arc<dyn Env>, link: Arc<dyn Link>) -> Arc<PairRun> {
         let node = cfg["node"].as_str().unwrap_or("A").to_uppercase();
         let s = Settings::new(cfg["pollMs"].as_f64().unwrap_or(200.0), cfg["failoverMs"].as_f64().unwrap_or(1500.0));
-        let now = env.now();
         let p = Arc::new(PairRun {
-            core: Mutex::new(Core { rank: rank_of(&node), node, station: "qlx".into(), instance, s, term: 0, started_at: now, last_peer_ok: None, peer: Peer::default(),
+            core: Mutex::new(Core { rank: rank_of(&node), node, station: "qlx".into(), instance, s, term: 0, started_at: 0.0, last_peer_ok: None, last_eval: 0.0, peer: Peer::default(),
                 polling: false, takeovers: 0, self_seen: false, forward_due: false, start_as_leader, role_init: false, wire_hold: false }),
             q: Arc::new(Mutex::new(Queues::default())), public: Arc::new(Pub::default()),
-            role: Arc::new(AtomicU8::new(ROLE_SYNCING)), env, link, stop: Arc::new(Default::default()), cfg, copy_error: Mutex::new(None),
+            role: Arc::new(AtomicU8::new(ROLE_SYNCING)), env, link, stop: Arc::new(Default::default()), born: std::time::Instant::now(), cfg, copy_error: Mutex::new(None),
         });
         {
             let mut c = p.core.lock().unwrap();
@@ -145,6 +147,7 @@ impl PairRun {
         p
     }
 
+    fn mono(&self) -> f64 { self.born.elapsed().as_secs_f64() * 1000.0 }
     pub fn close(&self) { self.stop.store(true, Ordering::SeqCst); }
     pub fn role(&self) -> u8 { self.role.load(Ordering::SeqCst) }
     pub fn leading(&self) -> bool { self.role() == ROLE_LEADER }
@@ -180,7 +183,7 @@ impl PairRun {
 
     fn publish(&self, c: &Core) {
         let role = self.role();
-        let now = self.env.now();
+        let now = self.mono();
         let leader = if role == ROLE_LEADER { Some(c.node.clone()) } else if c.peer.role.as_deref() == Some("leader") { c.peer.node.clone() } else { None };
         *self.public.leader_letter.lock().unwrap() = leader.clone();
         let pending = self.q.lock().unwrap().pending.len();
@@ -203,7 +206,7 @@ impl PairRun {
             c.polling = true;
             let report: Vec<u64> = std::mem::take(&mut self.q.lock().unwrap().to_report);
             (json!({ "station": c.station, "node": c.node, "rank": c.rank, "term": c.term, "role": role_name(self.role()), "looksTag": self.env.looks_tag(), "matched": report, "instance": c.instance }),
-             self.env.now(), c.s.failover_ms)
+             self.mono(), c.s.failover_ms)
         };
         let reported: Vec<u64> = body["matched"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).collect()).unwrap_or_default();
         let _ = fail_ms;
@@ -211,7 +214,7 @@ impl PairRun {
         let mut c = self.core.lock().unwrap();
         c.polling = false;
         match r {
-            Ok(resp) => { let rtt = (self.env.now() - t0) as i64; self.on_answer(&mut c, &resp, rtt); }
+            Ok(resp) => { let rtt = (self.mono() - t0) as i64; self.on_answer(&mut c, &resp, rtt); }
             Err(e) => { c.peer.ok = false; c.peer.error = Some(e); let mut q = self.q.lock().unwrap(); let mut back = reported; back.append(&mut q.to_report); q.to_report = back; }
         }
         self.evaluate_locked(&mut c);
@@ -219,7 +222,7 @@ impl PairRun {
     }
 
     fn on_answer(&self, c: &mut Core, resp: &Value, rtt: i64) {
-        let now = self.env.now();
+        let now = self.mono();
         if resp.get("station").and_then(|s| s.as_str()).map_or(false, |s| s != c.station) {
             c.peer.ok = false;
             c.peer.error = Some(format!("The other copy runs the {} station file, not {}. Check --peer.", resp["station"].as_str().unwrap_or(""), c.station));
@@ -253,7 +256,7 @@ impl PairRun {
             _ => {
                 if rrole.as_deref() == Some("leader") {
                     self.follow(c, resp);
-                    self.reconcile(resp.get("recent").and_then(|r| r.as_array()).cloned().unwrap_or_default(), now, c);
+                    self.reconcile(resp.get("recent").and_then(|r| r.as_array()).cloned().unwrap_or_default(), self.env.now(), c);
                     c.forward_due = true;
                 } else if rrole.as_deref() == Some("syncing") { self.lead(c, &format!("leader {pn} restarted and is syncing")); }
                 else if rrole.as_deref() == Some("follower") && c.rank < peer_rank { self.lead(c, "both copies following"); }
@@ -267,7 +270,14 @@ impl PairRun {
     }
 
     fn evaluate_locked(&self, c: &mut Core) {
-        let now = self.env.now();
+        let now = self.mono();
+        // This runs every 100 ms. A longer gap is this copy standing still (a slow show copy, a busy or paused machine),
+        // not the leader: it doesn't count as the leader's silence.
+        let gap = now - c.last_eval;
+        c.last_eval = now;
+        if gap > c.s.failover_ms / 2.0 {
+            if let Some(t) = c.last_peer_ok.as_mut() { *t = (*t + gap).min(now); }
+        }
         match self.role() {
             ROLE_SYNCING => {
                 let quiet = c.last_peer_ok.map_or(true, |t| now - t >= c.s.failover_ms);
@@ -498,7 +508,7 @@ impl PairRun {
                 c.term = term;
                 let pn = c.peer.node.clone().unwrap_or_default();
                 self.set_role(&mut c, ROLE_FOLLOWER, &format!("handed over to {pn} by {by}"), true);
-                c.last_peer_ok = Some(self.env.now());
+                c.last_peer_ok = Some(self.mono());
                 json!({ "ok": true, "leader": pn, "term": term })
             }
             Ok(_) => json!({ "ok": false, "message": "The other copy refused the handover." }),
@@ -644,5 +654,85 @@ mod wire_tests {
         r.b_sees_a.store(false, SeqCst);
         assert!(wait(|| r.b.role() == ROLE_LEADER, 3000));
         r.b.close();
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    //! One copy against a scripted peer: late answers, stalls, one-way links and commands caught by a takeover.
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::SeqCst};
+
+    type Peer = Box<dyn Fn(&Value) -> Result<Value, String> + Send + Sync>;
+    #[derive(Default)]
+    struct T { jump: AtomicI64, import_ms: AtomicU64, seq: AtomicI64, ran: Mutex<Vec<String>>, logged: Mutex<Vec<String>> }
+    struct E(Arc<T>);
+    impl Env for E {
+        fn now(&self) -> f64 { crate::util::now_ms() + self.0.jump.load(SeqCst) as f64 }
+        fn log(&self, t: &str, _d: Value) { self.0.logged.lock().unwrap().push(t.into()); }
+        fn looks_tag(&self) -> String { "t".into() }
+        fn export_state(&self, _w: bool) -> Value { json!({}) }
+        fn import_state(&self, _s: &Value) { std::thread::sleep(Duration::from_millis(self.0.import_ms.swap(0, SeqCst))); }
+        fn exec(&self, e: &Value) -> Value { self.0.ran.lock().unwrap().push(e["input"].as_str().unwrap_or("").into()); json!({ "ok": true }) }
+        fn on_role(&self, _r: &str, _p: Option<&str>, _w: &str) {}
+        fn on_self(&self) {}
+    }
+    struct L { sync: Peer, apply: Peer, promote: Peer }
+    impl Link for L {
+        fn sync(&self, b: &Value) -> Result<Value, String> { (self.sync)(b) }
+        fn apply(&self, b: &Value) -> Result<Value, String> { (self.apply)(b) }
+        fn promote(&self, b: &Value) -> Result<Value, String> { (self.promote)(b) }
+        fn post(&self, _p: &str, _b: &Value, _ms: u64) -> Result<Value, String> { Err("n/a".into()) }
+    }
+    fn none() -> Peer { Box::new(|_| Err("down".into())) }
+    fn start(node: &str, lead: bool, t: &Arc<T>, l: L) -> Arc<PairRun> {
+        PairRun::start(json!({ "node": node, "pollMs": 50, "failoverMs": 500, "priorityOffset": 10, "peer": "x" }), format!("i{node}"), lead, Arc::new(E(t.clone())), Arc::new(l))
+    }
+    fn says(node: &str, role: &str, term: i64) -> Value {
+        json!({ "station": "qlx", "node": node, "rank": rank_of(node), "role": role, "term": term, "instance": format!("i{node}"), "snapshot": {} })
+    }
+    fn wait(f: impl Fn() -> bool, ms: u64) -> bool {
+        let t = std::time::Instant::now();
+        while t.elapsed().as_millis() < ms as u128 { if f() { return true; } std::thread::sleep(Duration::from_millis(5)); }
+        f()
+    }
+    fn follower(t: &Arc<T>) -> Arc<PairRun> {
+        let b = start("B", false, t, L { sync: Box::new(|_| Ok(says("A", "leader", 1))), apply: none(), promote: none() });
+        assert!(wait(|| b.role() == ROLE_FOLLOWER, 3000));
+        b
+    }
+
+    #[test]
+    fn a_slow_show_copy_does_not_take_the_lead() {
+        let t = Arc::new(T::default());
+        let b = follower(&t);
+        t.import_ms.store(900, SeqCst); // the copy takes longer than failoverMs; the leader answers all along
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!((b.role(), b.status()["takeovers"].as_u64()), (ROLE_FOLLOWER, Some(0)));
+        b.close();
+    }
+
+    #[test]
+    fn a_stalled_follower_does_not_take_the_lead() {
+        let t = Arc::new(T::default());
+        let b = follower(&t);
+        for _ in 0..6 {
+            { let _c = b.core.lock().unwrap(); std::thread::sleep(Duration::from_millis(700)); }
+            std::thread::sleep(Duration::from_millis(150));
+            assert_eq!(b.role(), ROLE_FOLLOWER);
+        }
+        b.close();
+    }
+
+    #[test]
+    fn a_clock_step_does_not_take_the_lead() {
+        let t = Arc::new(T::default());
+        let b = follower(&t);
+        for _ in 0..10 {
+            t.jump.fetch_add(5000, SeqCst);
+            std::thread::sleep(Duration::from_millis(130));
+            assert_eq!(b.role(), ROLE_FOLLOWER);
+        }
+        b.close();
     }
 }
