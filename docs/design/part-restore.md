@@ -1,10 +1,10 @@
 # Restore and merge by part
 
-Status: built (core, RENAME and auto-include). EXPORT PART is not built. Where the code showed the first draft wrong, this page now says what the code does; see Changed while building.
+Status: built (core, RENAME, auto-include and EXPORT PART). Where the code showed the first draft wrong, this page now says what the code does; see Changed while building.
 
 ## Goal
 
-Take the live show and bring in only chosen parts of another show: its patch, its looks, its palettes, and so on. Everything not chosen stays as is. Sources: a HISTORY copy, a BACKUP, or a `.qlx.json` file. The reverse (put the live show's part into an older copy) is SAVE AS after a part restore, or EXPORT PART (below).
+Take the live show and bring in only chosen parts of another show: its patch, its looks, its palettes, and so on. Everything not chosen stays as is. Sources: a HISTORY copy, a BACKUP, or a `.qlx.json` file. The reverse (put the live show's part into an older copy) is SAVE AS after a part restore. EXPORT PART writes chosen parts of the live show to a file.
 
 ## What exists
 
@@ -82,6 +82,7 @@ RESTORE <PART>[,<PART>] FROM <HISTORY n|BACKUP n|FILE [name]> [MERGE|REPLACE] [K
 RESTORE ADD|DROP|MERGE|REPLACE <PART>
 RESTORE KEEP|SOURCE|RENAME <PART> [id]
 RESTORE DEPS ON|OFF
+EXPORT PART [<PART>,..]
 APPLY        (APPLY! skips the question)
 CANCEL
 PAGE RESTORE
@@ -92,6 +93,14 @@ PAGE RESTORE
 ## UI
 
 SHOW page, panel RESTORE PART above HISTORY. PART… on each HISTORY and BACKUPS row, PART FROM FILE… in the panel. Picks stay through page changes until APPLY or CANCEL.
+
+## Export Part
+
+`GET /api/part/export?parts=looks,presets` (section ids, Setup PIN) downloads `<show>-part-<parts>.qlx.json`: a show file that holds the chosen parts and what they point at, so it loads by itself. `_part` lists the chosen parts.
+
+- Reading that file ticks those parts. A section that is there only because a part needs it reads NEEDED ONLY and refuses REPLACE, so it can't delete the rest of the live section.
+- An old effect (`fx`, `effectsBus`) that a trigger or kiosk still names goes along, and stays a warning.
+- Panel: EXPORT PART… on the RESTORE PART panel, PART… in the EXPORT dialog, or `EXPORT PART [<PART>,..]`.
 
 ## Changed while building
 
@@ -113,10 +122,6 @@ Not restorable by part: accounts, PIN, pair key, settings files, recordings, tal
 2. New separate engine for part restore. Duplicates merge, review and undo. Rejected.
 3. Whole-show open then copy parts out by hand. Current workaround. No safety, no diff. Rejected.
 
-## Later
-
-- EXPORT PART: write chosen sections to a `.qlx.json`.
-
 ## Tests
 
-`crates/studio-lx/src/look/part_tests.rs`: each mode and choice, RENAME references, dependencies, overlaps, refusals, and on a running server: output and the up look unchanged through apply and undo, undo returning the exact prior document, the HISTORY copy, HISTORY / BACKUP / file sources, the Setup PIN.
+`crates/studio-lx/src/look/part_tests.rs`: each mode and choice, RENAME references, dependencies, overlaps, refusals, and on a running server: output and the up look unchanged through apply and undo, undo returning the exact prior document, the HISTORY copy, HISTORY / BACKUP / file sources, the Setup PIN. Export: every part loads by itself and reads back.

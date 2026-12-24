@@ -785,6 +785,7 @@ dialog.show-io .iopick{gap:8px;margin-top:10px;flex-wrap:wrap}
 .imptab{margin:4px 0 10px}
 .parttab td:nth-child(5),.parttab th:nth-child(5),.parttab td:nth-child(6),.parttab th:nth-child(6){width:170px}
 .partclash{max-height:240px}
+.part-export label.chk{display:flex;margin:4px 0}
 .showpart .imperr,.showpart .impwarn{margin:6px 0}
 .imptab td,.imptab th{width:96px}
 .imptab td:nth-child(1),.imptab th:nth-child(1){width:28px}

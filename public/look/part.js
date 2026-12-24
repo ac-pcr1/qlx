@@ -5,7 +5,9 @@
 // Command line, the same actions:
 //   RESTORE <PART>[,<PART>] FROM <HISTORY n|BACKUP n|FILE [name]> [MERGE|REPLACE] [KEEP|SOURCE|RENAME] [NODEPS]
 //   then RESTORE ADD|DROP|MERGE|REPLACE <PART> · RESTORE KEEP|SOURCE|RENAME <PART> [id] · RESTORE DEPS ON|OFF
-//   APPLY (APPLY! skips the question) · CANCEL · PAGE RESTORE
+//   APPLY (APPLY! skips the question) · CANCEL · PAGE RESTORE · EXPORT PART [<PART>[,<PART>]]
+//
+// EXPORT PART writes chosen parts of the live show, and what they point at, to a show file this panel reads.
 (() => {
   const Q = window.QLX;
   if (!Q) return;
@@ -61,7 +63,10 @@
     // the header and the question name a copy by its time and reason, not by its file name
     const named = sources?.[request.from]?.find(x => x.file === request.file)?.text;
     src = { ...r, title: named ? `${U(request.from)} · ${named}` : U(r.label) };
+    // a part file starts with what it was written for ticked
+    for (const id of r.part || []) pick(id).on = true;
     draw();
+    if (ticked().length) review();
     el?.scrollIntoView?.({ block: 'nearest' });
     return r;
   }
@@ -135,6 +140,26 @@
     chooser.click();
   }
 
+  // ---------- export ----------
+  const write = parts => Q.files.save({ what: 'EXPORT PART', name: '', url: `/api/part/export?parts=${parts.join(',')}` });
+
+  async function exportDialog() {
+    const doc = await Q.call('GET', '/api/show');
+    const size = id => Object.entries(doc?.[id] || {}).filter(([k]) => !k.startsWith('_'))
+      .reduce((n, [, v]) => n + (id === 'triggers' ? Object.keys(v || {}).filter(k => !k.startsWith('_')).length : 1), 0);
+    const on = new Set();
+    const go = h('button', { type: 'button', class: 'act on', disabled: true, onclick: () => { d.close(); write(PARTS.map(p => p[0]).filter(id => on.has(id))); } }, 'EXPORT');
+    const d = h('dialog', { class: 'show-io part-export', 'aria-label': 'Export part' },
+      h('div', { class: 'hd' }, 'EXPORT PART'),
+      h('p', { class: 'dim m' }, 'PARTS OF THE LIVE SHOW AS A SHOW FILE, WITH WHAT THEY POINT AT. RESTORE PART LOADS IT.'),
+      PARTS.filter(([id]) => size(id)).map(([id, name]) => h('label', { class: 'chk' },
+        h('input', { type: 'checkbox', onchange: e => { e.target.checked ? on.add(id) : on.delete(id); go.disabled = !on.size; } }), ` ${name} · ${size(id)}`)),
+      h('menu', {}, go, h('button', { type: 'button', onclick: () => d.close() }, 'CANCEL')));
+    d.onclose = () => d.remove();
+    document.body.append(d);
+    d.showModal();
+  }
+
   // ---------- drawing ----------
   const select = (value, options, onchange, label) => h('select', { class: 'm', 'aria-label': label, onchange: e => onchange(e.target.value) },
     options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
@@ -146,7 +171,8 @@
       return select('', [['', `FROM ${name}…`], ...rows.map((x, i) => [x.file, `${name} ${i + 1} · ${x.text}`])], file => { if (file) read({ from: kind, file }); }, `Restore parts from ${name}`);
     };
     return h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
-      list('history'), list('backup'), h('button', { class: 'act', disabled: busy, onclick: fromFile }, 'PART FROM FILE…'));
+      list('history'), list('backup'), h('button', { class: 'act', disabled: busy, onclick: fromFile }, 'PART FROM FILE…'),
+      h('button', { class: 'act', title: 'Parts of the live show to a file', onclick: exportDialog }, 'EXPORT PART…'));
   }
 
   function partsTable() {
@@ -160,10 +186,11 @@
         const clash = Object.entries(CLASH).filter(([k]) => k !== 'rename' || !NO_RENAME.includes(s.id));
         return h('tr', { class: p.on ? '' : 'off' },
           h('td', {}, h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Restore ${s.name}`, checked: p.on, onchange: e => { p.on = e.target.checked; review(); } })),
-          h('td', { class: 'rowname' }, s.name, s.differs ? null : h('span', { class: 'dim m' }, ' · SAME')),
+          h('td', { class: 'rowname' }, s.name, s.neededOnly && s.source ? h('span', { class: 'dim m' }, ' · NEEDED ONLY') : s.differs ? null : h('span', { class: 'dim m' }, ' · SAME')),
           h('td', { class: 'm' }, String(s.source)), h('td', { class: 'm' }, String(s.live)),
           h('td', {}, h('div', { class: 'seg' }, [['merge', 'MERGE', 'Add and update; keep what only the live show has'], ['replace', 'REPLACE', 'The part becomes the source\'s; live-only items are removed']]
-            .map(([m, t, tip]) => h('button', { class: p.mode === m ? 'sel' : '', title: tip, onclick: () => { p.mode = m; p.on = true; review(); } }, t)))),
+            .map(([m, t, tip]) => h('button', { class: p.mode === m ? 'sel' : '', disabled: m === 'replace' && s.neededOnly, title: m === 'replace' && s.neededOnly ? 'This file holds only what its parts need' : tip,
+              onclick: () => { p.mode = m; p.on = true; review(); } }, t)))),
           h('td', {}, select(p.conflict, clash, v => { p.conflict = v; p.on = true; review(); }, `${s.name}: same id, different content`)),
           h('td', { class: 'add' }, num(s.id, 'added')), h('td', { class: 'chg' }, num(s.id, 'changed')), h('td', { class: 'del' }, num(s.id, 'removed')));
       }));
@@ -242,6 +269,12 @@
     const t = String(text || '').trim().replace(/\s+/g, ' ');
     const w = t.split(' '), W = w.map(U);
     if (W.join(' ') === 'PAGE RESTORE') return { kind: 'page' };
+    if (W[0] === 'EXPORT' && W[1] === 'PART') {
+      const names = w.slice(2).join(' ').split(/[\s,]+/).filter(Boolean);
+      const parts = names.map(partId);
+      if (parts.includes(null)) return { kind: 'bad', message: `NO PART ${U(names[parts.indexOf(null)])}` };
+      return { kind: 'export', parts };
+    }
     if (src && W.length === 1 && (W[0] === 'APPLY' || W[0] === 'APPLY!')) return { kind: 'apply', skip: W[0] === 'APPLY!' };
     if (src && t.toUpperCase() === 'CANCEL') return { kind: 'cancel' };
     if (W[0] !== 'RESTORE' || W.length < 2) return null;
@@ -295,6 +328,11 @@
     if (p.kind === 'bad' || p.kind === 'more') return { ok: false, message: p.message };
     if (p.kind === 'cancel') { cancel(); return { ok: true, message: 'CANCELLED' }; }
     if (p.kind === 'apply') return apply({ skip: p.skip });
+    if (p.kind === 'export') {
+      if (!p.parts.length) { exportDialog(); return { ok: true, message: 'TICK THE PARTS' }; }
+      const r = await write([...new Set(p.parts)]);
+      return { ok: r.ok, message: r.ok ? 'PART EXPORTED' : r.cancelled ? 'CANCELLED' : 'NOT EXPORTED' };
+    }
     await show();
     if (p.kind === 'stage') {
       let request;
@@ -310,6 +348,7 @@
       }
       const r = await read(request);
       if (!r.ok) return r;
+      picks = {}; // the line says which parts, whatever the file was written for
       for (const id of p.parts) picks[id] = { on: true, mode: p.mode, conflict: p.conflict === 'rename' && NO_RENAME.includes(id) ? 'live' : p.conflict };
       deps = p.deps;
     }
@@ -338,5 +377,5 @@
     return { ...r, echo, shown: true };
   }
 
-  Q.part = { line, check, from: (from, file) => read({ from, file }) };
+  Q.part = { line, check, exportDialog, from: (from, file) => read({ from, file }) };
 })();

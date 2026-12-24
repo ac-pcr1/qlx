@@ -38,6 +38,11 @@ pub struct Opts {
     deps: bool,
 }
 
+impl Opts {
+    /// Is this section picked with REPLACE?
+    pub fn replaces(&self, sect: &str) -> bool { self.picks.get(sect).is_some_and(|p| p.replace) }
+}
+
 fn section(s: &str) -> Option<&'static str> { SECTIONS.iter().copied().find(|x| *x == s) }
 
 /// `{ sections: { looks: { mode, conflict } }, items: { looks: { day: "rename" } }, deps: true }`. Anything not understood
@@ -246,13 +251,28 @@ fn resolve_kind(doc: &Value, kind: &'static str, id: &str) -> &'static str {
 
 fn exists(doc: &Value, kind: &'static str, id: &str) -> bool { item(doc, resolve_kind(doc, kind, id), id).is_some() }
 
+/// An effect from the old sections (`fx`, `effectsBus.recipes`): it does nothing, but a trigger or kiosk may still name it.
+fn retired<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
+    doc["fx"].get(id).or_else(|| doc["effectsBus"]["recipes"].get(id))
+}
+
+/// Carry the old effects `v` names from `from` into `to`, so the name stays a warning there and not an error.
+fn carry_retired(to: &mut Value, from: &Value, sect: &str, v: &Value) {
+    for (kind, id) in refs_of(sect, v) {
+        if kind != "effects" || item(to, kind, &id).is_some() || retired(to, &id).is_some() { continue; }
+        let Some(def) = retired(from, &id) else { continue };
+        if !to["fx"].is_object() { to["fx"] = json!({}); }
+        to["fx"][id.as_str()] = def.clone();
+    }
+}
+
 /// References to things `doc` does not hold.
 fn dangling(doc: &Value) -> Vec<(&'static str, String, &'static str, String)> {
     let mut out = vec![];
     for sect in SECTIONS {
         for (id, v) in items(doc, sect) {
             for (kind, to) in refs_of(sect, &v) {
-                if !exists(doc, kind, &to) { out.push((sect, id.clone(), kind, to)); }
+                if !exists(doc, kind, &to) && !(kind == "effects" && retired(doc, &to).is_some()) { out.push((sect, id.clone(), kind, to)); }
             }
         }
     }
@@ -358,6 +378,91 @@ fn overlaps(next: &Value, incoming: &HashSet<String>) -> Vec<Value> {
     out
 }
 
+// ---------------------------------------------------------------- export
+/// The sections a part file was written for (`_part`). The rest of such a file holds only what those need.
+pub fn part_of(doc: &Value) -> Option<Vec<&'static str>> {
+    doc["_part"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().and_then(section)).collect())
+}
+
+/// The picked sections of `cur` as a show file of their own, with what they point at so that it loads by itself.
+pub fn export(cur: &Value, picked: &[&str]) -> Result<Value, String> {
+    let mut chosen: Vec<&'static str> = vec![];
+    for p in picked {
+        let sect = section(p).ok_or_else(|| format!("NO SECTION {}", p.to_uppercase()))?;
+        if items(cur, sect).is_empty() { return Err(format!("NOTHING IN {}", word(sect))); }
+        if !chosen.contains(&sect) { chosen.push(sect); }
+    }
+    if chosen.is_empty() { return Err("PICK SECTIONS".into()); }
+    chosen.sort_by_key(|s| SECTIONS.iter().position(|x| x == s));
+
+    let mut keep: HashSet<(&'static str, String)> = HashSet::new();
+    let mut queue: Vec<(&'static str, String)> = chosen.iter().flat_map(|s| items(cur, s).into_iter().map(move |(id, _)| (*s, id))).collect();
+    let mut recordings = Map::new();
+    let home = cur["homePalette"].as_str();
+    loop {
+        while let Some((sect, id)) = queue.pop() {
+            let Some(v) = item(cur, sect, &id) else { continue };
+            if !keep.insert((sect, id.clone())) { continue; }
+            for (kind, to) in refs_of(sect, v) { queue.push((resolve_kind(cur, kind, &to), to)); }
+            // a space without a home palette of its own rests on the show's
+            if sect == "spaces" { if let Some(h) = home { queue.push(("presets", h.to_string())); } }
+            // a trigger or deck key that plays a recording needs its settings, and the space they name
+            for rec in recording_ids(sect, v) {
+                let def = &cur["recordings"][rec.as_str()];
+                if def.is_object() {
+                    if let Some(sp) = def["space"].as_str() { queue.push(("spaces", sp.to_string())); }
+                    recordings.insert(rec, def.clone());
+                }
+            }
+        }
+        // a show file needs a space, and nothing picked may point at one (fixture types alone)
+        if keep.iter().any(|(s, _)| *s == "spaces") { break; }
+        queue = items(cur, "spaces").into_iter().map(|(id, _)| ("spaces", id)).collect();
+        if queue.is_empty() { break; }
+    }
+
+    let names = chosen.iter().map(|s| word(s)).collect::<Vec<_>>().join(", ");
+    let name = cur["name"].as_str().unwrap_or("Untitled");
+    let mut out = json!({ "qlx": 1, "name": format!("{name} (PART: {names})"), "_part": chosen, "output": cur["output"],
+        "spaces": {}, "profiles": {}, "fixtures": {}, "groups": {}, "presets": {}, "looks": {}, "overlays": {}, "effects": {},
+        "triggers": { "gpi": {}, "rosstalk": {}, "closures": {} } });
+    if out["output"].is_null() { out.as_object_mut().unwrap().shift_remove("output"); }
+    for sect in SECTIONS {
+        for (id, v) in items(cur, sect) {
+            if keep.contains(&(sect, id.clone())) {
+                carry_retired(&mut out, cur, sect, &v);
+                put(&mut out, sect, &id, v);
+            }
+        }
+    }
+    if let Some(h) = home { if keep.contains(&("presets", h.to_string())) { out["homePalette"] = json!(h); } }
+    if !recordings.is_empty() { out["recordings"] = Value::Object(recordings); }
+    Ok(out)
+}
+
+fn recording_ids(sect: &str, v: &Value) -> Vec<String> {
+    fn commands(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| commands(x, out)),
+            Value::Object(m) => {
+                if let Some(r) = m.get("rec").and_then(Value::as_str) { out.push(r.to_string()); }
+                if let Some(x) = m.get("onOpen") { commands(x, out); }
+            }
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    if sect == "triggers" { commands(v, &mut out); }
+    if sect == "decks" {
+        for page in v["pages"].as_array().into_iter().flatten() {
+            for key in page["keys"].as_object().into_iter().flatten().map(|x| x.1) {
+                if key["do"] == "rec" { out.extend(key["id"].as_str().map(String::from)); }
+            }
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------- plan
 pub struct Plan { pub next: Value, pub report: Value }
 
@@ -414,7 +519,7 @@ pub fn plan(cur: &Value, src: &Value, o: &Opts) -> Plan {
     }
 
     // 3. What those need that the live show will not have.
-    let replaced = |sect: &str| o.picks.get(sect).map_or(false, |p| p.replace);
+    let replaced = |sect: &str| o.replaces(sect);
     let stays = |sect: &'static str, id: &str| item(cur, sect, id).is_some() && (!replaced(sect) || item(src, sect, id).is_some());
     let mut included: Vec<Value> = vec![];
     let mut live_used: Vec<Value> = vec![];
@@ -431,7 +536,7 @@ pub fn plan(cur: &Value, src: &Value, o: &Opts) -> Plan {
             if coming.contains(&(sect, id.clone())) { continue; }
             let there = item(src, sect, &id);
             if stays(sect, &id) {
-                let differs = there.map_or(false, |v| !same(v, item(cur, sect, &id).unwrap_or(&Value::Null)));
+                let differs = there.is_some_and(|v| !same(v, item(cur, sect, &id).unwrap_or(&Value::Null)));
                 if differs && noted.insert((sect, id.clone())) { live_used.push(json!({ "section": sect, "id": id, "neededBy": by })); }
             } else if let (Some(v), true) = (there, o.deps) {
                 included.push(json!({ "section": sect, "id": id, "neededBy": by }));
@@ -480,6 +585,7 @@ pub fn plan(cur: &Value, src: &Value, o: &Opts) -> Plan {
                 taken.push(free);
             } else { taken.push(n); }
         }
+        if o.deps { carry_retired(&mut next, src, i.sect, &v); }
         put(&mut next, i.sect, &i.new_id, v);
     }
     // Channel numbers stay in order. Values are left exactly as they were, so nothing reads as changed that was not.

@@ -1962,7 +1962,8 @@
           h('p', { class: 'dim m' }, 'QLX SHOW FILE (.QLX.JSON) TO THIS COMPUTER: FILE DIALOG IN THE APP, DOWNLOAD IN A BROWSER WITHOUT ONE. THE STATION SHOW IS UNCHANGED.'),
           h('p', { class: 'dim m' }, 'EOS / GRANDMA FORMATS: NOT AVAILABLE.'),
           h('div', { class: 'row iopick' },
-            h('button', { class: 'act', title: 'Download a copy of the live show', onclick: () => { d.close(); Q.files.save({ what: 'EXPORT SHOW', copied: true, name: 'show.qlx.json', url: `/api/show/export${sv.savedAs ? `?name=${encodeURIComponent(sv.savedAs)}` : ''}` }); } }, 'QLX SHOW FILE'))),
+            h('button', { class: 'act', title: 'Download a copy of the live show', onclick: () => { d.close(); Q.files.save({ what: 'EXPORT SHOW', copied: true, name: 'show.qlx.json', url: `/api/show/export${sv.savedAs ? `?name=${encodeURIComponent(sv.savedAs)}` : ''}` }); } }, 'QLX SHOW FILE'),
+            h('button', { class: 'act', title: 'Chosen parts of the live show, for RESTORE PART', onclick: () => { d.close(); Q.part.exportDialog(); } }, 'PART…'))),
         h('menu', {}, h('button', { type: 'button', onclick: () => d.close() }, 'CLOSE')));
       d.onclose = () => d.remove(); document.body.append(d); d.showModal();
     };

@@ -5,9 +5,10 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
 
-use super::super::part::{items, parse_opts, plan, word, Opts};
+use super::super::part::{export, items, parse_opts, part_of, plan, word, Opts};
 use super::{backup_dir, commit_keep_undo, new_uuid, Shared};
 use crate::look::engine::{Frames, LookEngine};
+use crate::look::files::lib_slug;
 use crate::look::import::{js_normalize, review, SECTIONS};
 use crate::look::show::{load_show, ShowLoad};
 use crate::util::now_ms;
@@ -64,16 +65,42 @@ pub(crate) fn read(sh: &Shared, b: &Value) -> Value {
         let (a, l) = (items(&src, s), items(&cur, s));
         let live: std::collections::HashMap<&String, &Value> = l.iter().map(|(k, v)| (k, v)).collect();
         let differs = a.len() != l.len() || a.iter().any(|(k, v)| live.get(k) != Some(&v));
-        json!({ "id": s, "name": word(s), "source": a.len(), "live": l.len(), "differs": differs })
+        // in a part file, a section that was not picked at export holds only what the picked ones need
+        let needed_only = part_of(&src).is_some_and(|p| !p.contains(s));
+        json!({ "id": s, "name": word(s), "source": a.len(), "live": l.len(), "differs": differs, "neededOnly": needed_only })
     }).collect();
     let token = new_uuid();
     let show = src["name"].as_str().unwrap_or("").to_string();
+    let part = part_of(&src);
     let mut held = sh.parts.lock().unwrap();
     let now = now_ms();
     held.retain(|(_, v)| now - v.at <= HOLD_MS);
     while held.len() >= MAX_HELD { held.remove(0); }
     held.push((token.clone(), StoredPart { doc: src, label: label.clone(), at: now }));
-    json!({ "ok": true, "token": token, "label": label, "show": show, "sections": sections })
+    json!({ "ok": true, "token": token, "label": label, "show": show, "part": part, "sections": sections })
+}
+
+/// REPLACE would remove every live item a part file left out only because nothing needed it.
+fn whole_sections(src: &Value, o: &Opts) -> Result<(), String> {
+    let Some(picked) = part_of(src) else { return Ok(()) };
+    match SECTIONS.iter().find(|s| o.replaces(s) && !picked.contains(s)) {
+        Some(s) => Err(format!("{} IN THIS FILE IS ONLY WHAT ITS PARTS NEED \u{b7} MERGE", word(s))),
+        None => Ok(()),
+    }
+}
+
+/// `GET /api/part/export?parts=looks,presets`: the picked sections of the live show as a show file to download.
+pub(crate) fn export_route(sh: &Shared, parts: &str) -> (u16, Value) {
+    let cur = sh.doc.lock().unwrap().clone();
+    let picked: Vec<&str> = parts.split(',').filter(|s| !s.is_empty()).collect();
+    let doc = match export(&cur, &picked) { Ok(d) => d, Err(e) => return (400, fail(e)) };
+    // what can't be read back is not worth saving
+    let loaded = load_show(doc.clone());
+    if let Some(e) = loaded.errors.first() { return (400, fail(format!("CAN'T EXPORT: {}", e.to_uppercase()))); }
+    let show = Some(lib_slug(cur["name"].as_str().unwrap_or(""))).filter(|s| !s.is_empty()).unwrap_or_else(|| "show".into());
+    let names = doc["_part"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|s| word(s).to_lowercase()).collect::<Vec<_>>().join("-");
+    let body = serde_json::to_string_pretty(&doc).unwrap_or_default();
+    (200, json!({ "download": { "name": format!("{show}-part-{names}.qlx.json"), "type": "application/json; charset=utf-8", "body": body } }))
 }
 
 struct Checked { loaded: ShowLoad, report: Value }
@@ -181,6 +208,14 @@ fn held(sh: &Shared, b: &Value) -> Result<StoredPart, String> {
         .ok_or_else(|| "RESTORE EXPIRED: PICK THE SOURCE AGAIN".to_string())
 }
 
+/// The held source and the picks, or why not.
+fn picked(sh: &Shared, b: &Value) -> Result<(StoredPart, Opts), String> {
+    let st = held(sh, b)?;
+    let o = parse_opts(&b["parts"])?;
+    whole_sections(&st.doc, &o)?;
+    Ok((st, o))
+}
+
 fn view(report: Value, seq: u64) -> Value {
     let mut r = json!({ "ok": true, "changes": changes(&report), "blocked": blocked(&report), "needsConfirm": moves_output(&report), "expectedShow": seq });
     r["review"] = report;
@@ -188,7 +223,7 @@ fn view(report: Value, seq: u64) -> Value {
 }
 
 pub(crate) fn review_route(sh: &Shared, b: &Value) -> Value {
-    let (st, o) = match held(sh, b).and_then(|s| parse_opts(&b["parts"]).map(|o| (s, o))) { Ok(x) => x, Err(e) => return fail(e) };
+    let (st, o) = match picked(sh, b) { Ok(x) => x, Err(e) => return fail(e) };
     let seq = *sh.show_seq.lock().unwrap();
     let cur = sh.doc.lock().unwrap().clone();
     let mut c = check(&cur, &st.doc, &o);
@@ -198,7 +233,7 @@ pub(crate) fn review_route(sh: &Shared, b: &Value) -> Value {
 
 pub(crate) fn apply(sh: &Shared, b: &Value) -> Value {
     if sh.pair.lock().unwrap().as_ref().is_some_and(|p| !p.leading()) { return fail("RESTORE ON THE LEADER"); }
-    let (st, o) = match held(sh, b).and_then(|s| parse_opts(&b["parts"]).map(|o| (s, o))) { Ok(x) => x, Err(e) => return fail(e) };
+    let (st, o) = match picked(sh, b) { Ok(x) => x, Err(e) => return fail(e) };
     let seq = *sh.show_seq.lock().unwrap();
     if b["expectedShow"].as_u64().is_some_and(|n| n != seq) { return fail("SHOW CHANGED: REVIEW AGAIN"); }
     let cur = sh.doc.lock().unwrap().clone();

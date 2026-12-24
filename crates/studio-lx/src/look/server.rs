@@ -2444,6 +2444,10 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
             (200, match path.as_str() { "/api/part/read" => part_api::read(sh, &body), "/api/part/review" => part_api::review_route(sh, &body), _ => part_api::apply(sh, &body) })
         }
+        "GET /api/part/export" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            part_api::export_route(sh, q.get("parts").map(String::as_str).unwrap_or(""))
+        }
         "GET /api/layers" => (200, super::readapi::api_layers(&engine.lock().unwrap(), q.get("space").map(|s| s.as_str()).unwrap_or(""))),
         "GET /api/preset" => {
             let d = doc.lock().unwrap().clone();

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-use super::{items, parse_opts, plan, Plan};
+use super::{export, items, parse_opts, plan, Plan};
 use crate::look::server::{start_look_server, LookServer, LookServerOpts, ReqCtx};
 use crate::look::show::load_show;
 
@@ -172,6 +172,53 @@ fn picks_that_are_not_understood_are_refused() {
     }
 }
 
+#[test]
+fn every_part_exports_as_a_show_that_loads_by_itself() {
+    let mut cur = sample();
+    cur["kiosks"] = json!({ "desk": { "space": "interview", "items": [{ "look": "day" }], "groups": ["keys"] } });
+    cur["decks"] = json!({ "d": { "name": "D", "model": "mk2", "pages": [{ "name": "1", "keys": { "0": { "do": "look", "id": "day" } } }] } });
+    for sect in crate::look::import::SECTIONS {
+        let file = export(&cur, &[sect]).unwrap_or_else(|e| panic!("{sect}: {e}"));
+        assert!(errors(&file).is_empty(), "{sect}: {:?}", errors(&file));
+        assert_eq!(ids(&file, sect), ids(&cur, sect), "{sect} is whole");
+        assert_eq!(file["_part"], json!([sect]));
+    }
+}
+
+#[test]
+fn a_trigger_naming_an_old_effect_exports_and_restores() {
+    let mut cur = sample();
+    cur["fx"] = json!({ "old_hit": { "name": "OLD HIT", "space": "interview" }, "unused": {} });
+    cur["triggers"]["rosstalk"]["HIT"] = json!({ "op": "fx", "space": "interview", "fx": "old_hit" });
+    assert_eq!(errors(&cur), Vec::<String>::new());
+    let out = export(&cur, &["triggers"]).unwrap();
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(out["fx"].as_object().unwrap().keys().collect::<Vec<_>>(), ["old_hit"]);
+    let r = run(&sample(), &out, json!({ "sections": { "triggers": {} } }));
+    assert_eq!(errors(&r.next), Vec::<String>::new());
+    assert!(r.report["missing"].as_array().unwrap().is_empty(), "{}", r.report["missing"]);
+}
+
+#[test]
+fn a_part_holds_what_its_looks_need_and_no_more() {
+    let mut cur = sample();
+    cur["presets"]["unused"] = json!({ "name": "Unused", "values": { "keys": { "intensity": 1 } } });
+    let file = export(&cur, &["looks"]).unwrap();
+    assert!(has(&file, "presets", "key-day") && has(&file, "groups", "keys") && has(&file, "fixtures", "key-l"));
+    assert_eq!(ids(&file, "overlays"), Vec::<String>::new());
+    assert_eq!(ids(&file, "effects"), Vec::<String>::new());
+    assert!(!has(&file, "presets", "unused"), "a palette no look uses stays out");
+    assert_eq!(file["name"], "Sample studio (PART: LOOKS)");
+    // back into a show that lost a look
+    let mut lost = sample();
+    lost["looks"].as_object_mut().unwrap().shift_remove("night");
+    lost["triggers"] = json!({ "gpi": {}, "rosstalk": {}, "closures": {} });
+    let p = run(&lost, &load_show(file).doc, json!({ "sections": { "looks": {} } }));
+    assert_eq!(p.next["looks"]["night"], cur["looks"]["night"]);
+    assert!(errors(&p.next).is_empty());
+    assert!(export(&cur, &["cues"]).is_err() && export(&cur, &[]).is_err() && export(&cur, &["decks"]).is_err());
+}
+
 // ---------------------------------------------------------------- on a running server
 struct Rig { s: LookServer, ctx: ReqCtx, dir: PathBuf }
 
@@ -324,6 +371,27 @@ fn an_edit_after_the_review_stops_the_apply() {
     r.cmd(json!({ "op": "label", "kind": "look", "id": "day", "name": "Day two" }));
     let a = r.post("/api/part/apply", json!({ "token": t["token"], "parts": parts, "expectedShow": v["expectedShow"] }));
     assert_eq!(a["message"], "SHOW CHANGED: REVIEW AGAIN", "{a}");
+}
+
+#[test]
+fn an_exported_part_is_read_back_and_its_needs_cannot_replace() {
+    let r = rig("export");
+    let out = r.get("/api/part/export?parts=looks");
+    let body = out["download"]["body"].as_str().unwrap_or_else(|| panic!("{out}"));
+    assert_eq!(out["download"]["name"], "sample-studio-part-looks.qlx.json");
+    let file: Value = serde_json::from_str(body).unwrap();
+    let t = r.read_doc(&file);
+    assert_eq!(t["ok"], true, "{t}");
+    assert_eq!(t["part"], json!(["looks"]));
+    let needed = |id: &str| t["sections"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["neededOnly"].clone();
+    assert_eq!((needed("looks"), needed("presets")), (json!(false), json!(true)));
+    let v = r.review(&t["token"], json!({ "sections": { "presets": { "mode": "replace" } } }));
+    assert_eq!(v["message"], "PALETTES IN THIS FILE IS ONLY WHAT ITS PARTS NEED \u{b7} MERGE", "{v}");
+    assert_eq!(r.apply(&t["token"], json!({ "sections": { "presets": { "mode": "replace" } } }), true)["ok"], false);
+    assert_eq!(r.review(&t["token"], json!({ "sections": { "looks": { "mode": "replace" } } }))["ok"], true);
+    assert_eq!(r.get("/api/part/export?parts=cues")["message"], "NO SECTION CUES");
+    let (code, body) = r.s.request("GET", "/api/part/export?parts=looks", None);
+    assert_eq!((code, body["message"].as_str()), (403, Some("SETUP LOCKED")));
 }
 
 #[test]
