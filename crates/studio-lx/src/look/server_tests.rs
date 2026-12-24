@@ -371,12 +371,14 @@ fn control_room_inputs_rosstalk_closure_osc() {
     u.send_to(b"CLOSE 77", ("127.0.0.1", p("closures"))).unwrap();
     u.send_to(&encode_osc("/qlx/overlay", &[json!("goal"), json!(1)]), ("127.0.0.1", p("osc"))).unwrap();
     u.send_to(&encode_osc("/qlx/nope", &[]), ("127.0.0.1", p("osc"))).unwrap();
+    u.send_to(&encode_osc("/qlx/cmd", &[json!("TAKE LOOK nope")]), ("127.0.0.1", p("osc"))).unwrap();
+    u.send_to(&encode_osc("/qlx/cmd", &[json!("nowhere"), json!("SAFE")]), ("127.0.0.1", p("osc"))).unwrap();
 
     let mut log = vec![];
     for _ in 0..50 {
         std::thread::sleep(std::time::Duration::from_millis(50));
         log = s.request("GET", "/api/log", None).1.as_array().unwrap().clone();
-        if log.len() >= 6 { break; }
+        if log.len() >= 9 { break; }
     }
     let by_input = |i: &str| log.iter().find(|e| e["input"] == i).unwrap_or_else(|| panic!("no log entry {i}: {log:?}")).clone();
     assert_eq!(by_input("RossTalk \"TAKE day\"")["ok"], true);
@@ -385,6 +387,8 @@ fn control_room_inputs_rosstalk_closure_osc() {
     assert_eq!(by_input("Closure 77 close")["message"], "NOT MAPPED");
     assert_eq!(by_input("OSC /qlx/overlay \"goal\" 1")["by"].as_str().unwrap().starts_with("osc "), true);
     assert_eq!(by_input("OSC /qlx/nope")["message"], "UNKNOWN OSC /qlx/nope");
+    assert_eq!(by_input("CLI \"TAKE LOOK nope\"")["message"], "NO LOOK NOPE");
+    assert_eq!(by_input("CLI \"SAFE\"")["message"], "NO SPACE NOWHERE");
     let (_, st) = s.request("GET", "/api/state", None);
     assert!(st["spaces"]["interview"]["look"].is_string() || st["spaces"].is_object());
     let (_, h) = s.request("GET", "/api/health", None);

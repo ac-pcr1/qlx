@@ -2939,7 +2939,7 @@ fn run_line(sh: &Shared, bar: &mut super::bar::Bar, line: &str, o: &super::bar::
 
 /// A typed line from a control-room box (RossTalk `CMD <line>`, OSC `/qlx/cmd`): in RUN unless it says EDIT.
 fn remote_line(sh: &Shared, by: &str, line: &str, space: Option<&str>, mode: &str) -> Value {
-    with_bar(sh, &format!("{by}:{mode}"), by, |bar| {
+    let r = with_bar(sh, &format!("{by}:{mode}"), by, |bar| {
         bar.set_mode(mode);
         if let Some(sp) = space.filter(|s| !s.is_empty()) {
             if !sh.engine.lock().unwrap().show.spaces.contains_key(sp) { return json!({ "ok": false, "message": format!("NO SPACE {}", sp.to_uppercase()) }); }
@@ -2947,7 +2947,13 @@ fn remote_line(sh: &Shared, by: &str, line: &str, space: Option<&str>, mode: &st
         }
         // Set up in advance on the box that sends it: no question over 50 channels (nobody there to answer).
         run_line(sh, bar, line, &super::bar::EnterOpts { confirmed: true, ..Default::default() })
-    })
+    });
+    // A line that never reached the engine (it does not parse, no such space) leaves its reason in the trigger log.
+    if r["ok"] != true && (r.get("incomplete").is_some() || r.get("bar").is_none()) {
+        let shown: String = line.chars().take(120).collect();
+        sh.engine.lock().unwrap().log_fail(&format!("CLI \"{shown}\""), by, r["message"].as_str().unwrap_or(""));
+    }
+    r
 }
 
 /// `POST /api/cmd`: the command line. client: a tab's id; line, or answer: n, or mode: edit|run, or space.
