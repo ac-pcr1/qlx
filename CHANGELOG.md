@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 3D viewer
+- A viewer pack that holds none of a space's fixtures (another studio's, in `~/QLX/viewer`) no longer takes over and leaves the set dark: that space draws from the show's plan.
+- Hidden viewer controls (PACK/PLAIN, trim/aim) now stay hidden.
+
 ### Demo shows
 - Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
 - The desktop app's first start offers them (or an empty show) instead of loading the sample show.

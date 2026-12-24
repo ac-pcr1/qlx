@@ -122,7 +122,7 @@ function info() {
   const lines = [
     S.packOk
       ? (usePack() ? `PACK ${S.pack.name}${S.pack.model ? '' : ' (NO MODEL)'}` : `PLAIN · PACK ${S.pack.name} AVAILABLE`)
-      : 'NO PACK · RIG FROM SHOW',
+      : S.skipped ? `RIG FROM SHOW · PACK ${S.pack.name} HAS NONE OF THESE FIXTURES` : 'NO PACK · RIG FROM SHOW',
     `${placed}/${n} PLACED${S.unplaced ? ` · ${S.unplaced} UNPLACED` : ''} · ${lit} LIT`,
     S.levelsAt ? `LEVELS ${Math.max(0, Date.now() - S.levelsAt)} MS` : 'LEVELS —',
     ...(S.pack?.problems || []).slice(0, 3).map(p => `! ${p}`),
@@ -156,6 +156,12 @@ function buildRig() {
   clearRig();
   const sp = S.show.spaces.find(x => x.id === S.space); if (!sp) return;
   S.order = sp.fixtures; S.unplaced = 0;
+  // A pack that hangs none of this space's fixtures (another room's, left in ~/QLX/viewer) would draw a dark set:
+  // use the show's map instead. A model-only pack with a floor plan (rig.plan) still applies.
+  const fits = !!S.packRig?.plan || sp.fixtures.some(id => S.packRig?.fixtures?.[id]?.pos);
+  if (S.packOk !== (S.packLoaded && fits)) S.framed = false;
+  S.packOk = S.packLoaded && fits; S.skipped = S.packLoaded && !fits;
+  modeSeg();
   S.rig = usePack() ? S.packRig : null;
   setModelVisible(!!usePack() && !!S.model);
   const F = S.show.fixtures, scale = S.rig?.units === 'm' ? 3.28084 : 1, v = a => new THREE.Vector3(a[0] * scale, a[1] * scale, a[2] * scale);
@@ -607,6 +613,7 @@ async function start() {
       }, undefined, err => { S.pack.problems = [...(S.pack.problems || []), `model.glb: ${err.message || err}`]; info(); });
     }
   }
+  S.packLoaded = S.packOk;   // buildRig() turns packOk off for a space the pack does not fit
   S.space = qs.get('space') || store.get('qlx.viewer.space') || null;
   spaces(); seg(); modeSeg(); toggles(); buildRig(); connect();
 }

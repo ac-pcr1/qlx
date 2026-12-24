@@ -14,7 +14,7 @@ html,body{overflow:hidden;font-family:var(--mono)}
 #hud .links a{color:var(--mut);text-decoration:none;font:600 11px var(--mono);letter-spacing:.08em}
 #hud .links a:hover{color:var(--tx)}
 #hud .links{flex-wrap:wrap;gap:6px 12px}
-#hud .links a[hidden]{display:none}
+#hud [hidden]{display:none}
 #info{white-space:pre-line;line-height:1.5}
 #edit{display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--ln)}
 #edit input[type=number]{width:72px;min-width:0;background:#0c1016;border:1px solid var(--ln);color:var(--tx);padding:4px 6px;font:12px var(--mono)}
