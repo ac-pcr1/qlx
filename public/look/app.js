@@ -1721,7 +1721,8 @@
     }
     // A live-state tick must not rebuild a dropdown that is open under the pointer (it would snap shut). While a
     // select on the page has focus, only forced renders draw; picking an option lets go of focus (below).
-    else if (document.activeElement?.tagName === 'SELECT' && root.contains(document.activeElement)) { renderStat(); renderBar(); return; }
+    // Pages that never redraw their dropdowns on a tick (keepsSelects) go on: a list dismissed with no pick keeps focus.
+    else if (!pg.keepsSelects && document.activeElement?.tagName === 'SELECT' && root.contains(document.activeElement)) { renderStat(); renderBar(); return; }
     pg.render?.(root, Q);
     renderStat(); renderBar(); decorate();
   }

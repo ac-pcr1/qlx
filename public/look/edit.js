@@ -232,6 +232,7 @@
       })));
   }
   Q.addPage('programmer', {
+    keepsSelects: true,
     mount(root) {
       // Right-click / long press on a channel: command lines (CH n, CH n AT FULL, CH n AT OUT), all typeable on the bar.
       const chMenu = id => {

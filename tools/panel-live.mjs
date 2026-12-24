@@ -154,6 +154,12 @@ test('a load that fails on reconnect recovers', async T => {
   ok(); await sleep(3000);
   must($('#sbstate'), 'the panel stays on the error');
 });
+test('phone: CONTROL stays live after the space list is dismissed', async T => {
+  await T.open(); must(await until(() => $('#phspace')), 'no space list');
+  $('#phspace').focus();
+  await T.cmd({ op: 'panic', space: $('#phspace').value, on: true }); await sleep(900);
+  must(/OFF/.test($('.phgo .safe').innerText), 'WORK LIGHTS still reads as off');
+}, { phone: true, session: { 'qlx.phone.tab': 'control' } });
 test('a removed space is not left as the home space', async T => {
   await T.open('run', null, 'spare');
   await T.post('api/setup/unlock', { pin: '1234' }).then(r => T.post('api/command', { cmds: [{ op: 'config', section: 'spaces', key: 'spare', value: null }], mode: 'setup' }, { 'x-qlx-setup': r.key }));

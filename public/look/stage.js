@@ -313,6 +313,7 @@
   }
 
   Q.addPage('stage', {
+    keepsSelects: true,
     mount(root) {
       root.append(h('div', { class: 'pad stage' }, h('div', { class: 'row', id: 'sbar' }),
         h('div', { id: 'stagebody' }, h('div', { class: 'smap', id: 'smap' }), h('div', { class: 'stiles', id: 'stiles' }))));

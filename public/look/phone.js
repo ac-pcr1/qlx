@@ -117,6 +117,7 @@
   }
 
   Q.addPage('phone', {
+    keepsSelects: true,
     mount(root) {
       root.append(h('div', { class: 'ph', id: 'ph' }));
       addEventListener('pointerdown', beginPhonePress, true);
