@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Show files
+- Design: restore and merge by part (patch, looks, palettes and so on) from HISTORY, BACKUPS or a file: `docs/design/part-restore.md`.
+
 ### EDIT layout (design pass)
 - PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.
 - PALETTES: PREVIEW TO STAGE, UPDATE, LABEL and DELETE are on the palette's detail panel.
