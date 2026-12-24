@@ -8,6 +8,10 @@ Three layers, each answers a different question.
 | HISTORY | A copy at each point worth going back to (save, open, import, restore, start, big delete), last 100, named versions kept | `<show>.history/`, SHOW page > HISTORY | "Go back to before that import" |
 | BACKUPS | A copy on a clock, own retention, optional second folder | `<show>.backups/`, SHOW page > BACKUPS | "The disk died / someone overwrote the show last week" |
 
+## RESTORE PART
+
+HISTORY row, BACKUPS row and SHOW > RESTORE PART… (a file) read a copy without opening it. Tick parts, MERGE or REPLACE each, untick single items, then APPLY. The live show goes to HISTORY first (`before part restore …`); UNDO steps back one apply. A result the show checker refuses (patch overlap, a look or group pointing at something missing) is not applied: tick the part it points at too. Design: `docs/design/part-restore.md`. API: `POST /api/part/read`, `/review`, `/apply` (Setup).
+
 ## BACKUPS
 
 Per machine, in `<show>.backup.json` (SHOW page, Setup PIN to change).

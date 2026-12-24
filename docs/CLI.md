@@ -379,6 +379,7 @@ A channel number finds that fixture in any space. The space menu is the home for
 | Ctrl+S | SAVE |
 | Ctrl+Shift+S | SAVE AS |
 | `SAVE`, `SAVE AS`, `EXPORT`, `OPEN SHOW`, `IMPORT` | the same as the SHOW FILE buttons (panel-side; EXPORT, OPEN SHOW and IMPORT need the Setup PIN). Not in the parser, HELP or autocomplete yet. |
+| `RESTORE parts [FROM HISTORY n\|BACKUP n\|FILE] [MERGE\|REPLACE] [SOURCE\|LIVE]`, `APPLY`, `CANCEL` | opens RESTORE PART on the SHOW page with those parts ticked and posts the change count here; APPLY or CANCEL answers it. Parts: PATCH GROUPS PALETTES LOOKS OVERLAYS FX TRIGGERS KIOSKS DECKS SPACES TYPES ALL. Setup PIN. Panel-side like the rows above. |
 
 ## Lines from other boxes
 

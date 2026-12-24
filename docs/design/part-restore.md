@@ -1,6 +1,6 @@
 # Restore and merge by part
 
-Status: design, not built. Draft PR for review.
+Status: core built (phase 1). RENAME, auto-include and EXPORT PART are phase 2.
 
 ## Goal
 
@@ -55,8 +55,8 @@ Not restorable by part: accounts, PIN, pair key, settings files (`*.pair.json`, 
    - MERGE: source items are added or updated. Live-only items stay.
 4. COLLISIONS (same id in both, different content): REPLACE / KEEP per item, default from a section-wide choice (SOURCE WINS / LIVE WINS). RENAME gives the source item a free id (and next free number for numbered items); references inside the picked sections follow the rename.
 5. PREVIEW (no write): per section added / changed / removed / same (ids, as `review` today), plus:
-   - patch: overlaps with live patch that stays, shown with `fitCheck` wording and the first free gap (`nextFree`)
-   - missing references: looks, overlays, FX, palettes, kiosks, triggers, decks pointing at an id that will not exist after apply
+   - patch: an address overlap with the live patch that stays is a show checker error, named in the preview; APPLY is refused. Phase 2 adds the first free gap (`patchfit.js` `nextFree`)
+   - missing references: anything pointing at an id that will not exist after apply is a show checker error (named in the preview); APPLY is refused until the dependency part is ticked too
    - number collisions in LOOKS / OVERLAYS / FX / PALETTES / GROUPS
    - show checker errors and warnings on the result
 6. APPLY: blocked while the checker has errors. Order: snapshot live to HISTORY (`before part restore <source>`), apply as one document swap, Setup undo step `PART RESTORE`. Output keeps running; a changed patch re-sends as for any patch edit.
@@ -104,7 +104,7 @@ Open choice for AC: whether RENAME and auto-include ship in the first PR or the 
 
 - `merge_show` per section: REPLACE removes live-only, MERGE keeps them, `conflict` live-wins.
 - Patch merge with overlap: refused, message names both fixtures and first free gap.
-- Looks restored without their palettes: warning, apply allowed; with checker error: apply refused.
+- Groups pointing at a missing fixture: apply refused.
 - Apply then undo returns the exact prior document. Snapshot present in HISTORY.
 - Source from BACKUP and from FILE with a newer `qlx` version: refused.
 - CLI corpus lines parse and post to the command bar.

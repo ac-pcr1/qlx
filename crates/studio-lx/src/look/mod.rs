@@ -53,6 +53,7 @@ pub mod failsim;
 pub mod native;
 pub mod zipxml;
 pub mod import;
+pub mod part;
 pub mod import_station;
 pub mod eos_ascii;
 pub mod eos_talent;
