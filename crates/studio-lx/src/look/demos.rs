@@ -192,6 +192,26 @@ pub fn starter_effects(space: &str) -> Value {
     })
 }
 
+/// Built-in effect templates: read only, the same in every show, never stored in the show file.
+/// The FX page copies one into the current space as an unsaved effect.
+pub fn fx_templates() -> Value {
+    let mut all = starter_effects("");
+    let more = json!({
+        "colour-roll": { "name": "Colour roll", "generator": "colour_wave", "period": 12, "spread": 100, "in": 1, "out": 1.5,
+            "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 60, "sat": 100 }, { "hue": 120, "sat": 100 }, { "hue": 180, "sat": 100 }, { "hue": 240, "sat": 100 }, { "hue": 300, "sat": 100 }], "blend": "wheel", "shape": "smooth", "direction": "forward" } },
+        "rainbow": { "name": "Rainbow", "generator": "colour_wave", "period": 8, "spread": 100, "in": 1, "out": 1.5,
+            "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 360, "sat": 100 }], "blend": "wheel", "shape": "linear", "direction": "forward" } },
+        "fire": { "name": "Fire", "generator": "fire", "period": 1, "in": 1, "out": 1.5, "settings": { "amount": 60, "shift": 0 } },
+        "flicker": { "name": "Flicker", "generator": "flicker", "period": 0.15, "in": 0.5, "out": 1, "settings": { "amount": 40, "dips": 20 } },
+        "lightning": { "name": "Lightning", "generator": "lightning", "period": 6, "settings": { "flashes": 3, "decay": 0.12, "peak": 100 } },
+        "tv": { "name": "TV", "generator": "tv", "in": 1, "out": 1.5, "settings": { "amount": 50, "scene": 2.5, "colour": 0 } },
+    });
+    let all_obj = all.as_object_mut().unwrap();
+    for (k, v) in more.as_object().unwrap() { all_obj.entry(k.clone()).or_insert_with(|| v.clone()); }
+    for v in all_obj.values_mut() { if let Some(o) = v.as_object_mut() { o.remove("space"); o.remove("exclusive"); } }
+    all
+}
+
 pub fn attach_starter_effects(doc: &mut Value) {
     let ids: Vec<String> = doc.get("spaces").and_then(|s| s.as_object()).map(|m| m.keys().filter(|k| !k.starts_with('_')).cloned().collect()).unwrap_or_default();
     if ids.is_empty() { return; }

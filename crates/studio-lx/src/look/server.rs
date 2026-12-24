@@ -2254,6 +2254,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             match r { Ok(m) => { v["ok"] = json!(true); v["message"] = json!(m); } Err(m) => { v["ok"] = json!(false); v["message"] = json!(m); } }
             (200, v)
         }
+        "GET /api/fx/templates" => (200, json!({ "ok": true, "templates": super::demos::fx_templates() })),
         // The effect editor's graph: compile what is on screen and sample it. Nothing is stored or sent.
         "POST /api/fx/preview" => {
             if body["effect"].to_string().len() > super::effects::MAX_EFFECT_JSON {
