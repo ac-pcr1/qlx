@@ -252,7 +252,7 @@ test('positions: add one, give it a role, rename and delete it', async T => {
   must(added && (await seats(T)).weather_wall, `not added: ${Object.keys(await seats(T))}`);
   pickOption($('[aria-label="key group"]'), 'keys'); await sleep(900);
   must((await seats(T)).weather_wall.key === 'keys', 'the KEY group was not saved');
-  must(/CH/.test($$('.seatrole')[0].innerText), `KEY shows no channels: ${$$('.seatrole')[0].innerText}`);
+  must(/KEY L · KEY R/.test($$('.seatrole')[0].innerText), `KEY shows no channels: ${$$('.seatrole')[0].innerText}`);
   pickOption($('[aria-label="key group"]'), ''); await sleep(900);
   must((await seats(T)).weather_wall.key === null, 'NONE did not clear KEY');
   pickOption($('.seatname'), 'Wx'); await sleep(900);
