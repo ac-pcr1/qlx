@@ -1414,7 +1414,10 @@ fn cross_site(raw: &str) -> bool {
     let public = header_value(raw, "x-forwarded-host").and_then(|h| h.split(',').next());
     let proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| header_value(raw, h).is_some());
     if proxied && public.is_none() { return false; }
-    ![header_value(raw, "host"), public].into_iter().flatten().any(|h| bare(h) == bare(from))
+    // `proxy_set_header Host $host` drops the port the page was opened on: a name with no port is compared as a name.
+    let name = |h: &str| h.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(h.to_string(), |(n, _)| n.to_string());
+    let from = bare(from);
+    ![header_value(raw, "host"), public].into_iter().flatten().map(bare).any(|h| h == from || (name(&h) == h && h == name(&from)))
 }
 
 fn parse_http(raw: &str) -> Result<(String, String, Value), String> {

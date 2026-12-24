@@ -179,6 +179,9 @@ fn a_page_on_another_site_cannot_run_commands() {
     assert_eq!(post("Sec-Fetch-Site: same-origin\r\nOrigin: https://qlx.example\r\n").0, 200);
     assert_eq!(post("Origin: https://qlx.example\r\nX-Forwarded-For: 10.0.0.1\r\nX-Forwarded-Host: qlx.example\r\n").0, 200);
     assert_eq!(post("Origin: https://qlx.example\r\nX-Forwarded-For: 10.0.0.1\r\n").0, 200);
+    // a proxy on another port that passes the name without it (nginx: X-Forwarded-Host $host)
+    assert_eq!(post("Origin: http://qlx.example:8088\r\nX-Forwarded-For: 10.0.0.1\r\nX-Forwarded-Host: qlx.example\r\n").0, 200);
+    assert_eq!(post("Origin: http://evil.example:8088\r\nX-Forwarded-For: 10.0.0.1\r\nX-Forwarded-Host: qlx.example\r\n").0, 403);
     assert_eq!(post("").0, 200);
     assert_eq!(get("").0, 200);
     s.close();
