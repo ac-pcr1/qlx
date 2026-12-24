@@ -59,6 +59,22 @@ fn osc_bundles_nested_thousands_deep_are_refused() {
 }
 
 #[test]
+fn a_web_page_cannot_post_rosstalk_lines() {
+    let s = start(|o| o.inputs = super::inputs::InputPorts { rosstalk: Some(0), closures: None, osc: None });
+    let port = s.request("GET", "/api/about", None).1["ports"]["rosstalk"].as_u64().unwrap() as u16;
+    let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let body = "\nTAKE day\n";
+    let _ = c.write_all(format!("POST / HTTP/1.1\r\nHost: x\r\nOrigin: http://evil.example\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+    std::thread::sleep(Duration::from_millis(400));
+    assert_ne!(look_up(&s), "day");
+    let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    c.write_all(b"TAKE day\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(look_up(&s), "day");
+    s.close();
+}
+
+#[test]
 fn a_stuck_panel_does_not_hold_the_engine() {
     let s = start(|_| {});
     let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();

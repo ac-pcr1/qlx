@@ -438,6 +438,12 @@ pub fn start(ports: InputPorts, engine: Engine, doc: Arc<Mutex<Value>>) -> Arc<I
     me
 }
 
+/// `POST /x HTTP/1.1`: a browser's request line, never RossTalk.
+fn is_http_request(line: &str) -> bool {
+    let mut w = line.split_whitespace().rev();
+    w.next().map_or(false, |v| v.starts_with("HTTP/1.")) && w.count() >= 2
+}
+
 fn rosstalk_client(mut s: std::net::TcpStream, me: &Inputs, engine: &Engine, doc: &Mutex<Value>) {
     let by = format!("rosstalk {}", s.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default());
     me.set("rosstalk", |h| h["clients"] = json!(h["clients"].as_i64().unwrap_or(0) + 1));
@@ -452,6 +458,11 @@ fn rosstalk_client(mut s: std::net::TcpStream, me: &Inputs, engine: &Engine, doc
             let line = String::from_utf8_lossy(&buf[..i]).into_owned();
             buf.drain(..i + if crlf { 2 } else { 1 });
             if line.trim().is_empty() { continue; }
+            // A web page can POST to any port, and the lines of its body would run as commands.
+            if is_http_request(&line) {
+                engine.lock().unwrap().log_fail("RossTalk (web request)", &by, "NOT ROSSTALK \u{b7} CLOSED");
+                break 'conn;
+            }
             me.set("rosstalk", |h| { h["last"] = json!(now_ms()); h["lastText"] = json!(line.chars().take(80).collect::<String>()); });
             handle_rosstalk(engine, doc, me.hook(), &line, &by);
             if buf.len() > 65536 { break 'conn; }
