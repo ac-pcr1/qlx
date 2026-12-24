@@ -846,6 +846,10 @@ fn https_serves_the_panel_api_and_ca_with_a_chain_a_tablet_can_trust() {
     // A client cannot claim to be a loopback browser through the bridge.
     let spoof = https_get(port, &ca_der, "/api/about", "X-Qlx-Tls-Peer: 1.2.3.4\r\nX-Forwarded-Proto: http\r\n");
     assert!(spoof.starts_with("HTTP/1.1 200"));
+    // Nor by hiding the header behind a bare newline: this caller is on this machine, and still reads as that.
+    let hidden = https_get(port, &ca_der, "/api/show/library", "X-A: b\nX-Qlx-Tls-Peer: 203.0.113.9\r\n");
+    let hidden: serde_json::Value = serde_json::from_str(hidden.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(hidden["local"], true, "the caller's own peer address was believed");
     s.close();
 }
 

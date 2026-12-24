@@ -260,7 +260,8 @@ fn header_end(b: &[u8]) -> Option<usize> { b.windows(4).position(|w| w == b"\r\n
 /// The request head with our own headers set: any the client sent under those names is dropped first.
 fn stamp(head: &[u8], peer: IpAddr, local: IpAddr) -> Vec<u8> {
     let text = String::from_utf8_lossy(&head[..head.len() - 2]);
-    let mut lines = text.split("\r\n");
+    // Split where the HTTP server splits: a bare \n must not carry one of our headers past the filter.
+    let mut lines = text.split('\n').map(|l| l.trim_end_matches('\r'));
     let mut out = String::new();
     out.push_str(lines.next().unwrap_or(""));
     out.push_str("\r\n");
@@ -349,3 +350,20 @@ pub fn bridged_peer(real_peer: Option<IpAddr>, real_local: Option<IpAddr>, head:
 /// Docker, Mac). We keep *ring* on purpose and silence the warning in this one place.
 #[allow(deprecated)]
 pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider { rustls::crypto::ring::default_provider() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_cannot_name_its_own_address() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        for sneak in ["X-Qlx-Tls-Peer: 127.0.0.1\r\n", "X-A: b\nX-Qlx-Tls-Peer: 127.0.0.1\r\n", "X-A: b\n\nX-B: c\r\n", "X-A: b\r\r\nX-B: c\r\n"] {
+            let head = format!("GET / HTTP/1.1\r\nHost: h\r\n{sneak}\r\n");
+            let out = String::from_utf8(stamp(head.as_bytes(), ip("203.0.113.9"), ip("10.0.0.1"))).unwrap();
+            // read as the HTTP server reads it: up to the first empty line, the first match wins
+            let peer = out.lines().map(|l| l.trim_end_matches('\r')).take_while(|l| !l.is_empty()).filter_map(|l| l.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case("x-qlx-tls-peer")).map(|(_, v)| v.trim().to_string());
+            assert_eq!(peer.as_deref(), Some("203.0.113.9"), "{sneak:?}");
+        }
+    }
+}
