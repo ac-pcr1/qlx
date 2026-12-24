@@ -752,6 +752,13 @@
   function remount() {
     if (Q.unsaved().length) { heldRemount = true; Q.render(); } else Q.render(true);
   }
+  // The show changed, here or on another station. The RUN and EDIT pages draw from the show on every render, so they are
+  // not taken down: a half-typed field, FIND and the focus stay (keys typed after losing it went to the command line).
+  // SETUP pages draw once, so they are drawn again.
+  function showChanged() {
+    if (!Q.show.spaces.some(S => S.id === Q.space) && Q.show.spaces.length) return void Q.setSpace(Q.show.spaces[0].id);
+    if (Q.mode === 'setup' || SIDE.includes(Q.page)) remount(); else Q.render();
+  }
   // opts: id (one guard per id; a redraw replaces it), label (named in the question), scope (the form's element),
   // bar (turns amber; gets the status text unless compact), save () => result with ok, discard? (drop a kept draft),
   // dirty? () => bool for an editor whose draft is not in its inputs (by default: any input, select or textarea in
@@ -936,7 +943,7 @@
       heard = performance.now();
       const m = JSON.parse(e.data);
       if (m.type === 'state') { Q.state = m.state; Q.trackRuns(m.state); if (!Q.show || m.state.showSeq !== Q.show.seq) load(); else Q.render(); }
-      else if (m.type === 'show') { setShow(m.show); Q.doc = null; remount(); }
+      else if (m.type === 'show') { setShow(m.show); Q.doc = null; showChanged(); }
       else if (m.type === 'settings') {
         Q.appSettings = { ...Q.appSettings, ...m.settings };
         Q.applyCmdChipStyle(); document.dispatchEvent(new Event('qlx-cmdchips')); Q.render();

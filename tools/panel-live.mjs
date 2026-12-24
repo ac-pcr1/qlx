@@ -154,6 +154,12 @@ test('a load that fails on reconnect recovers', async T => {
   ok(); await sleep(3000);
   must($('#sbstate'), 'the panel stays on the error');
 });
+test('a removed space is not left as the home space', async T => {
+  await T.open('run', null, 'spare');
+  await T.post('api/setup/unlock', { pin: '1234' }).then(r => T.post('api/command', { cmds: [{ op: 'config', section: 'spaces', key: 'spare', value: null }], mode: 'setup' }, { 'x-qlx-setup': r.key }));
+  await sleep(900);
+  must(QLX.show.spaces.some(s => s.id === QLX.space), `commands still go to ${QLX.space}`);
+}, { edit: d => { d.spaces.spare = { name: 'Spare', universes: { 9: {} } }; } });
 
 test('HELP opens again after a mode change', async T => {
   await T.open();
@@ -163,6 +169,23 @@ test('HELP opens again after a mode change', async T => {
 });
 
 // ---------- EDIT ----------
+test("a half-typed field survives another station's edit", async T => {
+  await T.open('edit', 'palettes');
+  await press(button('HOME PALETTE', $('#palacts'))); must(await until(() => $('#phome input')), 'no home palette');
+  $('#phome input').focus(); $('#phome input').value = ''; await type('54');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  await type('00');
+  must($('#phome input').value === '5400', `the field holds "${$('#phome input').value}", the command line "${$('#cmdline').value}"`);
+  await key('Enter'); await sleep(900);
+  must(JSON.stringify((await T.doc()).presets['home-white']).includes('5400'), 'not saved');
+});
+test("FIND text survives another station's edit", async T => {
+  await T.open('edit', 'groups');
+  $('#gq').focus(); await type('ke');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  await type('y');
+  must($('#gq').value === 'key', `FIND holds "${$('#gq').value}", the command line "${$('#cmdline').value}"`);
+});
 
 // ---------- SETUP ----------
 
