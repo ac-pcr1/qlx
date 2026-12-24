@@ -1614,7 +1614,8 @@
     const progFix = progSpaces.reduce((n, id) => n + (st[id].programmerFixtures ?? st[id].programmer), 0), live = progSpaces.some(id => st[id].onStage) && Q.state?.pair?.role !== 'syncing';
     const air = Object.entries(st).filter(([, s]) => s.onAir).map(([id]) => id.toUpperCase());
     const safe = Object.entries(st).filter(([, s]) => s.safe).map(([id]) => id.toUpperCase());
-    const sv = Q.state?.saved || {};
+    const sv = Q.state?.saved || {}, name = $('#showchip b');
+    if (name && Q.show && name.textContent !== Q.show.name.toUpperCase()) { name.textContent = Q.show.name.toUpperCase(); document.title = `QLX · ${Q.show.name}`; }
     const ver = $('#showver'), pend = $('#showpend');
     if (ver) ver.textContent = sv.ok === false ? 'NOT SAVED' : `v${sv.rev ?? 1}`;
     if (pend) pend.textContent = sv.ok !== false && sv.pending ? `+${sv.pending}` : '';

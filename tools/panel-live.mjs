@@ -167,6 +167,11 @@ test('HELP opens again after a mode change', async T => {
   await QLX.setMode('edit'); await sleep(300);
   QLX.help(); must($('dialog#help[open]'), 'does not open again');
 });
+test('the show chip follows a renamed show', async T => {
+  await T.open('setup', 'settings');
+  await T.cmd({ op: 'config', section: 'show', key: 'name', value: 'Other show' }); await sleep(900);
+  must(/OTHER SHOW/.test($('#showchip').innerText), `the chip still reads ${$('#showchip').innerText}`);
+});
 
 // ---------- EDIT ----------
 test("a half-typed field survives another station's edit", async T => {
