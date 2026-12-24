@@ -98,6 +98,8 @@ struct Core {
     started_at: f64,
     last_peer_ok: Option<f64>,
     last_eval: f64,
+    /// The peer's last call to this copy as leader. A one-way link (a firewall on the peer) still proves it is alive.
+    heard_leading: Option<f64>,
     peer: Peer,
     polling: bool,
     takeovers: u64,
@@ -129,7 +131,7 @@ impl PairRun {
         let node = cfg["node"].as_str().unwrap_or("A").to_uppercase();
         let s = Settings::new(cfg["pollMs"].as_f64().unwrap_or(200.0), cfg["failoverMs"].as_f64().unwrap_or(1500.0));
         let p = Arc::new(PairRun {
-            core: Mutex::new(Core { rank: rank_of(&node), node, station: "qlx".into(), instance, s, term: 0, started_at: 0.0, last_peer_ok: None, last_eval: 0.0, peer: Peer::default(),
+            core: Mutex::new(Core { rank: rank_of(&node), node, station: "qlx".into(), instance, s, term: 0, started_at: 0.0, last_peer_ok: None, last_eval: 0.0, heard_leading: None, peer: Peer::default(),
                 polling: false, takeovers: 0, self_seen: false, forward_due: false, start_as_leader, role_init: false, wire_hold: false }),
             q: Arc::new(Mutex::new(Queues::default())), public: Arc::new(Pub::default()),
             role: Arc::new(AtomicU8::new(ROLE_SYNCING)), env, link, stop: Arc::new(Default::default()), born: std::time::Instant::now(), cfg, copy_error: Mutex::new(None),
@@ -276,19 +278,21 @@ impl PairRun {
         let gap = now - c.last_eval;
         c.last_eval = now;
         if gap > c.s.failover_ms / 2.0 {
-            if let Some(t) = c.last_peer_ok.as_mut() { *t = (*t + gap).min(now); }
+            for t in [&mut c.last_peer_ok, &mut c.heard_leading].into_iter().flatten() { *t = (*t + gap).min(now); }
         }
+        // Half the time, so a leader that dies right after a call is still replaced on time.
+        let leader_calls = c.heard_leading.map_or(false, |t| now - t < c.s.failover_ms / 2.0);
         match self.role() {
             ROLE_SYNCING => {
                 let quiet = c.last_peer_ok.map_or(true, |t| now - t >= c.s.failover_ms);
-                if now - c.started_at >= c.s.startup_grace_ms && quiet {
+                if now - c.started_at >= c.s.startup_grace_ms && quiet && !leader_calls {
                     if self.wire_alive(c) { return; }
                     c.wire_hold = false;
                     self.lead(c, "peer not answering at startup");
                 } else if !quiet { c.wire_hold = false; }
             }
             ROLE_FOLLOWER => {
-                if c.last_peer_ok.map_or(true, |t| now - t >= c.s.failover_ms) {
+                if !leader_calls && c.last_peer_ok.map_or(true, |t| now - t >= c.s.failover_ms) {
                     if self.wire_alive(c) { return; }
                     c.wire_hold = false;
                     let ago = c.last_peer_ok.map_or("?".to_string(), |t| ((now - t) as i64).to_string());
@@ -447,6 +451,7 @@ impl PairRun {
             return json!({ "station": c.station, "node": c.node, "rank": c.rank, "instance": c.instance, "role": null });
         }
         if let Some(n) = body.get("node").and_then(|n| n.as_str()) { c.peer.node = Some(n.into()); c.peer.rank = body.get("rank").and_then(|r| r.as_i64()); }
+        c.heard_leading = (body.get("role").and_then(|r| r.as_str()) == Some("leader")).then(|| self.mono());
         if self.role() == ROLE_LEADER {
             {
                 let mut q = self.q.lock().unwrap();
@@ -733,6 +738,22 @@ mod order_tests {
             std::thread::sleep(Duration::from_millis(130));
             assert_eq!(b.role(), ROLE_FOLLOWER);
         }
+        b.close();
+    }
+
+    #[test]
+    fn a_leader_that_still_calls_is_not_replaced() {
+        // one-way link: this copy's calls to A fail (a firewall on A), A's calls to this copy arrive
+        let t = Arc::new(T::default());
+        let b = start("B", false, &t, L { sync: none(), apply: none(), promote: none() });
+        let a_calls = AtomicBool::new(true);
+        let end = std::time::Instant::now() + Duration::from_millis(4500); // startup grace 3 s
+        while std::time::Instant::now() < end {
+            if a_calls.load(SeqCst) { b.handle_sync(&says("A", "leader", 1)); }
+            assert_ne!(b.role(), ROLE_LEADER);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(wait(|| b.role() == ROLE_LEADER, 1500), "leads once A stops calling");
         b.close();
     }
 }
