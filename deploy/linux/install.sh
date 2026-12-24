@@ -25,6 +25,8 @@ UNIT=/etc/systemd/system/qlx.service
 [[ -z "$NODE" || "$NODE" =~ ^[ABab]$ ]] || { echo "Copy must be A or B, not '$NODE'." >&2; exit 1; }
 
 id qlx >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin qlx
+# USB DMX: serial ports belong to this group on Debian and Ubuntu (other systems: see their serial port group).
+if getent group dialout >/dev/null; then usermod -aG dialout qlx; fi
 
 was_running=no
 systemctl is-active --quiet qlx && was_running=yes
@@ -63,7 +65,7 @@ if [[ $first == yes ]]; then
   echo "Installed. Next: edit $CONF, open the firewall (RUNBOOK.md), then: systemctl start qlx"
 elif [[ $was_running == yes ]]; then
   systemctl restart qlx
-  echo "Upgraded and restarted. It rejoins as follower; check: curl -s localhost:8080/api/peer"
+  echo "Upgraded and restarted. It rejoins as follower; check: curl -s localhost:8080/api/pair"
 else
   echo "Upgraded. Service was not running; start it with: systemctl start qlx"
 fi
