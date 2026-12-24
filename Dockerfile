@@ -4,12 +4,14 @@
 FROM rust:1-alpine AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /build
+# Optional cargo features. Default none. Launch: build arg CARGO_FEATURES=dev-tools.
+ARG CARGO_FEATURES=""
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # Every workspace member listed in Cargo.toml must be present or cargo fails to load the manifest.
 COPY tools/soak ./tools/soak
 COPY public ./public
-RUN cargo build --release --locked -p studio-lx --bin studio-lx && strip target/release/studio-lx
+RUN cargo build --release --locked -p studio-lx --bin studio-lx ${CARGO_FEATURES:+--features $CARGO_FEATURES} && strip target/release/studio-lx
 
 FROM alpine:3.20
 COPY --from=build /build/target/release/studio-lx /usr/local/bin/studio-lx
