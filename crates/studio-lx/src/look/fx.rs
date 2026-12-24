@@ -353,12 +353,7 @@ fn step_maps(
         .collect()
 }
 
-/// Apply running FX to a state map (mutates in place).
-pub fn apply_fx(show: &Show, state: &mut SpaceState, insts: &[FxInst], now: f64) {
-    apply_fx_map(show, &show.fx, state, insts, now);
-}
-
-/// Same as `apply_fx`, but look up definitions in `fx` (used by the live effects bus recipes).
+/// Apply running recipe instances to a state map (mutates in place), with definitions looked up in `fx`.
 pub fn apply_fx_map(
     show: &Show,
     fx: &IndexMap<String, FxDef>,

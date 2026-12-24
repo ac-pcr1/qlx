@@ -687,7 +687,7 @@ fn new_show_and_wizard_replace_the_show_and_keep_a_copy() {
     assert!(r["kept"].is_string());
     let (_, show) = s.request("GET", "/api/show", None);
     assert_eq!(show["name"], "W");
-    assert!(show["effectsBus"]["recipes"]["studio-1__step-chase"].is_object());
+    assert!(show["effects"]["studio-1__step-chase"].is_object());
     let (_, r) = s.request_as("POST", "/api/show/demo", Some(json!({ "id": "no-such-demo" })), ctx());
     assert_eq!(r["message"], "NO SUCH DEMO");
 }
@@ -1101,24 +1101,256 @@ fn output_command_needs_pin_asks_then_kills_and_releases() {
 }
 
 #[test]
-fn survive_is_set_on_overlays_and_fx_and_checked() {
+fn survive_is_set_on_overlays_and_checked() {
     let show = sample_copy();
     let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
     let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
     let (_, doc) = s.request("GET", "/api/show", None);
     let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
     let ov = sh["overlays"].as_object().unwrap().keys().next().unwrap().clone();
-    let fx = sh["fx"].as_object().unwrap().keys().next().unwrap().clone();
-    for (kind, id) in [("overlay", ov.as_str()), ("fx", fx.as_str())] {
+    for (kind, id) in [("overlay", ov.as_str())] {
         let r = run(json!({ "op": "fields", "kind": kind, "id": id, "set": { "survive": true } }));
         assert_eq!(r["ok"], true, "{kind} {r}");
         let (_, doc) = s.request("GET", "/api/show", None);
         let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
-        assert_eq!(sh[if kind == "fx" { "fx" } else { "overlays" }][id]["survive"], true, "{kind}");
+        assert_eq!(sh["overlays"][id]["survive"], true, "{kind}");
         let r = run(json!({ "op": "fields", "kind": kind, "id": id, "set": { "survive": false } }));
         assert_eq!(r["ok"], true, "{kind} {r}");
         let (_, doc) = s.request("GET", "/api/show", None);
         let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
-        assert!(sh[if kind == "fx" { "fx" } else { "overlays" }][id].get("survive").is_none(), "{kind}");
+        assert!(sh["overlays"][id].get("survive").is_none(), "{kind}");
     }
+}
+
+#[test]
+fn preview_route_reports_errors_and_changes_nothing() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let (_, before) = s.request("GET", "/api/look", None);
+    let effect = |colours: serde_json::Value| json!({ "effect": { "space": "interview", "generator": "colour_punch", "targets": ["bg-1"], "settings": { "colours": colours } } });
+    let (status, body) = s.request("POST", "/api/fx/preview", Some(effect(json!([]))));
+    assert_eq!((status, &body["ok"]), (200, &json!(false)), "{body}");
+    assert!(body["message"].as_str().unwrap().starts_with("Effect"), "{body}");
+    let (_, body) = s.request("POST", "/api/fx/preview", Some(effect(json!([{ "hue": 30, "sat": 100 }]))));
+    assert_eq!(body["ok"], true, "{body}");
+    assert_eq!(body["tracks"][0]["samples"].as_array().unwrap().len(), 200);
+    let (_, after) = s.request("GET", "/api/look", None);
+    assert_eq!(after["state"]["seq"], before["state"]["seq"]);
+    assert_eq!(after["state"]["spaces"]["interview"]["bus"], before["state"]["spaces"]["interview"]["bus"]);
+    assert_eq!(std::fs::read(&show).unwrap(), std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/sample-show.qlx.json")).unwrap());
+}
+
+#[test]
+fn effect_op_saves_and_undoes() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let cmd = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let punch = json!({ "name": "Goal Punch", "space": "interview", "generator": "colour_punch", "targets": ["bg-1"],
+        "settings": { "colours": [{ "hue": 30, "sat": 100 }] } });
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": punch }));
+    assert_eq!(r["message"], "RECORDED EFFECT GOAL PUNCH", "{r}");
+    let (_, doc) = s.request("GET", "/api/show", None);
+    assert_eq!(doc["effects"]["goal-punch"]["generator"], "colour_punch");
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": punch }));
+    assert_eq!(r["message"], "UPDATED EFFECT GOAL PUNCH");
+
+    let saved = std::fs::read(&show).unwrap();
+    let mut bad = punch.clone();
+    bad["settings"]["colours"] = json!([]);
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": bad }));
+    assert_eq!(r["ok"], false);
+    assert!(r["message"].as_str().unwrap().starts_with("REFUSED: EFFECT GOAL-PUNCH:"), "{r}");
+    assert_eq!(std::fs::read(&show).unwrap(), saved);
+
+    let r = cmd(json!({ "op": "effect", "id": "goal-punch", "effect": null }));
+    assert_eq!(r["message"], "DELETED EFFECT GOAL PUNCH");
+    let r = cmd(json!({ "op": "undo" }));
+    assert_eq!(r["ok"], true, "{r}");
+    let (_, doc) = s.request("GET", "/api/show", None);
+    assert_eq!(doc["effects"]["goal-punch"]["name"], "Goal Punch");
+}
+
+#[test]
+fn record_fx_writes_an_effect() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let effect = |id: &str| {
+        let (_, doc) = s.request("GET", "/api/show", None);
+        let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
+        assert!(sh.get("fx").is_none(), "no show FX section is written");
+        sh["effects"][id].clone()
+    };
+
+    let r = run(json!({ "op": "record", "mode": "record", "kind": "fx", "id": "swell", "space": "interview", "type": "wave", "param": "intensity", "targets": ["fix:bg-1"] }));
+    assert_eq!(r["ok"], true, "{r}");
+    let e = effect("swell");
+    assert_eq!((e["generator"].as_str(), e["settings"]["param"].as_str()), (Some("pulse"), Some("intensity")), "{e}");
+    assert_eq!(e["targets"], json!(["bg-1"]));
+
+    let r = run(json!({ "op": "fields", "kind": "fx", "id": "swell", "set": { "type": "chase", "spread": 50, "fade": 20 } }));
+    assert_eq!(r["ok"], true, "{r}");
+    let e = effect("swell");
+    assert_eq!(e["generator"], "chase");
+    assert_eq!((e["spread"].as_i64(), e["settings"]["fade"].as_i64()), (Some(50), Some(20)), "{e}");
+    assert!(e["settings"].get("param").is_none() && e["settings"]["steps"].is_array(), "{e}");
+
+    let r = run(json!({ "op": "fields", "kind": "fx", "id": "swell", "set": { "shape": "square" } }));
+    assert_eq!(r["ok"], false, "{r}");
+    let r = run(json!({ "op": "fields", "kind": "fx", "id": "team-wave", "set": { "param": "hue" } }));
+    assert_eq!(r["ok"], false, "{r}");
+
+    let r = run(json!({ "op": "delete", "kind": "fx", "id": "swell" }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(effect("swell").is_null());
+}
+
+#[test]
+fn recording_a_look_leaves_out_running_effects() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    assert_eq!(run(json!({ "op": "fire", "look": "day", "fade": 0 }))["ok"], true);
+    let record = |id: &str| {
+        let r = run(json!({ "op": "record", "mode": "record", "kind": "look", "id": id, "space": "interview", "stage": true }));
+        assert_eq!(r["ok"], true, "{r}");
+        let (_, doc) = s.request("GET", "/api/show", None);
+        let sh = if doc["show"].is_object() { &doc["show"] } else { &doc };
+        sh["looks"][id]["set"].clone()
+    };
+    let still = record("still");
+    let r = run(json!({ "op": "fx", "space": "interview", "fx": "team-wave", "on": true }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(record("moving"), still);
+}
+
+#[test]
+fn the_graph_refuses_an_oversized_effect() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let steps: Vec<_> = (0..20_000).map(|_| json!({ "intensity": 100 })).collect();
+    let (_, r) = s.request("POST", "/api/fx/preview", Some(json!({ "effect": { "space": "interview", "generator": "chase", "targets": ["bg-1"], "settings": { "steps": steps } } })));
+    assert_eq!(r["ok"], false, "{}", r.to_string().chars().take(200).collect::<String>());
+}
+
+#[test]
+fn effect_numbers_keep_their_decimal_point() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let run = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let effect = json!({ "name": "Half", "space": "interview", "generator": "colour_punch", "number": 1.5, "targets": ["bg-1"], "settings": { "colours": [{ "hue": 1, "sat": 100 }] } });
+    let r = run(json!({ "op": "effect", "id": "half", "effect": effect }));
+    assert_eq!(r["ok"], true, "{r}");
+    let (_, body) = s.request("GET", "/api/look", None);
+    assert_eq!(body["show"]["fx"]["half"]["number"], json!(1.5));
+    let r = s.request("POST", "/api/cmd", Some(json!({ "client": "test", "line": "TAKE FX 1.5" }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+}
+
+#[test]
+fn a_companion_effect_key_fires_the_effect_and_lights() {
+    let show = sample_copy();
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&show).unwrap()).unwrap();
+    doc["decks"] = json!({ "d": { "name": "Deck", "model": "studio", "pages": [{ "name": "One", "keys": {
+        "0": { "do": "fx", "id": "team-wave" }, "1": { "do": "fx", "id": "team-punch" } } }] } });
+    std::fs::write(&show, doc.to_string()).unwrap();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let lit = |id: &str| s.request("GET", "/api/companion", None).1[format!("fx_{id}")].clone();
+    let press = |k: u8| s.request("GET", &format!("/api/deck/press?deck=d&page=0&key={k}"), None).1;
+    for (k, id) in [(0, "team-wave"), (1, "team-punch")] {
+        let r = press(k);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(lit(id), 1, "{id}");
+    }
+    let (_, r) = s.request("GET", "/api/deck/companion-export?deck=d&page=0", None);
+    let body = r["download"]["body"].as_str().unwrap();
+    assert!(body.contains("fx_team-wave") && body.contains("fx_team-punch"), "keys light from the effect");
+}
+
+/// A show folder with one snapshot capture (universe 6 at 9) beside it.
+fn copy_with_capture() -> PathBuf {
+    let show = sample_copy();
+    let frame = crate::util::b64_encode(&[9u8; 512]);
+    let caps = json!({ "captures": [{ "id": "c1", "name": "Wipe", "mode": "snapshot", "cues": [{ "levels": { "6": frame } }] }] });
+    fs::write(show.parent().unwrap().join("show.captures.json"), caps.to_string()).unwrap();
+    show
+}
+
+#[test]
+fn a_capture_is_saved_edited_and_played_as_a_recording() {
+    let show = copy_with_capture();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let cmd = |c: serde_json::Value| s.request("POST", "/api/command", Some(json!({ "cmd": c }))).1;
+    let doc = || s.request("GET", "/api/show", None).1;
+    let r = s.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "c1", "name": "Intro", "space": "interview" }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    let id = r["recording"].as_str().unwrap().to_string();
+    assert_eq!(doc()["recordings"][&id]["name"], "Intro");
+    assert_eq!(s.request("POST", "/api/capture", Some(json!({ "op": "delete", "id": "c1" }))).1["ok"], true);
+    let r = cmd(json!({ "op": "rec", "rec": id, "on": true }));
+    assert_eq!(r["ok"], true, "the recording keeps its own levels: {r}");
+
+    let mut entry = doc()["recordings"][&id].clone();
+    entry["loop"] = json!(true);
+    entry["number"] = json!(7);
+    assert_eq!(cmd(json!({ "op": "recording", "id": id, "recording": entry }))["message"], "UPDATED REC INTRO");
+    assert_eq!(cmd(json!({ "op": "recording", "id": id, "recording": null }))["message"], "DELETED REC INTRO");
+    wait_for("a deleted recording stops", || s.request("GET", "/api/state", None).1["spaces"]["interview"]["rec"].is_null());
+    assert_eq!(cmd(json!({ "op": "undo" }))["ok"], true);
+    assert_eq!(cmd(json!({ "op": "rec", "rec": id, "on": true }))["ok"], true, "undo brings it back whole");
+    let bad = s.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "nope", "space": "interview" }))).1;
+    assert_eq!(bad["ok"], false);
+}
+
+#[test]
+fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
+    let (pa, pb) = (free_port(), free_port());
+    let key = "pairkey-0123456789abcdef";
+    let mk = |node: &str, port: u16, peer: u16, show: PathBuf| {
+        let mut o = LookServerOpts::for_tests(show);
+        o.port = port;
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 500, "pollMs": 100 });
+        start_look_server(o).expect("start")
+    };
+    let (show_a, show_b) = (copy_with_capture(), sample_copy());
+    // A file left on the backup from some earlier show, under the id the new recording will get.
+    let old = show_b.parent().unwrap().join("show.recordings");
+    fs::create_dir_all(&old).unwrap();
+    let stale = crate::util::b64_encode(&[1u8; 512]);
+    fs::write(old.join("rec1.json"), json!({ "mode": "snapshot", "cues": [{ "levels": { "6": stale } }] }).to_string()).unwrap();
+    let a = mk("A", pa, pb, show_a);
+    let b = mk("B", pb, pa, show_b.clone());
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    wait_for("A leads, B follows", || role(&a) == "leader" && role(&b) == "follower");
+    let r = a.request("POST", "/api/capture", Some(json!({ "op": "save", "id": "c1", "name": "Intro", "space": "interview" }))).1;
+    let id = r["recording"].as_str().unwrap().to_string();
+    let file = show_b.parent().unwrap().join("show.recordings").join(format!("{id}.json"));
+    let nine = crate::util::b64_encode(&[9u8; 512]);
+    wait_for("the follower has the levels", || fs::read_to_string(&file).is_ok_and(|t| t.contains(&nine)));
+    a.close();
+    b.close();
+}
+
+#[test]
+fn a_companion_recording_key_plays_releases_and_lights() {
+    let show = copy_with_capture();
+    let mut doc: serde_json::Value = serde_json::from_str(&fs::read_to_string(&show).unwrap()).unwrap();
+    doc["recordings"] = json!({ "intro": { "name": "Intro", "space": "interview", "fadeOut": 0 } });
+    doc["decks"] = json!({ "d": { "name": "Deck", "model": "studio", "pages": [{ "name": "One", "keys": { "0": { "do": "rec", "id": "intro" } } }] } });
+    fs::write(&show, doc.to_string()).unwrap();
+    let dir = show.parent().unwrap().join("show.recordings");
+    fs::create_dir_all(&dir).unwrap();
+    let frame = crate::util::b64_encode(&[9u8; 512]);
+    fs::write(dir.join("intro.json"), json!({ "mode": "snapshot", "cues": [{ "levels": { "6": frame } }] }).to_string()).unwrap();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let lit = || s.request("GET", "/api/companion", None).1["rec_intro"].clone();
+    let press = || s.request("GET", "/api/deck/press?deck=d&page=0&key=0", None).1;
+    assert_eq!(lit(), 0);
+    let r = press();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(lit(), 1);
+    assert_eq!(press()["ok"], true);
+    wait_for("released", || lit() == 0);
+    let (_, r) = s.request("GET", "/api/deck/companion-export?deck=d&page=0", None);
+    assert!(r["download"]["body"].as_str().unwrap().contains("rec_intro"));
 }

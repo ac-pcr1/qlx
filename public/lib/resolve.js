@@ -7,9 +7,8 @@
 //   1. home          the space's rest state (profile slot homes, the home palette, then the space's "home" block)
 //   2. base look     absolute against home, faded from the state it started from
 //   3. overlays      by priority, then start time; LTP crossfade or HTP intensity; hits run in, hold, out
-//   4. FX            wave, chase, random (fx.js); clock-anchored phase, fade in/out on start/stop
+//   4. effects and live bus: drawn by the engine, not here
 //   5. talent        people-library trims on assigned positions (relative to look+overlays+FX)
-//   6. live bus      pulse / wash / chase recipes (bus.js); FXGM scales bus contribution only
 //   7. manual        live operator fixes typed on RUN pages (cleared on TAKE unless the space keeps them)
 //   8. programmer    typed on EDIT pages; reaches the stage only while the space is off air (AC, 12-06), but
 //                    always shows in the preview (the stage map)
@@ -18,10 +17,12 @@
 // Then output.js applies trim and the profile and writes DMX.
 import { classOf, lerpParam, progress, classTime, delayOf, isStrobe } from './params.js';
 import { slotHome } from './profile.js';
-import { applyFx, cmOf } from './fx.js';
-import { applyBus, fxgmLevel } from './bus.js';
 import { nativeXy } from './colour.js';
 import { applyTalentToState } from './talent.js';
+import { EMITTERS } from './params.js';
+
+const HS = new Set(['hue', 'sat']), CT = new Set(['cct', 'tint']), EM = new Set(EMITTERS), XY = new Set(['x', 'y']);
+const cmOf = p => (HS.has(p) ? 'hs' : CT.has(p) ? 'cct' : EM.has(p) ? 'emit' : XY.has(p) ? 'xy' : null);
 
 export function entryValue(show, e) {
   if (typeof e.v === 'number') return e.v;
@@ -198,12 +199,10 @@ export const programmerOnStage = rt => !!rt?.programmer?.length && !rt.onAir;
 //   masters: false  leave out GM, blackout and safe (RECORD ... STAGE)
 //   fx: false       leave out running FX (RECORD ... STAGE and relative typing work from the still picture)
 //   bus: false      leave out the live effects bus
-export function resolveSpace(show, S, rt = {}, now = 0, { preview = false, masters = true, fx = true, bus = true } = {}) {
+export function resolveSpace(show, S, rt = {}, now = 0, { preview = false, masters = true } = {}) {
   const st = copy(baseState(show, S, rt.base, now));
   applyOverlays(show, st, rt.overlays || [], now);
-  if (fx && rt.fx?.length) applyFx(show, st, rt.fx, now, entryValue);
   applyTalentToState(show, S, st, rt);
-  if (bus && rt.bus?.length) applyBus(show, st, rt.bus, now, entryValue, fxgmLevel(rt, now));
   if (rt.manual?.length) applyLayer(show, st, rt.manual, now);
   if (rt.programmer?.length && (preview || !rt.onAir)) applyLayer(show, st, rt.programmer, now);
   if (!masters) return st;
