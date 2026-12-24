@@ -33,9 +33,10 @@ One tag makes every download: Windows Setup.exe, Mac .dmg, Linux/Windows engine 
 
 **Dry run, nothing published:** Actions > Release > Run workflow, leave "Existing release tag" empty. It builds everything
 and keeps the files as workflow artifacts (90 days). Tick `test_signing` to try the signing step with a throwaway
-self-signed certificate. **Add files to an existing release:** give its tag in "Existing release tag".
+self-signed certificate. **Add files to an existing release:** give its tag in "Existing release tag". The run builds that tag's source,
+whatever branch it was started from, and does not touch ghcr.io.
 
-If one job fails (a flaky pair test, a runner problem), "Re-run failed jobs" is safe. Nothing is uploaded until all jobs pass.
+If one job fails (a flaky pair test, a runner problem), "Re-run failed jobs" is safe. Nothing is uploaded, ghcr.io included, until all jobs pass.
 
 ## Windows: install for all users, or run without installing
 

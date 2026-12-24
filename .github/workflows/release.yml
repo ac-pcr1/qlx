@@ -35,6 +35,20 @@ jobs:
       mac: ${{ steps.p.outputs.mac }}
       engines: ${{ steps.p.outputs.engines }}
     steps:
+      # attach_tag builds the tag's own source, whatever branch the run was started from.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.attach_tag || github.ref }}
+      - name: Tag matches the versions in the tree
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.attach_tag != ''
+        env:
+          TAG: ${{ inputs.attach_tag || github.ref_name }}
+        run: |
+          e=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/studio-lx/Cargo.toml | head -1)
+          d=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/src-tauri/Cargo.toml | head -1)
+          t=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' desktop/src-tauri/tauri.conf.json | head -1)
+          echo "tag $TAG, engine $e, shell $d, tauri.conf $t"
+          [ "${TAG#v}" = "$e" ] && [ "$e" = "$d" ] && [ "$e" = "$t" ]
       - id: p
         env:
           SKIP: ${{ inputs.skip_mac == true || vars.RELEASE_SKIP_MAC == '1' }}
@@ -60,11 +74,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: Tag matches the version in Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/studio-lx/Cargo.toml | head -1)
-          [ "${GITHUB_REF_NAME#v}" = "$ver" ] || { echo "tag $GITHUB_REF_NAME but crates/studio-lx is $ver"; exit 1; }
+        with:
+          ref: ${{ inputs.attach_tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # One test thread: two_copies_pair_forward_hand_over_and_fail_over is flaky when tests run in parallel (known), and a
@@ -95,6 +106,7 @@ jobs:
           name: engine-${{ matrix.name }}
           path: dist/*
   windows-app:
+    needs: [plan]
     # The desktop app and its Setup.exe. Needs the engine build from this same job's tree, so it builds it again here.
     runs-on: windows-latest
     defaults:
@@ -102,6 +114,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.attach_tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -207,6 +221,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.attach_tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -249,12 +265,12 @@ jobs:
             dist/*.dmg
             dist/*.app.zip
   docker:
+    needs: [plan]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.attach_tag || github.ref }}
       - name: Image names
         id: n
         run: |
@@ -279,16 +295,6 @@ jobs:
         with:
           name: docker-image
           path: dist/*
-      - name: Push to ghcr.io (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push "${{ steps.n.outputs.img }}:${{ steps.n.outputs.ver }}"
-          # :latest only for a final release (v1.2.3), never for v1.2.3-rc.1
-          if [[ "${GITHUB_REF_NAME}" != *-* ]]; then
-            docker tag "${{ steps.n.outputs.img }}:${{ steps.n.outputs.ver }}" "${{ steps.n.outputs.img }}:latest"
-            docker push "${{ steps.n.outputs.img }}:latest"
-          fi
   checksums:
     needs: [engine, windows-app, mac-app, docker]
     # mac-app may be skipped on purpose (plan); anything else must have succeeded.
@@ -310,9 +316,13 @@ jobs:
           path: dist/SHA256SUMS.txt
   release:
     # Tag pushes, or a manual run with attach_tag.
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.attach_tag != '')
+    # The status check is spelled out: with the default one, a skipped mac-app further up the chain skips this job too.
+    if: ${{ !cancelled() && needs.checksums.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.attach_tag != '')) }}
     needs: [checksums]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -328,3 +338,17 @@ jobs:
           shopt -s nullglob
           files=(dist/*.zip dist/*.tar.gz dist/*-setup.exe dist/*.dmg dist/SHA256SUMS.txt)
           gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --clobber
+      - name: Push the image to ghcr.io (tag pushes only)
+        # Last, so :latest never names a version that has no release.
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.attach_tag == ''
+        run: |
+          img=ghcr.io/${GITHUB_REPOSITORY,,}
+          ver=${GITHUB_REF_NAME#v}
+          docker load < "dist/QLX-$ver-docker-amd64.tar.gz"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$img:$ver"
+          # :latest only for a final release (v1.2.3), never for v1.2.3-rc.1
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            docker tag "$img:$ver" "$img:latest"
+            docker push "$img:latest"
+          fi
