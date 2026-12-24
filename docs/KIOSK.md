@@ -39,4 +39,10 @@ On a failover pair, point kiosks at the pair's shared address, or open both copi
 
 `look::server_tests::kiosk_keys_state_fire_and_lockouts`: no key closed, wrong key 403, state, fire, toggle overlays, items not on the list refused, release only when enabled, ON AIR refusal, new key kills the old link, revoke, names starting with `_`. `look::server_tests::kiosk_extended_mode_allow_list_manual_layer_and_lockouts`: off by default, state, intensity/colour/palette onto MANUAL, allow-list refusals (other group, channel, palette, nested group), ranges, empty selection, release, wrong key, ON AIR. The page itself (kiosk.html) has no automated test; the extended panel was exercised once in headless Chromium.
 
-Not built: a `--kiosk` flag on the Tauri desktop shell (full-screen window with no frame straight into a kiosk link). The browser commands above do the same today.
+## KIOSK mode (app window)
+
+Corner button KIOSK (bottom right of every panel page, not hover-only) puts the window full screen with no frame. While on, the button reads EXIT KIOSK and is large. Ctrl+Alt+K toggles; F11 too in the desktop app. Not on phones.
+
+`QLX.exe --kiosk` (or `QLX_KIOSK=1`) starts full screen. Nothing is kept: the next start is a normal window unless started with the flag again. In a browser the button uses the browser's full screen (needs a click; Escape leaves). Window only: the panel keeps its pages, PIN and ON AIR rules.
+
+Not built: a launch flag that opens a kiosk link (`/kiosk/<id>?key=`) in the app window. Use the browser commands above.

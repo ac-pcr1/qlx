@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Desktop
+- KIOSK: corner button, Ctrl+Alt+K (F11 in the app) and `QLX.exe --kiosk` put the window full screen with no frame; EXIT KIOSK is large and always visible.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release

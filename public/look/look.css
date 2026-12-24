@@ -1787,3 +1787,9 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .busgrid>:has(>.fxcolours){grid-column:1/-1}
 .fxcolours .fxcolour{max-width:640px}
 .fxcolour input[type=number]{width:72px;flex:none}
+
+/* KIOSK corner button (kiosk-toggle.js): small corner tab; EXIT KIOSK is large and obvious. */
+#kioskbtn{position:fixed;right:0;bottom:0;z-index:2000;min-height:22px;padding:0 8px;border:1px solid var(--ln);border-radius:4px 0 0 0;background:var(--p1);color:var(--tx);font:700 10px var(--mono);letter-spacing:.08em;opacity:.7}
+#kioskbtn[hidden]{display:none}
+#kioskbtn:hover,#kioskbtn:focus-visible{opacity:1;border-color:var(--ln2)}
+#kioskbtn.on{min-height:44px;padding:0 18px;font-size:14px;opacity:1;background:var(--sel);color:#fff;border-color:var(--sel)}
