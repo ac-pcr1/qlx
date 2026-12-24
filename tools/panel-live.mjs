@@ -307,6 +307,22 @@ test('one open item: PLAYBACK, RECORD and UPDATE agree on it', async T => {
   must($('#pupdate').disabled, 'UPDATE is offered for a deleted overlay');
 }, { edit: d => { d.triggers = {}; } });
 
+test('PLAYBACK: a channel edit re-records, and a stale one does not', async T => {
+  const level = async () => (await T.doc()).looks.day.set.fill.intensity, rerecord = () => button('RE-RECORD…', $('#libobj'));
+  const stage = async v => {
+    await press($('#libobj .ch[data-id="fill"] .ch-level .ch-val')); fill($('#libobj .ch[data-id="fill"] input'), v); await key('Enter'); await sleep(100);
+    must(!rerecord().disabled, `no draft: ${$('.lib-draft-status').innerText}`); await press(rerecord()); must(dialog(), 'no review');
+  };
+  await T.open('edit', 'library'); await QLX.line('LOOK day'); must(await until(() => rerecord()), 'no editor');
+  await stage('44'); await answer('CONFIRM'); await sleep(900);
+  must(await level() === 44, `FILL is ${await level()}: ${$('.lib-draft-status')?.innerText}`);
+  await until(() => rerecord()); await stage('55');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  await answer('CONFIRM'); await sleep(900);
+  must(await level() === 44, 'a draft from before another station\'s change was stored');
+  must(/SHOW CHANGED/.test($('.lib-draft-status').innerText) && !rerecord().disabled, 'the draft is gone, or does not say why it was not stored');
+});
+
 // ---------- SETUP ----------
 test('patch: NEW with a used ID does not replace the channel', async T => {
   await T.open('setup', 'patch'); must(await until(() => $('#pform input')), 'no form');

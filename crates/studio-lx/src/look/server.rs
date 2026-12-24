@@ -2203,7 +2203,9 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let kind = q.get("kind").map(|s| s.as_str()).unwrap_or("");
             let id = q.get("id").map(|s| s.as_str()).unwrap_or("");
             let seq = *show_seq.lock().unwrap();
-            (200, api_library(engine, kind, id, seq))
+            let mut item = api_library(engine, kind, id, seq);
+            item["revision"] = json!(show_revision(sh, seq));   // what a re-record of these channels must match
+            (200, item)
         }
         "GET /api/log" => {
             let n = q
@@ -2518,7 +2520,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let echo = cmds.iter().map(|c| print_line(&view, c, space, mode)).collect::<Vec<_>>().join(" ; ");
             if let Some(batch) = cmds.iter().find(|c| c["op"] == "lookchannel" && !c["changes"].is_null()) {
                 if cmds.len() != 1 { return (200, json!({ "ok": false, "message": "RE-RECORD MUST BE A SINGLE BATCH", "echo": echo })); }
-                let rev = format!("{}:{}", sh.instance, *sh.show_seq.lock().unwrap());
+                let rev = show_revision(sh, *sh.show_seq.lock().unwrap());
                 if batch["revision"] != rev.as_str() { return (200, json!({ "ok": false, "conflict": "revision", "message": "SHOW CHANGED · REVIEW DRAFT AGAINST CURRENT VALUES", "echo": echo })); }
                 let sp = batch["space"].as_str().unwrap_or("");
                 let id = batch["id"].as_str().unwrap_or("");
@@ -2696,6 +2698,9 @@ fn api_look(sh: &Shared) -> Value {
         "version": VERSION,
     })
 }
+
+/// The show a channel draft was read from: this server run and its show number.
+fn show_revision(sh: &Shared, seq: u64) -> String { format!("{}:{seq}", sh.instance) }
 
 fn api_library(engine: &Arc<Mutex<LookEngine>>, kind: &str, id: &str, seq: u64) -> Value {
     let eng = engine.lock().unwrap();

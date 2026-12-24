@@ -640,6 +640,24 @@ fn command_bar_keeps_selection_asks_and_answers() {
 }
 
 #[test]
+fn library_revision_lets_a_channel_edit_save_and_refuses_a_stale_one() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let read = || s.request("GET", "/api/library?kind=look&id=day", None).1;
+    let save = |revision: &serde_json::Value, level: i64| s.request("POST", "/api/command", Some(json!({ "mode": "edit", "cmd": { "op": "lookchannel", "kind": "look", "id": "day",
+        "space": "interview", "revision": revision, "confirmedOnAir": false, "changes": [{ "fixture": "fill", "level": level }] } }))).1;
+    let first = read()["revision"].clone();
+    let r = save(&first, 41);
+    assert_eq!(r["ok"], true, "a channel edit against what was just read: {r}");
+    let fill = || s.request("GET", "/api/show", None).1["looks"]["day"]["set"]["fill"]["intensity"].clone();
+    assert_eq!(fill(), 41);
+    let r = save(&first, 42);
+    assert_eq!((r["ok"].as_bool(), r["conflict"].as_str()), (Some(false), Some("revision")), "{r}");
+    assert_eq!(fill(), 41, "a stale edit was stored");
+    assert_eq!(save(&read()["revision"], 43)["ok"], true);
+}
+
+#[test]
 fn record_leaves_what_it_recorded_open_for_update() {
     let show = sample_copy();
     let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
