@@ -79,6 +79,8 @@ pub fn runtime_json(rt: &Runtime) -> Value {
             "manual": r.manual.iter().map(entry_json).collect::<Vec<_>>(),
             "programmer": r.programmer.iter().map(entry_json).collect::<Vec<_>>(),
             "parked": r.parked.iter().map(entry_json).collect::<Vec<_>>(), "talentAssign": r.talent_assign.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<String, Value>>(), "talentRecent": r.talent_recent.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<String, Value>>(),
+            "talentAt": r.talent_at.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<String, Value>>(),
+            "autoTakeAt": r.auto_take_at, "kept": r.kept,
             "onAir": r.on_air, "gm": gm_json(&r.gm), "blackout": r.blackout, "safe": r.safe,
         }));
     }
@@ -112,7 +114,9 @@ fn space_of(v: &Value) -> SpaceRuntime {
         safe: v.get("safe") == Some(&json!(true)),
         talent_assign: v.get("talentAssign").and_then(|x| x.as_object()).map(|m| m.iter().filter_map(|(k, x)| x.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default(),
         talent_recent: v.get("talentRecent").and_then(|x| x.as_object()).map(|m| m.iter().filter_map(|(k, x)| x.as_array().map(|a| (k.clone(), a.iter().filter_map(|y| y.as_str().map(String::from)).collect()))).collect()).unwrap_or_default(),
-        ..SpaceRuntime::default()
+        talent_at: v.get("talentAt").and_then(|x| x.as_object()).map(|m| m.iter().filter_map(|(k, x)| x.as_f64().map(|n| (k.clone(), n))).collect()).unwrap_or_default(),
+        auto_take_at: fo(v, "autoTakeAt"),
+        kept: list("kept").iter().filter_map(|k| Some((k[0].as_bool()?, k[1].as_str()?.to_string(), k[2].as_u64()?))).collect(),
     }
 }
 
@@ -207,5 +211,37 @@ mod tests {
         let mut c = engine();
         c.runtime.seq = 99;
         assert!(!c.load_state(&st, false) && c.load_state(&st, true));
+    }
+
+    /// A standby (or a restart) in the middle of a look change shows what the leader shows, and keeps the same hits and
+    /// talent timers.
+    #[test]
+    fn a_takeover_mid_look_change_gives_the_same_output() {
+        use std::sync::{Arc, Mutex};
+        let clock = Arc::new(Mutex::new(1.0e12));
+        let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/sample-show.qlx.json"));
+        let mut show = super::super::load_show_file(p).unwrap().show;
+        show.overlays.get_mut("bg-red").unwrap().out = 0.0;
+        show.overlays.get_mut("bg-red").unwrap().survive = false;
+        let eng = |show: &super::super::show::Show| { let c = clock.clone(); LookEngine::with_now(show.clone(), Box::new(move || *c.lock().unwrap())) };
+        let mut a = eng(&show);
+        let on = |e: &mut LookEngine, c: Value, by: &str| assert!(e.exec_raw_logged(&c, "T", by).ok, "{c}");
+        on(&mut a, json!({ "op": "fire", "look": "day", "fade": 0 }), "rosstalk 10.0.0.9");
+        *clock.lock().unwrap() += 100.0;
+        on(&mut a, json!({ "op": "overlay", "overlay": "bg-red", "on": true }), "panel");
+        a.rt("interview").talent_assign.insert("host".into(), "x".into());
+        a.rt("interview").talent_at.insert("host".into(), 1.0e12);
+        let mut b = eng(&show);
+        assert!(b.load_state(&a.state_json(), true));
+        let (ra, rb) = (a.rt("interview").clone(), b.rt("interview").clone());
+        assert!(!ra.kept.is_empty());
+        assert_eq!((ra.kept, ra.auto_take_at, ra.talent_at), (rb.kept, rb.auto_take_at, rb.talent_at));
+        *clock.lock().unwrap() += 5000.0;
+        on(&mut a, json!({ "op": "fire", "look": "day", "fade": 4 }), "panel"); // the overlay leaves over the look's 4 s
+        *clock.lock().unwrap() += 1000.0;
+        assert!(b.load_state(&a.state_json(), true));
+        let now = a.now();
+        let frames = |e: &LookEngine| super::super::output::all_frames(&e.show, &e.resolved(Some(now)));
+        assert_eq!(super::super::failsim::frame_diff(&frames(&a), &frames(&b)).1, 0);
     }
 }
