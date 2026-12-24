@@ -633,7 +633,7 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .glist .grp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .glist .grp i{font-style:normal;color:var(--mut);font-weight:400;text-align:right}
 .glist .grp.sel{background:#12263d;border-color:var(--sel)}
-.precord{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:sticky;top:-10px;z-index:3;background:var(--p1);margin:-10px -10px 10px;padding:10px;border-bottom:1px solid var(--ln)}
+.precord{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:sticky;bottom:-10px;z-index:3;background:var(--p1);margin:0 -10px;padding:10px;border-bottom:1px solid var(--ln)}
 .precord button{padding:7px 6px;font:600 11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pinprog{border:1px solid var(--next);border-radius:6px;padding:8px 10px;margin-bottom:10px;background:color-mix(in srgb,var(--next) 6%,transparent)}
 .pinprog.empty{border-color:var(--ln);background:none}

@@ -92,13 +92,13 @@
       },
     });
   }
-  // RECORD actions: first in the side column, so they're in view without scrolling.
+  // RECORD actions: under the programmer's contents (what gets recorded), stuck to the bottom of the column so they
+  // stay in view. CLEAR PROG is on the IN PROGRAMMER card.
   const recordBar = () => h('div', { class: 'precord' },
     h('button', { class: 'on', onclick: () => ask('Record programmer as look. Name:', v => `RECORD LOOK ${v}`) }, 'RECORD LOOK…'),
     h('button', { onclick: () => ask('Record stage output as look. Name:', v => `RECORD LOOK ${v} STAGE`) }, 'RECORD STAGE…'),
     h('button', { onclick: () => ask('Record programmer as overlay. Name:', v => `RECORD OVERLAY ${v}`) }, 'RECORD OVERLAY…'),
     h('button', { title: 'Update the open look from the programmer', onclick: () => Q.line('UPDATE') }, 'UPDATE'),
-    h('button', { class: 'danger', title: 'Empty the programmer in this space (CLEAR PROGRAMMER)', onclick: () => Q.line('CLEAR PROGRAMMER') }, 'CLEAR PROG'),
     h('button', { class: 'danger', title: 'Drop manual levels (CLEAR MANUAL)', onclick: () => Q.line('CLEAR MANUAL') }, 'CLEAR MANUAL'));
   // What the programmer holds, on the page itself (the PROG chip in the status rail says the same).
   const PINPROG_SHOWN = 12;
@@ -250,17 +250,18 @@
         h('div', { class: 'col chcol' },
           h('div', { class: 'row findrow' }, h('div', { class: 'seg', id: 'chview' }), h('div', { id: 'selmode' }),
             h('button', { class: 'mini', id: 'chclearsel', title: 'Deselect everything (the programmer keeps its values)', onclick: () => Q.clearSelection() }, 'CLEAR SELECTION')),
-          programmerGrid.root),
-        h('div', { class: 'col pside' },
-          recordBar(),
-          h('div', { class: 'pinprog', id: 'pinprog' }),
-          levelBox(),
-          colourRow(),
-          h('div', { class: 'pother', id: 'pother', hidden: true }),
+          programmerGrid.root,
           h('details', { class: 'pgroups', open: Q.store.get('qlx.prog.groups') === '1', ontoggle: e => Q.store.set('qlx.prog.groups', e.target.open ? '1' : '0') },
             h('summary', { class: 'hd' }, 'GROUPS', h('span', { class: 'r', id: 'pgcount' })),
             h('div', { class: 'row findrow' }, Q.findBox('pgq', 'FIND A GROUP')),
-            h('div', { class: 'glist', id: 'pglist' })),
+            h('div', { class: 'glist', id: 'pglist' }))),
+        // Task order: set values, check what the programmer holds, record it.
+        h('div', { class: 'col pside' },
+          levelBox(),
+          colourRow(),
+          h('div', { class: 'pother', id: 'pother', hidden: true }),
+          h('div', { class: 'pinprog', id: 'pinprog' }),
+          recordBar(),
           h('details', { class: 'pvals' }, h('summary', { class: 'hd' }, 'PROGRAMMER AND MANUAL VALUES', h('span', { class: 'r', id: 'pstage' })), h('table', { class: 't', id: 'ltab' })))));
       layers = null; layersKey = ''; palSig = ''; otherSig = '';
     },
