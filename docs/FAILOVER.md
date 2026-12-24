@@ -2,7 +2,7 @@
 
 Two copies of the look server, A (primary) and B (backup). The leader sends sACN at the show priority; the follower
 copies show and state every poll, sends 10 below (STANDBY offset), and takes over 1.5 s after the leader stops
-answering. Section 7 covers an ETC Eos as the backup, with or without a pair.
+answering (about 2.5 s when the leader dies without stream terminated and the sACN monitor is on: section 3). Section 7 covers an ETC Eos as the backup, with or without a pair.
 Page: SETTINGS > SYSTEM > FAILOVER (`TAB 43`). Service install: [deploy/RUNBOOK.md](../deploy/RUNBOOK.md).
 
 ## What is built
@@ -55,7 +55,8 @@ If the deck uses the Companion key header (OPA on Launch), set the header value 
 ## 3. Leader loss: pull A's network cable (or quit A)
 
 1. Pull A's lighting network cable, or quit QLX on A.
-2. Within 1.5 s: B's top bar `B LEAD · A DOWN`. sACN monitor: B's priority goes from 140 to 150, A's stream stops. Levels on stage do not change.
+2. Within 1.5 s after quitting QLX, or about 2.5 s after a pulled cable, a crash or a power cut (B waits until A's sACN
+   has timed out, section 8): B's top bar `B LEAD · A DOWN`. sACN monitor: B's priority goes from 140 to 150, A's stream stops. Levels on stage do not change.
 3. Within about 3 s: PAIR key on the Stream Deck reads `B LEAD · A DOWN`, red. `qlx_url` = B's address.
 4. Fire a look from the deck. It runs on B.
 5. `/status` on B: takeovers 1, term up by 1.
@@ -82,6 +83,9 @@ From the panel: SETTINGS > SYSTEM > FAILOVER > FORCE FAILOVER → A (Setup PIN, 
 
 1. Fire a look on A. Quit B. Quit A.
 2. Start A only. After 3 s A leads with the same look live (from `<show>.state.json`).
+
+Both started together (a power cut): the copy with the newer saved state leads, A on a tie; the other copies its show and
+state.
 
 ## 7. Eos as backup: sACN handover
 
@@ -149,7 +153,8 @@ Unit tests: `look::peer::wire_tests` (4 cases: dead peer, link-only cut, double 
 
 **Pair health alerts.** `pair_health` is `ok` when paired and the other copy answers; `alone` when this copy leads and the
 other is down; `degraded` for a follower whose leader is silent, link down with the peer on the wire, or the show copy
-failing; `sync` while starting; `ignored` for a pair file pointing at this copy. Every state except `ok`/`single`/a clean
+failing; `sync` while starting; `ignored` for a pair file pointing at this copy, or a peer set
+with no usable pair key (`PAIR KEY NEEDED · RUNNING ALONE`). Every state except `ok`/`single`/a clean
 `sync` has `pair_alert` = 1. The same text shows in the status bar as `⚠ PAIR: …`. Alert output: SETTINGS > SYSTEM >
 FAILOVER > ADVANCED > ALERT OUT (host, port, ON text, OFF text; per machine in `<show>.pair.json`). A UDP text line goes
 to the host 3 s after trouble starts and 1 s after it clears, repeated every 2 s (default `QLX PAIR ALERT 1` / `0`). A
@@ -166,4 +171,4 @@ Long-run and timing check on real machines: `qlx-soak` ([SOAK.md](SOAK.md)) kill
 
 ## Status in this repo
 
-Ported from `qlx-dev` (`docs/PAIR.md`). The pair code is in `crates/studio-lx/src/look/pair.rs` and `peer.rs`; pair, hand-over and sync routes are ported (`/api/pair`, `/api/pair/handover`, `/api/peer/*`). `TEST FAILOVER` and `SIMULATE FAILOVER` are **not built** (routes answer `NOT BUILT YET IN THIS COPY`), so section 2a of the old doc is dropped. The procedures above have not been run on two machines with this Rust build.
+Ported from `qlx-dev` (`docs/PAIR.md`). The pair code is in `crates/studio-lx/src/look/pair.rs` and `peer.rs`; pair, hand-over and sync routes are ported (`/api/pair`, `/api/pair/handover`, `/api/peer/*`). `TEST FAILOVER` and `SIMULATE FAILOVER` are on the FAILOVER page. The procedures above have not been run on two machines with this Rust build.
