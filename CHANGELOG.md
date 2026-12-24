@@ -3,15 +3,16 @@
 ## Unreleased
 
 ### EDIT and RUN structure (workflow review)
+- EDIT > PLAYBACK is now EDIT > LOOKS, with LOOKS | OVERLAYS | FX on both it and EDIT > FX. TAB 22 and PAGE PLAYBACK still work.
 - One open item. PLAYBACK, RUN > EDIT and FX open into the command bar; RECORD leaves the new look or overlay open. UPDATE names what it writes and is off when nothing is open.
 - RUN > PLAYBACK has FIND for looks, overlays, effects and recordings. What is on program, queued or running stays shown.
 - Screens keep their place when you switch away and back.
-- Long names and narrow windows no longer push row menus or RECORD off GROUPS, EDIT > PLAYBACK or TALENT.
+- Long names and narrow windows no longer push row menus or RECORD off GROUPS, EDIT > LOOKS or TALENT.
 - Where a channel number repeats in a space, it shows as universe/address.
 - RECORD of a look or overlay stores only the programmer. It no longer copies in the open look's levels.
 - Level, colour, programmer, RECORD and UPDATE now sit beside the selection on STAGE and GROUPS as well as PROGRAMMER (HIDE folds them away). RUN STAGE is unchanged.
-- FX has one home, EDIT > FX. The FX tab on EDIT > PLAYBACK is gone; FIND, numbers, copy, label, delete, MORE FIELDS and SIZE moved over.
-- EDIT > PLAYBACK RE-RECORD saves. It was always refused.
+- FX has one home, EDIT > FX. The FX list on EDIT > PLAYBACK is gone; FIND, numbers, copy, label, delete, MORE FIELDS and SIZE moved over.
+- EDIT > LOOKS RE-RECORD saves. It was always refused.
 - Another station's edit no longer rebuilds the screen under you: the look editor and lists keep focus, typed text and page.
 - TALENT counts a talent trim once. RUN boards stay current after a GM or FXGM move.
 - The live state is sent without building the show summary each time.

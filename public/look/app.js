@@ -8,7 +8,7 @@
 //
 // RUN: operating the show only: PLAYBACK and STAGE. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only
 //   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
-// EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
+// EDIT: PROGRAMMER, LOOKS (looks and overlays), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
 // SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
 // DECKS) and SYSTEM (this machine: SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
@@ -311,7 +311,7 @@
     // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX'], ['recordings', 'RECORDINGS']],
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'LOOKS'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX'], ['recordings', 'RECORDINGS']],
     // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays. SHOW INFO has no tab:
     // it is edited with the save (SAVE AS, EDIT INFO… on the SHOW FILE overview and the show chip).
     setup: [['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],

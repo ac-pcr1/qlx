@@ -2,7 +2,7 @@
 // trigger log records it), so a button teaches the line and the line does what the button does.
 //   PROGRAMMER: select groups and fixtures, set levels, colour and palettes, record and update looks and overlays.
 //   The dock (Q.dock) is PROGRAMMER's side column: set, check, record. EDIT STAGE and GROUPS carry the same one.
-//   EDIT PLAYBACK: stored looks and overlays, with a staged channel draft for the open one (effects: recipes.js).
+//   EDIT LOOKS: stored looks and overlays, with a staged channel draft for the open one (effects: recipes.js).
 //   GROUPS and PALETTES: select or apply, record from the selection, label, delete. No Setup PIN (AC, Dec 6).
 (() => {
   const Q = window.QLX, { h, $ } = Q;
@@ -400,6 +400,14 @@
   const showTab = kind => { tab = kind; Q.store.set('qlx.lib.tab', kind); };
   const openHere = () => { const o = Q.openItem(); return o && KIND[o.kind] ? o : null; };
   const isOpen = (kind, id) => { const o = openHere(); return o?.kind === kind && o.id === id; };
+  // Looks, overlays and effects are kinds of look: one switch on EDIT > LOOKS and EDIT > FX. Effects keep their editor.
+  let picked = false;
+  Q.kindSwitch = active => h('div', { class: 'seg kinds', id: 'libtabs', role: 'group', 'aria-label': 'Kind of look' },
+    [['look', 'LOOKS'], ['overlay', 'OVERLAYS'], ['fx', 'FX']].map(([k, w]) => h('button', { type: 'button', 'data-k': k, class: k === active ? 'sel' : '', 'aria-pressed': String(k === active), onclick: () => {
+      if (k === 'fx') { if (Q.page !== 'bus') Q.go('bus'); return; }
+      showTab(k); picked = true;
+      if (Q.page === 'library') Q.render(); else Q.go('library');
+    } }, w)));
   // ARCHIVED looks (AC, Dec 13): kept in the show, off PLAYBACK buttons. The list hides them until SHOW ARCHIVED.
   let showArchived = Q.store.get('qlx.lib.archived') === 'on';
   // EDIT from a PLAYBACK menu: that look / overlay on this page, or that effect on the FX page, open in its space.
@@ -550,8 +558,10 @@
       return true;
     },
     mount(root) {
-      if (openHere()) showTab(openHere().kind);
-      const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { showTab(k); Q.render(); } }, `${w}S`)));
+      // The list follows the open item, unless the operator just picked a kind on the switch.
+      if (openHere() && !picked) showTab(openHere().kind);
+      picked = false;
+      const tabs = Q.kindSwitch(tab);
       root.append(h('div', { class: 'pad' },
         h('div', { class: 'pstrips lib-strips', id: 'libstrips' }),
         Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount', [
@@ -564,8 +574,8 @@
       const S = Q.spaceOf(); if (!S) return;
       const [sect, word] = KIND[tab];
       const st = Q.spaceState(S.id);
-      $('#libtitle').textContent = `EDIT PLAYBACK · ${U(S.name)}`;
-      for (const b of document.querySelectorAll('#libtabs button')) b.classList.toggle('sel', b.dataset.k === tab);
+      $('#libtitle').textContent = U(S.name);
+      for (const b of document.querySelectorAll('#libtabs button')) { b.classList.toggle('sel', b.dataset.k === tab); b.setAttribute('aria-pressed', String(b.dataset.k === tab)); }
       const inSpace = Object.entries(Q.show[sect]).filter(([, o]) => o.space === S.id);
       const archivedCount = tab === 'look' ? inSpace.filter(([, o]) => o.archived).length : 0;
       const all = tab === 'look' && !showArchived ? inSpace.filter(([, o]) => !o.archived) : inSpace;

@@ -32,8 +32,8 @@
   let boardPointer = null, boardPressed = null, redrawAfterPress = false, boardReleaseTimer = null;
 
   // Look button menu (AC, Dec 13): right-click, or a long press on touch (context-menu.js). A shortcut only: every
-  // item is also on EDIT > PLAYBACK (the row's ⋯ menu, the ARCHIVED button and the TYPE switch), so nothing needs right-click (KVM).
-  // Overlay / FX tiles: the tile's own action (visible), then EDIT and RENAME (also on EDIT > PLAYBACK for an overlay, EDIT > FX for an effect).
+  // item is also on EDIT > LOOKS (the row's ⋯ menu, the ARCHIVED button and the TYPE switch), so nothing needs right-click (KVM).
+  // Overlay / FX tiles: the tile's own action (visible), then EDIT and RENAME (also on EDIT > LOOKS for an overlay, EDIT > FX for an effect).
   // AS LOOK / AS OVERLAY (AC, Dec 13): also the TYPE switch in the EDIT editor and LOOK n AS OVERLAY on the line.
   const AS_TIP = 'Same id, name and levels. Triggers, deck keys and kiosk items follow. Not while up or in.';
   const libMenu = (kind, id, first = []) => {

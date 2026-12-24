@@ -403,6 +403,7 @@
       h('span', { class: 'name' }, h('span', { class: 'dim' }, `${numberOf(id)} `), up(E.name || id)), h('span', { class: 'tag' }, tag), h('span', { class: 'live' }, ''));
     const mine = inSpace(saved());
     return h('aside', { class: 'buslib' },
+      Q.kindSwitch('fx'),
       h('div', { class: 'k' }, `EFFECTS · ${up(Q.spaceOf()?.name)} · `, h('span', { id: 'busqcount' })),
       find,
       h('div', { class: 'buslist', id: 'buslist' },

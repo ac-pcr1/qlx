@@ -326,7 +326,7 @@ test('DELETE: a renumber while the question is open deletes nothing else', async
   must(left.day, 'DELETE NIGHT deleted DAY'); must(!left.night, 'NIGHT is still there');
 }, { edit: d => { d.triggers = {}; } });
 
-// EDIT > PLAYBACK's editor, with enough channels for a second page.
+// EDIT > LOOKS' editor, with enough channels for a second page.
 const manyChannels = d => {
   d.spaces.interview.universes[60] = {};
   for (let i = 0; i < 40; i++) d.fixtures[String(900 + i)] = { ...d.fixtures.fill, label: `Extra ${i}`, universe: 60, address: 1 + i * 12 };
@@ -337,7 +337,7 @@ const openLook = async (T, name) => {
   await sleep(700);
 };
 const pageText = () => $('#libobj .ch-pagination span').innerText;
-test("PLAYBACK editor: another station's edit elsewhere leaves a half-typed level, MORE FIELDS and the page alone", async T => {
+test("LOOKS editor: another station's edit elsewhere leaves a half-typed level, MORE FIELDS and the page alone", async T => {
   await openLook(T, 'DAY');
   await press($$('#libobj .ch-pagination button')[1]); const at = pageText(); must(/^2/.test(at), `page ${at}`);
   $('.lib-fields').open = true; fill($('.lib-fields input'), 'TIME 5');
@@ -350,7 +350,7 @@ test("PLAYBACK editor: another station's edit elsewhere leaves a half-typed leve
   await key('Enter'); await sleep(200);
   must(/1 STAGED/.test($('.lib-draft-actions').innerText), 'the level was not staged');
 }, { edit: manyChannels });
-test('PLAYBACK editor: a change to the open item waits for a half-typed level, then shows, and the draft says so', async T => {
+test('LOOKS editor: a change to the open item waits for a half-typed level, then shows, and the draft says so', async T => {
   await openLook(T, 'DAY');
   await press($$('#libobj .ch-pagination button')[1]); const at = pageText();
   $('.lib-fields').open = true; fill($('.lib-fields input'), 'TIME 5');
@@ -366,7 +366,7 @@ test('PLAYBACK editor: a change to the open item waits for a half-typed level, t
   await T.cmd({ op: 'label', kind: 'look', id: 'day', name: 'Dusk' }); await sleep(900);
   must($('.lib-head h2').innerText === 'Dusk' && document.activeElement === $('.lib-fields input'), 'a redraw took the focus from MORE FIELDS');
 }, { edit: manyChannels });
-test('PLAYBACK editor: a draft goes out on the revision of the show as it is now', async T => {
+test('LOOKS editor: a draft goes out on the revision of the show as it is now', async T => {
   // An engine that sends no revision with the item gets one from its seq here: this tests the panel's side.
   const real = minidom.fetch; let sent = null;
   minidom.fetch = async (u, o) => {
@@ -441,7 +441,7 @@ test('a channel number that repeats in another universe shows as U/A, which the 
   must($('#gchips .chip.on')?.dataset.row === 'fill', `the lit channel is ${$('#gchips .chip.on')?.dataset.row}`);
 }, { edit: d => { d.spaces.interview.universes['9'] = { priority: 100 }; Object.assign(d.fixtures.fill, { universe: 9, address: 1 }); } });
 
-test('PLAYBACK: a channel edit re-records, and a stale one does not', async T => {
+test('LOOKS: a channel edit re-records, and a stale one does not', async T => {
   const level = async () => (await T.doc()).looks.day.set.fill.intensity, rerecord = () => button('RE-RECORD…', $('#libobj'));
   const stage = async v => {
     await press($('#libobj .ch[data-id="fill"] .ch-level .ch-val')); fill($('#libobj .ch[data-id="fill"] input'), v); await key('Enter'); await sleep(100);
@@ -465,14 +465,20 @@ test('PLAYBACK: a channel edit re-records, and a stale one does not', async T =>
 test('FX has one home: RUN > EDIT, the list and a typed line open the same effect on EDIT > FX', async T => {
   const open = () => QLX.bar.open?.id, title = () => $('#bushead b')?.innerText, menu = l => press(button(l, $('.rowmenu')));
   await T.open('edit', 'library');
-  must(!button('FX', $('#libtabs')), 'PLAYBACK still has an FX tab');
+  must(/LOOKS$/.test($('#nav button[data-p="library"]').innerText), `the tab reads ${$('#nav button[data-p="library"]').innerText}`);
+  await press(button('FX', $('#libtabs'))); await sleep(600);
+  must(QLX.page === 'bus' && $('#libtabs .sel').innerText === 'FX', 'FX on the LOOKS switch does not open EDIT > FX');
+  await press(button('OVERLAYS', $('#libtabs'))); await sleep(600);
+  must(QLX.page === 'library' && $('#libtabs .sel').innerText === 'OVERLAYS', `from FX, OVERLAYS gave ${$('#libtabs .sel')?.innerText}`);
+  for (const l of ['PAGE PLAYBACK', 'PAGE LOOKS', 'TAB 22']) { await QLX.go('programmer'); await QLX.line(l); await sleep(500); must(QLX.page === 'library', `${l} went to ${QLX.page}`); }
+  await QLX.line('LOOK day');
   await QLX.setMode('run'); await sleep(300);
   await QLX.openLibrary('fx', 'back-pulse'); await sleep(800);
   must(QLX.page === 'bus' && title() === 'BACK PULSE' && open() === 'back-pulse', `EDIT opened ${QLX.page} on ${title()}, the bar has ${open()}`);
   await press($('.busitem[data-effect="bg-wipe"]')); await sleep(500);
   must(title() === 'BG WIPE' && open() === 'bg-wipe', `the page has ${title()}, the bar ${open()}`);
   await QLX.go('library'); await QLX.line('FX back-pulse'); await sleep(800);
-  must(QLX.page === 'bus' && title() === 'BACK PULSE', 'FX n on PLAYBACK does not go to the FX page');
+  must(QLX.page === 'bus' && title() === 'BACK PULSE', 'FX n on LOOKS does not go to the FX page');
   // What the old tab did: TAKE / RELEASE, FIND, rename, copy to a number, fields, delete.
   const up = async () => (await T.state()).spaces.interview.fx.map(x => x.fx).join();
   await press(button('TAKE', $('#bushead'))); await sleep(700); must(await up() === 'back-pulse', `up: ${await up()}`);
