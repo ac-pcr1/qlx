@@ -1531,3 +1531,61 @@ fn both_copies_starting_keep_the_newer_state_not_the_lower_letters() {
     a.close();
     b.close();
 }
+
+/// Two paired copies with the Setup PIN 1234, A leading; `(a, b, setup key of B)`.
+fn paired_ab() -> (super::server::LookServer, super::server::LookServer, String) {
+    let (pa, pb) = (free_port(), free_port());
+    let mk = |node: &str, port: u16, peer: u16| {
+        let mut o = LookServerOpts::for_tests(sample_copy());
+        o.port = port;
+        o.setup_pin = Some("1234".into());
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 1500, "pollMs": 100 });
+        start_look_server(o).expect("start")
+    };
+    let (a, b) = (mk("A", pa, pb), mk("B", pb, pa));
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    wait_for("A leads, B follows", || role(&a) == "leader" && role(&b) == "follower");
+    let k = b.unlock_setup("1234").unwrap();
+    (a, b, k)
+}
+
+#[test]
+fn a_show_edit_on_the_standby_reaches_the_leader() {
+    let (a, b, setup) = paired_ab();
+    let look = a.doc.lock().unwrap()["looks"].as_object().unwrap().keys().next().unwrap().clone();
+    let (_, r) = b.request("POST", "/api/command", Some(json!({ "cmd": { "op": "label", "kind": "look", "id": look, "name": "Renamed On B" } })));
+    assert_eq!(r["ok"], true, "{r}");
+    let name = |s: &super::server::LookServer| s.doc.lock().unwrap()["looks"][&look]["name"].clone();
+    wait_for("the leader runs the edit", || name(&a) == json!("Renamed On B"));
+    wait_for("the standby copies it", || name(&b) == json!("Renamed On B"));
+    // a Setup command keeps the PIN checked on the standby, and is refused without it
+    let cmd = json!({ "cmd": { "op": "reset", "confirm": true } });
+    let (_, r) = b.request("POST", "/api/command", Some(cmd.clone()));
+    assert_eq!((r["ok"].clone(), r["message"].clone()), (json!(false), json!("SETUP PIN")));
+    let ctx = super::server::ReqCtx { setup: Some(setup), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    let (_, r) = b.request_as("POST", "/api/command", Some(cmd), ctx);
+    assert_eq!(r["ok"], true, "{r}");
+    wait_for("the leader resets", || a.engine.lock().unwrap().log.iter().any(|e| e["cmd"]["op"] == "reset" && e["ok"] == true));
+    a.close();
+    b.close();
+}
+
+#[test]
+fn output_commands_on_the_standby_act_on_the_standby() {
+    let (a, b, setup) = paired_ab();
+    let ctx = super::server::ReqCtx { setup: Some(setup), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    let line = |l: &str| b.request_as("POST", "/api/cmd", Some(json!({ "client": "t", "line": l })), ctx.clone()).1;
+    let mode = |s: &super::server::LookServer| s.request("GET", "/api/outputs", None).1["mode"].clone();
+    let r = line("OUTPUT BACKUP");
+    assert_eq!(r["ok"], true, "{r}");
+    wait_for("B sends as backup", || mode(&b) == json!("backup"));
+    assert_eq!(mode(&a), json!("on"), "the leader's output is its own");
+    // KILL is pair-wide
+    let kill = json!({ "cmd": { "op": "output", "action": "kill", "how": "stop", "confirm": true } });
+    let (_, r) = b.request_as("POST", "/api/command", Some(kill), ctx.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    let killed = |s: &super::server::LookServer| !s.request("GET", "/api/outputs", None).1["kill"].is_null();
+    wait_for("both are killed", || killed(&a) && killed(&b));
+    a.close();
+    b.close();
+}

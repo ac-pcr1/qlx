@@ -2823,7 +2823,9 @@ fn exec_one(eng: &mut LookEngine, c: &Value, doc: &Arc<Mutex<Value>>, show_seq: 
         eng.log_push(json!({ "at": at, "input": input, "by": by, "cmd": c, "ok": false, "message": "SETUP PIN" }));
         return ExecResult { ok: false, message: "SETUP PIN".into(), ignored: false, ask: None };
     }
-    if forward && c.get("op").and_then(|v| v.as_str()) != Some("pairtest") { if let Some(r) = eng.forward(c, input, by) { return r; } }
+    // TEST FAILOVER and OUTPUT run on the copy they were given on: the output mode is this machine's, and OUTPUT KILL and
+    // RELEASE ask the leader themselves.
+    if forward && !matches!(c.get("op").and_then(|v| v.as_str()), Some("pairtest" | "output")) { if let Some(r) = eng.forward(c, input, by) { return r; } }
     let op = c.get("op").and_then(|v| v.as_str()).unwrap_or("");
     if op == "devnote" {
         #[cfg(feature = "dev-tools")]
@@ -3587,7 +3589,10 @@ impl super::peer::Env for ServerEnv {
         let mut e = self.sh.engine.lock().unwrap();
         let input = env["input"].as_str().map(String::from).unwrap_or_else(|| env["cmd"]["op"].as_str().unwrap_or("?").to_string());
         let by = env["by"].as_str().unwrap_or("api").to_string();
-        let r = e.exec_raw_logged(&env["cmd"], &input, &by);
+        let sh = &self.sh;
+        e.setup = env["setup"] == true;
+        let r = exec_one(&mut e, &env["cmd"], &sh.doc, &sh.show_seq, &sh.warnings, &sh.files, &input, &by, false);
+        e.setup = false;
         let mut o = json!({ "ok": r.ok, "message": r.message });
         if r.ignored { o["ignored"] = json!(true); }
         if let Some(a) = r.ask { o["ask"] = a; }

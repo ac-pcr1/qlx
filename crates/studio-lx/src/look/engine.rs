@@ -266,7 +266,7 @@ impl LookEngine {
     /// When paired and not leading, the command goes to the leader (or is held for it) instead of running here.
     pub fn forward(&mut self, cmd: &Value, input: &str, by: &str) -> Option<ExecResult> {
         let hook = self.pair_hook.clone()?;
-        let mut env = json!({ "cmd": cmd, "input": input, "by": by, "setup": false });
+        let mut env = json!({ "cmd": cmd, "input": input, "by": by, "setup": self.setup });
         if let Some((key, n)) = self.wire.as_mut() {
             env["broadcast"] = json!(true);
             env["key"] = json!(format!("{key}#{n}"));
