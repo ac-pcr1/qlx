@@ -98,7 +98,7 @@ Show data, station configs, PINs, tokens and installer binaries are not in the r
 
 ## Status
 
-Checked against the code on 2026-12-15. Version 0.7.1.
+Checked against the code on 2026-12-15. Version 0.8.0.
 
 **Working (tested in CI or against `qlx-dev` on the same show):** HTTPS (local CA on 8443, `/qlx-ca.crt`, `/sw.js`), TSL tally out, the hosted S3 store (`QLX_STORE`), parser and command bar (`/api/cmd`, `/api/parse|print|help`), look engine, layers, show edits with undo, kiosks, talent, sACN and Art-Net output (Art-Net against a loopback receiver), RossTalk / closures / OSC, A/B pair sync and handover, Stream Deck and Companion export, show open / save / history, Windows installer and CI.
 

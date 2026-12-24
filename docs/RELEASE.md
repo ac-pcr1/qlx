@@ -23,6 +23,9 @@ One tag makes every download: Windows Setup.exe, Mac .dmg, Linux/Windows engine 
 2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
    The workflow refuses a tag that differs from the Cargo version.
    A tag with a dash (`v0.7.0-rc.1`) is a pre-release: marked as such on GitHub, no `:latest` Docker tag.
+   Without the Mac files (runners stuck in the queue): set the repository variable `RELEASE_SKIP_MAC` to `1` (Settings > Secrets and
+   variables > Actions > Variables) before pushing the tag, or run Release by hand with `skip_mac` ticked and `attach_tag`.
+   The release then has the Windows files, the Linux/Windows engine, the Docker files and `SHA256SUMS.txt`. Delete the variable afterwards.
 3. Watch Actions > Release (about 25 min; the Mac jobs are the slowest). It runs the tests on Linux, Mac and Windows, builds
    everything, smoke-tests the Docker image and the Windows installer, then creates the GitHub release and uploads the files.
 4. Open the release page, check that all the files and `SHA256SUMS.txt` are there, add notes, and untick pre-release if it was

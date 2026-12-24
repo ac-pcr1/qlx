@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-## 0.7.1 (2026-12-24)
+## 0.8.0 (2026-12-24)
+
+### Release
+- Release workflow can leave the Mac jobs out: repository variable `RELEASE_SKIP_MAC=1`, or `skip_mac` on a manual run (docs/RELEASE.md).
 
 ### sACN
 - Universe discovery (E1.31-2018) is sent every 10 s on each sACN adapter.
