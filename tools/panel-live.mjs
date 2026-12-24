@@ -295,6 +295,13 @@ test("decks: another station's layout is not shown as my unsaved edit", async T 
   await T.cmd({ op: 'config', section: 'decks', key: 'd1', value: { ...(await T.doc()).decks.d1, name: 'Theirs' } }); await sleep(900);
   must(!/UNSAVED/.test($('.dedit').innerText) && /THEIRS/.test($('.dedit').innerText), 'the old layout is shown as UNSAVED CHANGES');
 }, { edit: d => { d.decks = { d1: { name: 'Mine', model: 'mk2', pages: [{ name: 'P1', keys: {} }], dials: [] } }; } });
+test("failover: typed pair settings survive another station's edit", async T => {
+  const peer = () => $('#page input[placeholder="HOST[:PORT]"]');
+  await T.open('setup', 'pair'); must(await until(peer), 'no form');
+  fill(peer(), '10.0.0.9'); peer().blur();
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  must(peer().value === '10.0.0.9', 'the peer address is gone');
+});
 
 test('config: the work lights TEST button follows SAFE', async T => {
   await T.open('setup', 'config'); must(await until(() => button('TEST: WORK LIGHTS')), 'no page');
