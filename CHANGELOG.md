@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Recording looks
+- `RECORD LOOK` and `RECORD OVERLAY` take a name of several words or with punctuation (`RECORD LOOK Night Wash`). It was rejected as UNRECOGNIZED. The name is kept as typed; the id is a slug.
+
 ## 0.7.1 (2026-12-24)
 
 ### sACN
