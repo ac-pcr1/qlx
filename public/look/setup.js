@@ -322,6 +322,10 @@
   const SPACE_HUE = [210, 168, 262, 28, 332, 145];
   // Fixture list: find filters rows in place (no redraw, so typing keeps focus) and keeps its text across redraws.
   let patchQ = '';
+  // Several fixtures ticked for BULK reassign (id set), the shift-click anchor, and the BULK form's picks.
+  let multi = new Set(), multiAnchor = null;
+  const bulk = { profile: '', mode: '', policy: 'next', touched: false };
+  let PF = null; // public/lib/patchfit.js, loaded when the page draws
   // Native Patch review state (Design Book impact table). Reserved space keeps neighbouring controls steady.
   const patchNative = {
     profile: '', mode: '', pick: null, token: null, review: null, status: '',
@@ -337,7 +341,12 @@
     const box = Q.findBox('patchq', 'FIND: ADDRESS, NAME, ID OR PROFILE', e => { patchQ = e.target.value.trim().toLowerCase(); const [n, all] = filterRows('patchtab', patchQ); count.textContent = patchQ ? `${n} OF ${all}` : ''; });
     box.value = patchQ;
     requestAnimationFrame(() => { const [n, all] = filterRows('patchtab', patchQ); count.textContent = patchQ ? `${n} OF ${all}` : ''; });
-    return h('div', { class: 'row findrow' }, box, count);
+    return h('div', { class: 'row findrow' }, box, count,
+      h('button', { type: 'button', title: 'Tick every fixture shown', onclick: () => {
+        for (const tr of document.querySelectorAll('#patchtab tr[data-id]')) if (!tr.hidden) multi.add(tr.dataset.id);
+        Q.feedback(`PATCH SELECT · ${multi.size} CHANNELS`); redrawPatch();
+      } }, 'ALL'),
+      h('button', { type: 'button', disabled: !multi.size, onclick: () => { multi.clear(); Q.feedback('PATCH SELECT · NONE'); redrawPatch(); } }, 'NONE'));
   };
   const patchSort = Q.sorter('patch', { addr: Q.byNum(([, f]) => f.address), label: Q.byText(([id, f]) => f.label || id), profile: Q.byText(r => r[3]), ch: Q.byNum(r => r[2]) }, { key: 'addr', dir: 1 }, () => redrawPatch());
   const cloneMode = mode => JSON.parse(JSON.stringify(mode || {}));
@@ -650,7 +659,10 @@
   const redrawPatch = () => Q.leaving(drawPatch);
   const drawPatch = page('patch', async root => {
     {
+      PF ||= await import('/lib/patchfit.js');
       const doc = await Q.loadDoc();
+      for (const id of [...multi]) if (!doc.fixtures?.[id]) multi.delete(id);
+      if (multi.size < 2) bulk.touched = false;
       const owner = {};
       for (const [id, S] of Object.entries(doc.spaces || {})) {
         if (id.startsWith('_')) continue;
@@ -829,6 +841,8 @@
         const f = id ? doc.fixtures[id] : { profile: Object.keys(profiles)[0], mode: Object.keys(Object.values(profiles)[0]?.modes || {})[0], universe: uni, address };
         const x = { id: inp(id || catchCh || '', { disabled: !!id, placeholder: '101' }), label: inp(f.label), profile: sel(f.profile, Object.entries(profiles).map(([pid, p]) => [pid, U(p.name || pid)])),
           mode: h('select'), universe: sel(f.universe ?? uni, unis.map(u => [u, `${u} (${U(owner[u])})`])), address: inp(f.address, { type: 'number', min: 1, max: 512 }),
+          also: inp(id ? PF.alsoText(PF.placementsOf(f)) : '', { placeholder: '2/101 3/20', autocomplete: 'off', spellcheck: 'false', title: 'Extra addresses for this channel, universe/address, space between' }),
+          fit: h('div', { class: 'full fitbox', id: 'fitbox', role: 'status' }),
           mx: inp(f.map?.x, { type: 'number', placeholder: 'x %' }), my: inp(f.map?.y, { type: 'number', placeholder: 'y %' }),
           curve: sel(Array.isArray(f.curve) ? 'custom' : f.curve || 'linear', CURVE_OPTS),
           points: inp(Array.isArray(f.curve) ? f.curve.map(([a, b]) => `${a}:${b}`).join(' ') : '', { placeholder: '0:0 100:0 100:100  (in:out %)' }) };
@@ -838,7 +852,7 @@
           Q.feedback(`PATCH DRAFT · DIMMER CURVE ${x.curve.value}`); showPts();
         });
         showPts();
-        const modes = () => { x.mode.replaceChildren(...Object.entries(profiles[x.profile.value]?.modes || {}).map(([mid, m]) => h('option', { value: mid, selected: mid === f.mode }, `${U(mid)} · ${m.footprint ?? '?'} CH`))); plan(); };
+        const modes = () => { x.mode.replaceChildren(...Object.entries(profiles[x.profile.value]?.modes || {}).map(([mid, m]) => h('option', { value: mid, selected: mid === f.mode }, `${U(mid)} · ${m.footprint ?? '?'} CH`))); plan(); paintFit(); };
         // Profile search: type part of a name, profile id or Eos type number; the list narrows to the matches.
         const allProfiles = Object.entries(profiles).map(([pid, p]) => [pid, U(p.name || pid)]);
         x.find = inp('', { type: 'search', placeholder: `FIND A PROFILE (${allProfiles.length})`, autocomplete: 'off' });
@@ -873,15 +887,85 @@
           x.plan.classList.toggle('bad', z.last > 512);
         }
         for (const el of [x.count, x.gap, x.id, x.label, x.address]) el.addEventListener('input', plan);
-        x.mode.addEventListener('change', () => { Q.feedback(`PATCH DRAFT · FIXTURE MODE ${x.mode.value}`); plan(); });
+        x.mode.addEventListener('change', () => { Q.feedback(`PATCH DRAFT · FIXTURE MODE ${x.mode.value}`); plan(); paintFit(); });
         x.profile.addEventListener('change', () => { Q.feedback(`PATCH DRAFT · PROFILE ${profiles[x.profile.value]?.name || x.profile.value}`); modes(); });
-        x.universe.addEventListener('change', () => Q.feedback(`PATCH DRAFT · UNIVERSE ${x.universe.value}`));
+        x.universe.addEventListener('change', () => { Q.feedback(`PATCH DRAFT · UNIVERSE ${x.universe.value}`); paintFit(); });
+        for (const el of [x.address, x.also, x.count, x.gap]) el.addEventListener('input', () => paintFit());
+        // FIT: what the form says now, checked against the rest of the patch. Nothing here is saved.
+        const fitSpec = () => {
+          const list = [{ universe: Number(x.universe.value), address: Number(x.address.value) }];
+          const more = PF.alsoFromText(x.also.value);
+          return { id: id || '', profile: x.profile.value, mode: x.mode.value, space: id ? f.space || owner[list[0].universe] : owner[list[0].universe], placements: [...list, ...more.filter(Boolean)], badAlso: more.some(m => !m) };
+        };
+        const sayProblem = (p, w) => {
+          const where = p.index ? `ALSO U${p.universe ?? ''}` : 'PRIMARY';
+          if (p.kind === 'overlap') return `${p.index ? `ALSO ${sayPlaceLite(p.universe, p.address, w)}` : sayPlaceLite(p.universe, p.address, w)} OVERLAPS ${p.with.slice(0, 4).map(o => `${U(o.id)} (${o.from === o.to ? o.from : `${o.from}–${o.to}`})`).join(', ')}${p.with.length > 4 ? ` +${p.with.length - 4}` : ''}`;
+          if (p.kind === 'overflow') return `${p.index ? 'ALSO ' : ''}RUNS PAST 512 (ENDS ${p.end})`;
+          if (p.kind === 'nouniverse') return `UNIVERSE ${p.universe} IS NOT IN THIS SPACE`;
+          if (p.kind === 'self') return 'ALSO ADDRESS OVERLAPS ITS OWN OTHER ADDRESS';
+          if (p.kind === 'nomode') return 'NO SUCH PROFILE MODE';
+          return `${where} ADDRESS NOT A NUMBER`;
+        };
+        const sayPlaceLite = (u, a, w) => PF.sayPlace(u, a, w);
+        const fitNow = () => {
+          const spec = fitSpec();
+          const r = PF.fitCheck(doc, spec);
+          if (spec.badAlso) r.problems.push({ kind: 'bad', index: 1 });
+          const was = id ? footprint(f) : 0;
+          const changed = !!id && (x.profile.value !== f.profile || x.mode.value !== f.mode);
+          const L = changed ? PF.lostParams(doc, id, x.profile.value, x.mode.value) : null;
+          return { spec, r, was, changed, L };
+        };
+        function paintFit() {
+          if (!id && Number(x.count.value) > 1) { x.fit.replaceChildren(h('span', { class: 'dim m' }, 'RANGE: CHECKED ON SAVE')); return; }
+          const { spec, r, was, changed, L } = fitNow();
+          const rows = [];
+          rows.push(h('div', { class: 'fitline' }, h('b', {}, `${r.w || '?'} CH`), changed && was !== r.w ? h('span', { class: 'dim' }, ` · WAS ${was} CH`) : '', ' · ', r.ok ? `${PF.sayPlace(spec.placements[0].universe, spec.placements[0].address, r.w)}${spec.placements.length > 1 ? ` + ${spec.placements.length - 1} ALSO` : ''} FITS` : ''));
+          for (const p of r.problems) rows.push(h('div', { class: 'fitline bad' }, sayProblem(p, r.w)));
+          if (L?.lost.length) {
+            const by = [['LOOK', L.used.looks], ['OVERLAY', L.used.overlays], ['PRESET', L.used.presets], ['HOME', L.used.homes]].filter(([, l]) => l.length).map(([k, l]) => `${l.length} ${k}${l.length > 1 && k !== 'HOME' ? 'S' : ''}`);
+            rows.push(h('div', { class: 'fitline warn' }, `NOT MAPPED AFTER: ${L.lost.map(U).join(' ')}`, by.length ? ` · SET BY ${by.join(', ')}; VALUES STAY, IGNORED` : ' · NOT USED'));
+          }
+          if (L?.gained.length) rows.push(h('div', { class: 'fitline dim' }, `NEW: ${L.gained.map(U).join(' ')}`));
+          if (!r.ok) {
+            const occ = PF.occupancy(doc, new Set(id ? [id] : []));
+            const moved = []; let fail = false;
+            r.problems.forEach(p => {
+              if (p.kind === 'bad' || p.kind === 'nomode' || p.kind === 'self') return;
+              const q = PF.nextFree(doc, occ, spec.space, r.w, spec.placements[p.index] || spec.placements[0]);
+              if (!q) { fail = true; return; }
+              moved[p.index] = q;
+              for (let a = q.address; a < q.address + r.w; a++) occ.set(`${q.universe}/${a}`, id || '_');
+            });
+            const any = moved.some(Boolean);
+            const next = h('button', { type: 'button', class: 'on', disabled: !any, onclick: () => {
+              const list = spec.placements.map((pl, i) => moved[i] || pl);
+              x.universe.value = String(list[0].universe); x.address.value = String(list[0].address);
+              x.also.value = PF.alsoText(list);
+              for (const el of [x.universe, x.address, x.also]) el.dispatchEvent(new Event('change', { bubbles: true }));
+              Q.feedback(`PATCH DRAFT · NEXT FREE ${list[0].universe}/${list[0].address}`);
+              paintFit();
+            } }, any ? `NEXT FREE · ${moved.filter(Boolean).map(q => `U${q.universe}/${q.address}`).join(' ')}` : 'NEXT FREE · NO ROOM');
+            rows.push(h('div', { class: 'row fitacts' }, next,
+              h('button', { type: 'button', onclick: () => { x.address.focus(); x.address.select(); Q.feedback('PATCH DRAFT · EDIT ADDRESS'); } }, 'EDIT ADDRESS'),
+              h('button', { type: 'button', class: 'danger', onclick: () => { guard.discard(); Q.feedback('PATCH DRAFT · DISCARDED'); redrawPatch(); } }, 'DISCARD')));
+            if (fail && any) rows.push(h('div', { class: 'fitline dim' }, 'SOME ADDRESSES HAVE NO ROOM IN THIS SPACE'));
+          }
+          // A button that repaints the box must not take focus with it: leaving the form would ask DISCARD / SAVE.
+          const held = x.fit.contains(document.activeElement);
+          x.fit.replaceChildren(...rows);
+          x.fit.classList.toggle('bad', !r.ok);
+          if (held) (x.fit.querySelector('button:not([disabled])') || x.address).focus({ preventScroll: true });
+        }
         modes();
         const go = async () => {
           const fid = x.id.value.trim(); if (!fid) return Q.toast('NEEDS AN ID', true);
           if (!x.profile.value) return Q.toast('PICK A PROFILE', true);
           const u = Number(x.universe.value);
           if (!id && range().length > 1) return goRange(u);
+          const fs = fitNow();
+          if (!fs.r.ok) { paintFit(); Q.toast(sayProblem(fs.r.problems[0], fs.r.w), true); return { ok: false }; }
+          if (fs.L?.count && !await Q.confirm(`${U(id)}: ${fs.L.count} look, overlay, preset or home entries set ${fs.L.lost.map(U).join(' ')}. Values stay in the show and are ignored while this mode is used.`, 'SAVE')) return { ok: false };
           const cur = (await Q.loadDoc()).fixtures || {};
           const value = { ...(id ? cur[id] || doc.fixtures[id] : {}), label: x.label.value.trim() || fid, profile: x.profile.value, mode: x.mode.value, space: owner[u], universe: u, address: num(x.address.value) };
           if (x.curve.value === 'linear') delete value.curve;
@@ -893,6 +977,8 @@
           }
           if (x.mx.value !== '' && x.my.value !== '') value.map = { x: Number(x.mx.value), y: Number(x.my.value) }; else delete value.map;
           if (!value.label) delete value.label;
+          const alsoList = fs.spec.placements.slice(1);
+          if (alsoList.length) value.also = alsoList.map(q => `${q.universe}/${q.address}`); else delete value.also;
           const r = await save('fixtures', fid, value, U(fid)); if (r.ok) pick = fid;
           return r;
         };
@@ -926,16 +1012,65 @@
         const formBar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE'),
           id ? h('button', { class: 'danger', onclick: del }, 'DELETE') : null,
           h('button', { onclick: () => { pick = null; newAt = null; Q.feedback('PATCH · NEW FIXTURE FORM'); redrawPatch(); } }, 'NEW'));
+        const sub = t => h('div', { class: 'full sub' }, t);
         form.replaceChildren(h('div', { class: 'hd' }, id ? `FIXTURE ${U(id)}` : 'NEW FIXTURE', h('span', { class: 'r' }, 'SPACE FROM UNIVERSE')),
-          h('div', { class: 'form' }, field('ID', x.id), field('LABEL', x.label),
-            field('FIND', h('span', { class: 'row' }, x.find, x.found)), field('PROFILE', x.profile), field('MODE', x.mode), field('UNIVERSE', x.universe), field('ADDRESS', x.address),
+          h('div', { class: 'form' },
+            x.fit,
+            sub('IDENTITY'), field('ID', x.id), field('LABEL', x.label),
+            sub('TYPE'), field('FIND', h('span', { class: 'row' }, x.find, x.found)), field('PROFILE', x.profile), field('MODE', x.mode),
+            sub('PLACEMENT'), field('UNIVERSE', x.universe), field('ADDRESS', x.address), field('ALSO', x.also),
             id ? null : field('COUNT / GAP', h('span', { class: 'row' }, x.count, x.gap)),
             id ? null : x.plan,
-            field('DIMMER CURVE', h('span', { class: 'row' }, x.curve, x.points)),
+            sub('OUTPUT'), field('DIMMER CURVE', h('span', { class: 'row' }, x.curve, x.points)),
             id ? null : field('', h('span', { class: 'dim m' }, 'MAP X / Y: PER FIXTURE, AFTER PATCHING')),
             field('MAP X / Y %', h('span', { class: 'row' }, x.mx, x.my)),
             formBar));
         const guard = Q.watchForm({ id: 'patch:fixture', label: id ? `FIXTURE ${U(id)}` : 'NEW FIXTURE', scope: form, bar: formBar, save: go });
+      };
+      // BULK: one profile and mode for every ticked fixture. Preview first; SAVE writes the whole section or nothing.
+      const editBulk = () => {
+        const ids = [...multi].filter(i => doc.fixtures[i]);
+        const first = doc.fixtures[ids[0]];
+        if (!bulk.profile || !profiles[bulk.profile]) bulk.profile = first.profile;
+        if (!profiles[bulk.profile]?.modes?.[bulk.mode]) bulk.mode = bulk.profile === first.profile && profiles[bulk.profile]?.modes?.[first.mode] ? first.mode : Object.keys(profiles[bulk.profile]?.modes || {})[0];
+        const pSel = sel(bulk.profile, Object.entries(profiles).map(([pid, p]) => [pid, U(p.name || pid)]), { 'aria-label': 'Profile for selected' });
+        const mSel = sel(bulk.mode, Object.entries(profiles[bulk.profile]?.modes || {}).map(([mid, m]) => [mid, `${U(mid)} · ${m.footprint ?? '?'} CH`]), { 'aria-label': 'Mode for selected' });
+        const polSel = sel(bulk.policy, [['next', 'MOVE IF NEEDED'], ['keep', 'KEEP ADDRESSES']], { 'aria-label': 'Overlap policy' });
+        const plan = PF.planReassign(doc, ids, { profile: bulk.profile, mode: bulk.mode }, bulk.policy);
+        const same = ids.every(i => doc.fixtures[i].profile === bulk.profile && doc.fixtures[i].mode === bulk.mode);
+        const dropped = plan.rows.filter(r => r.drops.count);
+        const sayP = list => list.map(q => `${q.universe}/${q.address}`).join(' + ');
+        const table = h('table', { class: 't bulkplan' },
+          h('tr', {}, h('th', {}, 'CHANNEL'), h('th', {}, 'WAS'), h('th', {}, 'NOW'), h('th', {}, ''), h('th', {}, 'DROPS')),
+          plan.rows.map(r => h('tr', { class: r.blocked ? 'bad' : r.status === 'MOVED' ? 'moved' : '' },
+            h('td', { class: 'rowname' }, U(r.id)), h('td', { class: 'dim' }, sayP(r.from)), h('td', {}, sayP(r.to)),
+            h('td', { class: 'verdict' + (r.blocked ? ' bad' : '') }, r.status),
+            h('td', { class: 'dim' }, r.drops.lost.length ? `${r.drops.lost.map(U).join(' ')}${r.drops.count ? ` · ${r.drops.count} USED` : ''}` : ''))));
+        const actions = h('div', { class: 'full row actbar' },
+          h('button', { class: 'on', type: 'button', onclick: () => guard.save() }, `SAVE ${ids.length}`),
+          h('button', { type: 'button', onclick: () => { multi.clear(); bulk.touched = false; Q.feedback('PATCH SELECT · NONE'); redrawPatch(); } }, 'CLEAR SELECTION'));
+        const repaint = () => { Q.feedback(`PATCH DRAFT · ${ids.length} CHANNELS · ${bulk.profile} ${bulk.mode} · ${bulk.policy === 'next' ? 'MOVE IF NEEDED' : 'KEEP ADDRESSES'}`); drawPatch(); };
+        pSel.addEventListener('change', () => { bulk.touched = true; bulk.profile = pSel.value; bulk.mode = ''; repaint(); });
+        mSel.addEventListener('change', () => { bulk.touched = true; bulk.mode = mSel.value; repaint(); });
+        polSel.addEventListener('change', () => { bulk.touched = true; bulk.policy = polSel.value; repaint(); });
+        const other = ids.filter(i => Number(doc.fixtures[i].universe) !== uni).length;
+        const go = async () => {
+          if (same) return Q.toast('NO CHANGE: PICK ANOTHER PROFILE OR MODE', true) || { ok: false };
+          if (!plan.ok) return Q.toast(`${plan.blocked} CHANNEL${plan.blocked > 1 ? 'S' : ''} BLOCKED: ${plan.rows.find(r => r.blocked).status}`, true) || { ok: false };
+          if (dropped.length && !await Q.confirm(`${dropped.length} of ${ids.length} channels lose mapped parameters that looks, overlays, presets or home set. Values stay in the show and are ignored while this mode is used.`, 'SAVE')) return { ok: false };
+          const r = await save('fixtures', null, PF.applyPlan(doc, plan, { profile: bulk.profile, mode: bulk.mode }), `${ids.length} CHANNELS`);
+          if (r.ok) { multi.clear(); bulk.touched = false; pick = ids[0]; }
+          return r;
+        };
+        form.replaceChildren(h('div', { class: 'hd' }, `${ids.length} CHANNELS`, h('span', { class: 'r' }, other ? `${other} ON OTHER UNIVERSES` : 'BULK')),
+          h('div', { class: 'form' },
+            h('div', { class: 'full fitbox' + (plan.ok ? '' : ' bad') },
+              h('div', { class: 'fitline' }, h('b', {}, `${plan.w || '?'} CH EACH`), ` · ${plan.moved} MOVED · ${plan.blocked} BLOCKED${same ? ' · NO CHANGE' : ''}`),
+              dropped.length ? h('div', { class: 'fitline warn' }, `${dropped.length} CHANNELS DROP MAPPED PARAMETERS USED BY LOOKS, OVERLAYS, PRESETS OR HOME`) : null),
+            h('div', { class: 'full sub' }, 'TYPE'), field('PROFILE', pSel), field('MODE', mSel), field('OVERLAP', polSel),
+            h('div', { class: 'full bulkscroll' }, table),
+            actions));
+        const guard = Q.watchForm({ id: 'patch:bulk', label: `${ids.length} CHANNELS`, scope: form, bar: actions, save: go, dirty: () => bulk.touched && !same, discard: () => { multi.clear(); bulk.touched = false; } });
       };
       const covering = (u, a) => {
         const hits = [];
@@ -1084,15 +1219,28 @@
           info),
         h('div', { class: 'patchwork' },
           h('div', { class: 'panel spacewash patchscroll', id: 'patchscroll', style: { '--sh': String(hueHere) } }, patchFind(), h('table', { class: 't', id: 'patchtab' },
-            h('tr', {}, patchSort.head('addr', 'ADDR', 'bignum'), patchSort.head('label', 'CHANNEL'), patchSort.head('profile', 'PROFILE'), patchSort.head('ch', 'CH')),
-            patchSort.apply(fixtures.map(([id, f]) => [id, f, footprint(f), U(profiles[f.profile]?.name || f.profile)])).map(([id, f, w, pname]) => h('tr', {
+            h('tr', {}, h('th', { class: 'tick' }, ''), patchSort.head('addr', 'ADDR', 'bignum'), patchSort.head('label', 'CHANNEL'), patchSort.head('profile', 'PROFILE'), patchSort.head('ch', 'CH')),
+            patchSort.apply(fixtures.map(([id, f]) => [id, f, footprint(f), U(profiles[f.profile]?.name || f.profile)])).map(([id, f, w, pname], _i, all) => h('tr', {
               ...Q.contextMenu(() => fixtureActs(id)),
-              class: 'rowtap' + (id === pick ? ' sel' : ''), style: `--fx-h:${hueOf(f.profile)}`, 'data-q': `${id} ${f.label || ''} ${f.address} ${pname} ${f.profile}`.toLowerCase(), onclick: () => {
+              class: 'rowtap' + (id === pick ? ' sel' : '') + (multi.has(id) ? ' ticked' : ''), style: `--fx-h:${hueOf(f.profile)}`, 'data-id': id, 'data-q': `${id} ${f.label || ''} ${f.address} ${pname} ${f.profile}`.toLowerCase(), onclick: e => {
+                // Ctrl/Cmd toggles one, Shift ticks the run from the last one; a plain click selects just this fixture.
+                if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                  const ids = all.map(r => r[0]);
+                  if (e.shiftKey && multiAnchor && ids.includes(multiAnchor)) {
+                    const [a, b] = [ids.indexOf(multiAnchor), ids.indexOf(id)].sort((x, y) => x - y);
+                    for (const k of ids.slice(a, b + 1)) multi.add(k);
+                  } else if (multi.has(id)) multi.delete(id); else { multi.add(id); if (multi.size === 1 && pick && pick !== id) multi.add(pick); }
+                  multiAnchor = id; pick = id; newAt = null;
+                  Q.feedback(`PATCH SELECT · ${multi.size} CHANNELS`); redrawPatch(); return;
+                }
+                multi.clear(); multiAnchor = id;
                 if (pick !== id || pinAddr !== Number(f.address)) Q.feedback(`PATCH INSPECT · CHANNEL ${id} · ${f.universe}/${f.address}`);
                 pick = id; pinAddr = Number(f.address); newAt = null;
                 if (!patchNative.review) { patchNative.profile = f.profile || patchNative.profile; patchNative.mode = f.mode || patchNative.mode; }
                 redrawPatch();
               } },
+              h('td', { class: 'tick' }, h('input', { type: 'checkbox', 'data-nosave': '', checked: multi.has(id), 'aria-label': `Select channel ${id}`,
+                onclick: e => { e.stopPropagation(); if (multi.has(id)) multi.delete(id); else { multi.add(id); if (multi.size === 1 && pick && pick !== id) multi.add(pick); } multiAnchor = id; pick = id; newAt = null; Q.feedback(`PATCH SELECT · ${multi.size} CHANNELS`); redrawPatch(); } })),
               h('td', { class: 'bignum' }, `${f.address}`), h('td', { class: 'rowname' }, U(id), f.label && U(f.label) !== U(id) ? h('span', { class: 'dim' }, `  ${U(f.label)}`) : ''), h('td', { class: 'dim' }, `${pname} ${U(f.mode)}`), h('td', { class: 'dim' }, `${w}`))))),
           form),
         nativePanel));
@@ -1101,7 +1249,7 @@
       const nativeEl = root.querySelector('#patch-native');
       if (nativeEl) nativeEl.scrollTop = nativeAt;
       const firstFree = slots.findIndex((v, i) => i > 0 && !v);
-      edit(pick && doc.fixtures[pick] ? pick : null, newAt ?? (firstFree > 0 ? firstFree : 1));
+      if (multi.size >= 2) editBulk(); else edit(pick && doc.fixtures[pick] ? pick : null, newAt ?? (firstFree > 0 ? firstFree : 1));
       form.scrollTop = formAt;
       const focus = catchFocus === 'ch' ? chBox : catchFocus === 'addr' ? addrBox : null;
       if (focus) { focus.focus({ preventScroll: true }); const n = focus.value.length; focus.setSelectionRange?.(n, n); }
