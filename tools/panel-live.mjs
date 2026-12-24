@@ -432,6 +432,15 @@ test('RUN > PLAYBACK: FIND narrows the buttons and never hides what is on progra
   fill($('#pfind'), ''); await sleep(200); must(looks().length === all, 'clearing FIND does not bring the looks back');
 });
 
+test('a channel number that repeats in another universe shows as U/A, which the command line takes', async T => {
+  await T.open('edit', 'programmer');
+  must(QLX.chNo('fill') === '9/1' && QLX.chNo('key-l') === '6/1', `fill ${QLX.chNo('fill')}, key-l ${QLX.chNo('key-l')}`);
+  const r = await QLX.line('9/1 AT 40'); await sleep(400);
+  must(r?.ok && /1 FIXTURE/.test(r.message), `9/1 AT 40: ${r?.message}`);
+  await QLX.go('groups'); await sleep(500);
+  must($('#gchips .chip.on')?.dataset.row === 'fill', `the lit channel is ${$('#gchips .chip.on')?.dataset.row}`);
+}, { edit: d => { d.spaces.interview.universes['9'] = { priority: 100 }; Object.assign(d.fixtures.fill, { universe: 9, address: 1 }); } });
+
 test('PLAYBACK: a channel edit re-records, and a stale one does not', async T => {
   const level = async () => (await T.doc()).looks.day.set.fill.intensity, rerecord = () => button('RE-RECORD…', $('#libobj'));
   const stage = async v => {

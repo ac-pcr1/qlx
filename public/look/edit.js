@@ -31,6 +31,7 @@
       if (kind === 'group') ids = Q.show.groups[ref]?.members || [];
       else if (kind === 'fix') ids = [ref];
       else if (kind === 'range') { const [a, b] = ref.split('-').map(Number); for (let n = Math.min(a, b); n <= Math.max(a, b); n++) ids.push(String(n)); }
+      else if (kind === 'addr') ids = Q.atAddress(ref);
       for (const id of ids) minus ? out.delete(id) : out.add(id);
     }
     return out;
@@ -56,7 +57,7 @@
   let chView = Q.store.get('qlx.prog.view') || 'all';
   const CH_VIEWS = [['all', 'ALL'], ['sel', 'SELECTED'], ['prog', 'PROGRAMMER'], ['lit', 'LIT']];
   const chOrder = ids => [...ids].sort((a, b) => {
-    const na = Number(Q.chNo(a)), nb = Number(Q.chNo(b));
+    const na = Q.chKey(a), nb = Q.chKey(b);
     if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
     return String(a).localeCompare(String(b), undefined, { numeric: true });
   });

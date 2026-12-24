@@ -41,7 +41,7 @@
   let planEls = new Map();    // fixture id -> plan dot (pointer clicks there pick the nearest)
   let sections = [];          // [{ ids, sum }] for the folded-section summaries
 
-  const byChannel = (a, b) => Number(Q.chNo(a)) - Number(Q.chNo(b)) || String(a).localeCompare(String(b));
+  const byChannel = (a, b) => Q.chKey(a) - Q.chKey(b) || String(a).localeCompare(String(b));
   const placedIn = S => S.fixtures.filter(id => Q.show.fixtures[id].map);
   const layoutOf = S => layoutPick || (placedIn(S).length || S.fixtures.length <= DENSE_FIXTURES ? 'plan' : 'groups');
   const fixWord = id => (/^\d+$/.test(String(id)) ? `CH ${id}` : `FIX ${id}`);
@@ -201,6 +201,7 @@
       if (kind === 'fix') ids = [ref];
       else if (kind === 'group') ids = groupMembers(ref);
       else if (kind === 'range') { const [a, b] = ref.split('-').map(Number); for (let n = Math.min(a, b); n <= Math.max(a, b); n++) ids.push(String(n)); }
+      else if (kind === 'addr') ids = Q.atAddress(ref);
       for (const id of ids) minus ? out.delete(id) : out.add(id);
     }
     return out;

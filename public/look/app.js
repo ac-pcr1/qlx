@@ -1885,13 +1885,28 @@
     return ids;
   };
   Q.selCount = () => Q.selIds().length;
-  // Eos stores the channel number as the fixture id. A fixture without one shows its address.
+  // Eos stores the channel number as the fixture id. A fixture without a numeric ID shows its DMX address. Where that address repeats in the space (another universe),
+  // it shows U/A, which the command line also takes.
+  const shared = new WeakMap();
+  const repeats = show => {
+    if (!shared.has(show)) {
+      const seen = new Map();
+      for (const F of Object.values(show.fixtures)) seen.set(`${F.space}/${F.address}`, (seen.get(`${F.space}/${F.address}`) || 0) + 1);
+      shared.set(show, new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k)));
+    }
+    return shared.get(show);
+  };
   Q.chNo = id => {
     const s = String(id ?? '');
     if (/^\d+(\.\d+)?$/.test(s)) return s;
-    const a = Q.show?.fixtures?.[id]?.address;
-    return a != null ? String(a) : s;
+    const F = Q.show?.fixtures?.[id];
+    if (F?.address == null) return s;
+    return repeats(Q.show).has(`${F.space}/${F.address}`) ? `${F.universe}/${F.address}` : String(F.address);
   };
+  // The fixtures a U/A target names (a selection typed as 9/1).
+  Q.atAddress = ref => { const [u, a] = ref.split('/').map(Number); return Object.entries(Q.show.fixtures).filter(([, F]) => F.universe === u && F.address === a).map(([id]) => id); };
+  // Sorting by that number: U/A sorts by address, then universe.
+  Q.chKey = id => { const [a, b] = Q.chNo(id).split('/'); return b === undefined ? Number(a) : Number(b) + Number(a) / 1e5; };
   Q.clearSelection = async () => {
     const hadSelection = !!Q.bar?.targets?.length;
     const r = await Q.syncBar({ clear: 'selection' });
