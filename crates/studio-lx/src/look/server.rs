@@ -618,8 +618,10 @@ fn handle_connection(stream: &mut TcpStream, sh: &Shared) -> Result<(), String> 
             };
         }
         if p == "/manifest.webmanifest" {
-            let key_ok = q.get("kiosk").map_or(false, |id| sh.access.kiosk_key_ok(id, q.get("key").map(|s| s.as_str()).unwrap_or("")) && super::kiosk::kiosk_of(&sh.doc.lock().unwrap(), &sh.engine.lock().unwrap(), id).is_some());
-            let m = manifest(&sh.doc.lock().unwrap(), &q, key_ok);
+            // a copy of the show: an edit holds the engine and then takes the show, so never the other way round
+            let d = sh.doc.lock().unwrap().clone();
+            let key_ok = q.get("kiosk").map_or(false, |id| sh.access.kiosk_key_ok(id, q.get("key").map(|s| s.as_str()).unwrap_or("")) && super::kiosk::kiosk_of(&d, &sh.engine.lock().unwrap(), id).is_some());
+            let m = manifest(&d, &q, key_ok);
             return write_raw(stream, 200, "application/manifest+json; charset=utf-8", m.to_string().as_bytes(), method == "HEAD");
         }
         if !sh.viewer_on && (p == "/viewer" || p.starts_with("/viewer/")) {
@@ -2426,7 +2428,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/kiosk/key" => {
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
             let id = body["id"].as_str().unwrap_or("");
-            if super::kiosk::kiosk_of(&doc.lock().unwrap(), &engine.lock().unwrap(), id).is_none() { return (200, json!({ "ok": false, "message": format!("NO KIOSK {}", id.to_uppercase()) })); }
+            let d = doc.lock().unwrap().clone(); // not held while the engine is taken: an edit takes them the other way round
+            if super::kiosk::kiosk_of(&d, &engine.lock().unwrap(), id).is_none() { return (200, json!({ "ok": false, "message": format!("NO KIOSK {}", id.to_uppercase()) })); }
             match sh.access.kiosk_new_key(id) {
                 Some(key) => (200, json!({ "ok": true, "key": key, "path": format!("/kiosk/{id}?key={key}"), "message": format!("NEW KEY FOR KIOSK {}: THE OLD LINK STOPS WORKING", id.to_uppercase()) })),
                 None => (200, json!({ "ok": false, "message": "KEY NOT SAVED" })),
