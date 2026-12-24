@@ -212,7 +212,7 @@ ONAIR [ALL] [OFF]
 | `GM 80 TIME 2` | grand master to 80% in 2 s |
 | `ONAIR` | mark the space on air |
 
-SAFE wins only where the work look has values: set them with RECORD SAFE, or in Setup > Config. While a space is on air the PROGRAMMER stays off stage.
+SAFE stops every effect and closes strobe. Levels and colour come from the work look only where it has values: set them with RECORD SAFE, or in Setup > Config. While a space is on air the PROGRAMMER stays off stage.
 
 ### Clear, delete, copy, move, label
 

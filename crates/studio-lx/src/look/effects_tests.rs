@@ -692,3 +692,25 @@ fn a_punch_over_warm_white_fades_back_without_changing_colour_on_the_way() {
     near(st["bg-1"]["hue"], warm.hue, 3.0);
     near(st["bg-1"]["sat"], warm.sat, 3.0);
 }
+
+#[test]
+fn safe_stops_effects_so_nothing_flashes() {
+    // A fixture with no work-look value once kept pulsing under SAFE.
+    let mut l = load_with(json!({ "p": { "space": "interview", "generator": "pulse", "period": 0.4, "targets": ["bg-1"],
+        "settings": { "param": "intensity", "shape": "square", "low": 0, "high": 100 } } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    l.show.spaces.get_mut("interview").unwrap().safe.clear();
+    let clock = Arc::new(Mutex::new(1.0e12));
+    let c = clock.clone();
+    let mut e = LookEngine::with_now(l.show, Box::new(move || *c.lock().unwrap()));
+    assert!(e.exec(&json!({ "op": "fx", "space": "interview", "fx": "p", "on": true })).ok);
+    let samples = |e: &LookEngine| (0..8).map(|_| {
+        *clock.lock().unwrap() += 110.0;
+        format!("{:?}", e.space("interview").get("bg-1").and_then(|o| o.get("intensity").copied()))
+    }).collect::<std::collections::HashSet<_>>().len();
+    assert!(samples(&e) > 1, "the effect runs");
+    assert!(e.exec(&json!({ "op": "panic", "space": "interview", "on": true })).ok);
+    assert_eq!(samples(&e), 1, "nothing flashes under SAFE");
+    assert!(e.exec(&json!({ "op": "panic", "space": "interview", "on": false })).ok);
+    assert!(samples(&e) > 1, "the effect is back");
+}

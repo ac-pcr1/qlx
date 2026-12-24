@@ -493,7 +493,8 @@ pub fn resolve_space(
     let mut st = copy_state(&base_state(show, space, rt.base.as_ref(), now));
     apply_overlays(show, &mut st, &rt.overlays, now);
     super::talent::apply_talent(show, space, &mut st, &rt.talent_assign);
-    if opts.bus && !rt.bus.is_empty() {
+    // SAFE stops effects: a fixture the work look doesn't cover must not go on flashing.
+    if opts.bus && !rt.bus.is_empty() && !(opts.masters && rt.safe) {
         apply_bus(show, &mut st, &rt.bus, now, fxgm_level(rt, now));
     }
     if !rt.manual.is_empty() {
