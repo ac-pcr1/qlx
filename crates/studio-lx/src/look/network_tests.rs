@@ -191,3 +191,54 @@ fn a_name_with_accents_in_a_link_is_read_as_utf8() {
     assert_eq!(r["message"], "NO LOOK CAF\u{c9} ON THIS SERVER");
     s.close();
 }
+
+/// Damaged and hostile commands: each answers; none leaves the engine locked or the server dead.
+#[test]
+fn damaged_commands_never_panic() {
+    let s = start(|_| {});
+    let ctx = setup_ctx(&s);
+    let (_, r) = s.request_as("POST", "/api/command", Some(json!({ "cmd": { "op": "config", "section": "kiosks", "value": { "desk": { "name": "Desk", "space": "interview", "extended": true, "groups": ["keys"], "fixtures": ["key-l"], "items": [{ "look": "day" }] } } } })), ctx.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    let key = s.request_as("POST", "/api/kiosk/key", Some(json!({ "id": "desk" })), ctx.clone()).1["key"].as_str().unwrap().to_string();
+    let mut seed = std::env::var("FUZZ_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0x9e3779b97f4a7c15u64);
+    let n: usize = std::env::var("FUZZ_N").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+    let mut rnd = |m: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed % m as u64) as usize };
+    let ops = ["fire", "overlay", "release", "back", "panic", "gm", "blackout", "onair", "fx", "rec", "fxrate", "bus", "fxgm", "buskill", "set", "clear", "parked", "talent", "reset", "place", "recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
+    let keys = ["space", "look", "overlay", "fx", "recipe", "rec", "id", "kind", "section", "to", "from", "set", "values", "presets", "targets", "fixture", "fixtures", "level", "time", "fade", "on", "section", "value", "key", "line", "layer", "rate", "effect", "recording", "changes", "name", "number", "param", "value", "mode", "confirm", "position", "positions", "person", "action", "type", "ids", "layers", "entries", "steps", "ref", "preset", "group", "label", "text", "only", "source", "slot", "field", "delay"];
+    let vals = [json!(null), json!(true), json!(false), json!(0), json!(-1), json!(1), json!(50), json!(1e308), json!(-1e308), json!(u64::MAX), json!(0.5), json!(""), json!("day"), json!("interview"), json!("flash1"), json!("all"), json!("key-l"), json!("fix:key-l"), json!("group:keys"), json!("keys"), json!("look"), json!("overlay"), json!("fx"), json!("group"), json!("preset"), json!("manual"), json!("programmer"), json!("goal"), json!("back-pulse"), json!("home-white"), json!("intensity"), json!("\u{e9}\u{1F600}"), json!("caf\u{e9}"), json!("talent"), json!("fixtures"), json!("spaces"), json!("triggers"), json!("output"), json!("kiosks"), json!("decks"), json!("profiles"), json!([]), json!({}), json!(["key-l"]), json!(["fix:key-l", null, 3]), json!({ "intensity": 50 }), json!({ "key-l": { "intensity": 1e300 } }), json!({ "bpm": 0 }), json!({ "hz": -1 }), json!({ "name": "x", "space": "interview" }), json!({ "x": 1, "y": 2 }), json!([[[[]]]]), json!("desk"), json!("desk_a"), json!("record"), json!("update"), json!("stage"), json!("house"), json!("999"), json!("1.5")];
+    for _ in 0..n {
+        let mut c = json!({ "op": ops[rnd(ops.len())] });
+        for _ in 0..rnd(8) { c[keys[rnd(keys.len())]] = vals[rnd(vals.len())].clone(); }
+        if rnd(3) == 0 { c["space"] = json!("interview"); }
+        if rnd(3) == 0 { c["kind"] = json!(["look", "overlay", "fx", "group", "preset"][rnd(5)]); }
+        let route = rnd(12);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match route {
+            0 => s.request_as("POST", "/api/k/desk/fire", Some({ let mut b = c.clone(); b["key"] = json!(key); b["ext"] = json!("set"); b }), ctx.clone()),
+            1 => s.request_as("POST", "/api/cmd", Some({ let mut b = c.clone(); b["client"] = json!("t"); b["line"] = c["name"].clone(); b["fixturePick"] = c["positions"].clone(); b }), ctx.clone()),
+            2 => s.request_as("POST", "/api/print", Some(json!({ "cmds": [c.clone(), [c.clone()]] })), ctx.clone()),
+            _ => s.request_as("POST", "/api/command", Some(json!({ "cmd": c })), ctx.clone()),
+        }));
+        assert!(r.is_ok(), "panicked on route {route}: {c}");
+        assert!(!s.engine.is_poisoned() && !s.doc.is_poisoned(), "locks poisoned by {c}");
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut e = s.engine.lock().unwrap(); e.tick(None); e.frames().len() }));
+        assert!(drawn.is_ok(), "output panicked after {c}");
+    }
+    let qs = ["space", "look", "id", "kind", "deck", "page", "key", "do", "dial", "step", "push", "topic", "n", "universe", "mini", "start", "surface", "back", "profile", "mode", "file", "kspace", "v", "q", "name"];
+    let qv = ["", "0", "-1", "1", "99999999999999999999", "1e30", "NaN", "day", "interview", "%", "%f", "%e9%", "%C3%A9", "..%2F..", "look", "line", "output", "desk", "*", "%00", "\u{e9}"];
+    let paths = ["/api/look", "/api/show", "/api/state", "/api/levels", "/api/library", "/api/log", "/api/layers", "/api/preset", "/api/preview", "/api/settings", "/api/companion", "/api/deck/press", "/api/deck/dial", "/api/deck/companion", "/api/deck/companion-export", "/api/deck/companion-export-all", "/api/deck/companion-poll", "/api/deck/companion-alert-jump", "/api/help", "/api/viewer", "/api/outputs/live", "/api/pair", "/api/sacn", "/api/capture", "/api/player", "/api/native/profile/inspect", "/api/show/copy", "/api/backup/file", "/api/show/library", "/api/k/desk", "/manifest.webmanifest"];
+    for _ in 0..n {
+        let mut p = format!("{}?", paths[rnd(paths.len())]);
+        for _ in 0..rnd(5) { p.push_str(&format!("{}={}&", qs[rnd(qs.len())], qv[rnd(qv.len())])); }
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.request_as("GET", &p, None, ctx.clone())));
+        assert!(r.is_ok() && !s.engine.is_poisoned(), "panicked on {p}");
+    }
+    let words = ["GO", "LOOK", "GROUP", "CH", "AT", "FULL", "1", "0", "1.5", "THRU", "+", "-", "/", "*", "@", "FX", "RATE", "BPM", "99999999999999999999", "1e400", "SPACE", "INTERVIEW", "RECORD", "UPDATE", "DELETE", "COPY", "TO", "TIME", "DELAY", "SAFE", "ON", "OFF", "BACK", "RELEASE", "\"", "\"caf\u{e9}\"", "\u{1F600}", ";", "CP", "HOME", "LABEL", "MOVE", "UNDO", "CLEAR", "TALENT", "SETUP", "PATCH", "TAB", "KIOSK", "?", "COLOUR", "R", "G", "#", "%", "RECORDING", "BLACKOUT", "ONAIR", "GM", "SUB", "OVERLAY", "ADDRESS", "1/512", "U6"];
+    for _ in 0..n {
+        let line = (0..rnd(9)).map(|_| words[rnd(words.len())]).collect::<Vec<_>>().join(if rnd(4) == 0 { "" } else { " " });
+        let mode = ["run", "edit"][rnd(2)];
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { s.request_as("POST", "/api/parse", Some(json!({ "line": line })), ctx.clone()); s.request_as("POST", "/api/cmd", Some(json!({ "client": "f", "mode": mode, "line": line })), ctx.clone()) }));
+        assert!(r.is_ok() && !s.engine.is_poisoned(), "panicked on {mode} line {line}");
+    }
+    for p in ["/api/look", "/api/state", "/api/levels", "/api/log", "/api/companion", "/api/health", "/api/log/export?format=csv", "/api/show/export"] { assert_eq!(s.request("GET", p, None).0, 200, "{p}"); }
+    s.close();
+}
