@@ -133,6 +133,22 @@ fn a_room_grid_with_a_tiny_or_negative_spacing_is_built() {
 }
 
 #[test]
+fn save_after_opening_from_a_location_leaves_the_last_named_show_alone() {
+    let d = tmp("loc-open");
+    let away = d.join("away");
+    fs::create_dir_all(&away).unwrap();
+    fs::write(away.join("Other.qlx.json"), other("Other").to_string()).unwrap();
+    fs::write(d.join("locations.json"), json!({ "detect": false, "locations": [{ "id": "away", "kind": "folder", "path": away }] }).to_string()).unwrap();
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    assert_eq!(s.request("POST", "/api/show/saveas", Some(json!({ "name": "Mine" }))).1["ok"], true);
+    let r = s.request_as("POST", "/api/locations/open", Some(json!({ "loc": "away", "file": "Other.qlx.json" })), ctx).1;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(s.request("POST", "/api/show/save", None).1["ok"], true);
+    assert_eq!(read(d.join("shows/mine.qlx.json"))["name"], "Sample studio", "MINE still holds its own show");
+    assert_eq!(read(d.join("show.qlx.json"))["name"], "Other");
+}
+
+#[test]
 fn save_as_refuses_the_live_show_files_own_name() {
     // The default data folder is ./shows, which is also the shows folder: SAVE AS "show" is the live file itself.
     let d = tmp("live-name");

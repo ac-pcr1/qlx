@@ -1687,7 +1687,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                     let kept = sh.files.snapshot(&doc.lock().unwrap().clone(), &format!("before open {file}"), false, None);
                     let what = file.strip_suffix(".qlx.json").unwrap_or(&file).to_uppercase();
                     let mut r = replace_doc(sh, d, &format!("OPENED {what}"));
-                    if r["ok"] == true { r["kept"] = json!(kept); }
+                    if r["ok"] == true { sh.files.mark_saved(None); r["kept"] = json!(kept); }
                     (200, r)
                 }
                 Err(e) => (200, loc_err(&e)),
