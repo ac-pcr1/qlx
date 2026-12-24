@@ -72,8 +72,8 @@ pub struct Queues {
     pid: u64,
     matched: HashSet<u64>,
     to_report: Vec<u64>,
-    /// Non-broadcast commands waiting to go to the leader.
-    outbox: Vec<Value>,
+    /// Non-broadcast commands waiting to go to the leader, and when each came in.
+    outbox: Vec<(Value, f64)>,
 }
 
 /// What the engine hook and the readers see, with no core lock.
@@ -393,16 +393,19 @@ impl PairRun {
     /// Follower: forward what the leader did not run, and anything queued for it.
     fn pump_outbox(&self) {
         // non-broadcast commands for the leader
-        let out: Vec<Value> = std::mem::take(&mut self.q.lock().unwrap().outbox);
+        let out: Vec<(Value, f64)> = std::mem::take(&mut self.q.lock().unwrap().outbox);
         let (node, station) = { let c = self.core.lock().unwrap(); (c.node.clone(), c.station.clone()) };
-        for env in out {
+        for (env, at) in out {
             let ok = match self.link.apply(&json!({ "station": station, "from": node, "cmd": env })) { Ok(r) => r.get("notLeader") != Some(&json!(true)), Err(_) => false };
             if !ok {
-                let now = self.env.now();
-                let mut q = self.q.lock().unwrap();
-                q.pid += 1;
-                let id = q.pid;
-                q.pending.push(Pending { id, key: None, env, at: now, forwarding: false });
+                {
+                    let mut q = self.q.lock().unwrap();
+                    q.pid += 1;
+                    let id = q.pid;
+                    q.pending.push(Pending { id, key: None, env, at, forwarding: false });
+                }
+                // This copy took over while the call was out: run it now, or it would sit here until the next handover.
+                if self.role() == ROLE_LEADER { let mut c = self.core.lock().unwrap(); self.replay_pending(&mut c); }
             }
         }
         // pending after the leader's answer
@@ -413,11 +416,20 @@ impl PairRun {
             let now = self.env.now();
             let fa = c.s.forward_after_ms;
             let mut q = self.q.lock().unwrap();
+            // Too old to run after a takeover is too old to run on the leader: a link back after minutes brings no old looks.
+            let max = c.s.replay_max_age_ms;
+            let (old, live): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut q.pending).into_iter().partition(|p| !p.forwarding && now - p.at > max);
+            q.pending = live;
             let mut v = vec![];
             for p in q.pending.iter_mut() {
                 if p.forwarding || (p.key.is_some() && now - p.at < fa) { if p.key.is_some() && !p.forwarding { c.forward_due = true; } continue; }
                 p.forwarding = true;
                 v.push(p.clone());
+            }
+            drop(q);
+            for p in old {
+                let what = p.key.clone().unwrap_or_else(|| p.env["cmd"]["op"].as_str().unwrap_or("").to_string());
+                self.env.log("dropped", json!({ "input": what, "ageMs": (now - p.at) as i64, "reason": format!("{what}: too old to forward") }));
             }
             v
         };
@@ -544,7 +556,7 @@ impl PairRun {
             g.pending.push(Pending { id, key: Some(input_key(env)), env: env.clone(), at: now, forwarding: false });
             Some(json!({ "ok": true, "forwarded": true, "message": format!("HELD FOR {to}") }))
         } else {
-            g.outbox.push(env.clone());
+            g.outbox.push((env.clone(), now));
             Some(json!({ "ok": true, "forwarded": true, "message": format!("SENT TO {to}") }))
         }
     }
@@ -754,6 +766,54 @@ mod order_tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(wait(|| b.role() == ROLE_LEADER, 1500), "leads once A stops calling");
+        b.close();
+    }
+
+    #[test]
+    fn a_command_caught_by_the_takeover_runs_once_and_never_later() {
+        let t = Arc::new(T::default());
+        let (up, term) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicI64::new(1)));
+        let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (u, s) = (up.clone(), sent.clone());
+        let b = start("B", false, &t, L {
+            sync: { let (u, n) = (up.clone(), term.clone()); Box::new(move |_| if u.load(SeqCst) { Ok(says("A", "leader", n.load(SeqCst))) } else { Err("down".into()) }) },
+            apply: Box::new(move |b| {
+                if u.load(SeqCst) { s.lock().unwrap().push(b["cmd"]["input"].as_str().unwrap_or("").into()); return Ok(json!({ "ok": true })); }
+                std::thread::sleep(Duration::from_millis(900)); // times out after the takeover
+                Err("timeout".into())
+            }),
+            promote: Box::new(|_| Ok(json!({ "ok": true }))),
+        });
+        assert!(wait(|| b.role() == ROLE_FOLLOWER, 3000));
+        up.store(false, SeqCst);
+        std::thread::sleep(Duration::from_millis(200));
+        let r = PairRun::submit(&b.queues(), &b.public, b.role(), crate::util::now_ms(), &json!({ "cmd": { "op": "fire" }, "input": "DAY" })).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(wait(|| b.role() == ROLE_LEADER, 2000));
+        assert!(wait(|| !t.ran.lock().unwrap().is_empty(), 2000), "the new leader runs it");
+        // hours later the other copy leads again: nothing old may reach it
+        term.store(9, SeqCst);
+        up.store(true, SeqCst);
+        assert!(wait(|| b.role() == ROLE_FOLLOWER, 2000));
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!((t.ran.lock().unwrap().clone(), sent.lock().unwrap().clone()), (vec!["DAY".to_string()], vec![]));
+        b.close();
+    }
+
+    #[test]
+    fn inputs_held_through_a_long_link_loss_are_dropped() {
+        let t = Arc::new(T::default());
+        let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+        let s = sent.clone();
+        let b = start("B", false, &t, L { sync: Box::new(|_| Ok(says("A", "leader", 1))), apply: Box::new(move |b| { s.lock().unwrap().push(b["cmd"]["input"].as_str().unwrap_or("").into()); Ok(json!({ "ok": true })) }), promote: none() });
+        assert!(wait(|| b.role() == ROLE_FOLLOWER, 3000));
+        let now = crate::util::now_ms();
+        for (input, at) in [("OLD", now - 60_000.0), ("NEW", now)] {
+            PairRun::submit(&b.queues(), &b.public, ROLE_FOLLOWER, at, &json!({ "cmd": { "op": "fire" }, "input": input, "key": input, "broadcast": true }));
+        }
+        assert!(wait(|| !sent.lock().unwrap().is_empty() && b.q.lock().unwrap().pending.is_empty(), 3000));
+        assert_eq!(*sent.lock().unwrap(), vec!["NEW".to_string()]);
+        assert!(t.logged.lock().unwrap().contains(&"dropped".to_string()));
         b.close();
     }
 }
