@@ -408,21 +408,22 @@ impl SacnOut {
     /// Rebind to this list; a target whose address, protocol and destination are unchanged keeps its socket and counters.
     pub fn set_targets(&mut self, list: Vec<SendTarget>) {
         let mut old: Vec<Out> = std::mem::take(&mut self.outs);
-        let mut next = Vec::new();
-        for t in list {
-            match old.iter().position(|o| o.t.id == t.id && o.t.ip == t.ip && o.t.protocol == t.protocol && o.t.dest == t.dest && o.t.serial == t.serial) {
-                Some(i) => {
-                    let mut o = old.remove(i);
-                    o.t.universes = t.universes.clone();
-                    o.t.priority = t.priority;
-                    next.push(o);
-                }
-                None => next.push(self.open(t)),
-            }
-        }
-        // A target that went away just stops (receivers apply their own timeout); its socket closes with it.
+        let kept: Vec<(SendTarget, Option<Out>)> = list.into_iter().map(|t| {
+            let i = old.iter().position(|o| o.t.id == t.id && o.t.ip == t.ip && o.t.protocol == t.protocol && o.t.dest == t.dest && o.t.serial == t.serial);
+            let o = i.map(|i| old.remove(i));
+            (t, o)
+        }).collect();
+        // A target that went away just stops (receivers apply their own timeout); its socket closes with it. Before the
+        // new ones open: a serial port opens once, and a new row or protocol may want the same one.
         drop(old);
-        self.outs = next;
+        self.outs = kept.into_iter().map(|(t, o)| match o {
+            Some(mut o) => {
+                o.t.universes = t.universes;
+                o.t.priority = t.priority;
+                o
+            }
+            None => self.open(t),
+        }).collect();
     }
 
     pub fn target_stats(&self) -> Vec<(String, TargetStats)> {
