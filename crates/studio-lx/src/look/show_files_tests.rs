@@ -17,6 +17,13 @@ fn import(name: &'static str, file: impl Into<Vec<u8>>) -> Option<Result<Value, 
 }
 
 #[test]
+fn an_eos_export_with_an_unreadable_patch_address_is_read() {
+    let asc = "Ident 3:0\n$Personality 1\n   $$Model Dimmer\n   $$Footprint 1\n   $$PersChan 1 1 1 0 0\n$ParamType 1 0 Intens\n$Personality 2\n   $$Model Odd\n   $$Footprint 1\n   $$PersChan 1 1\n$Patch 1 1 10 0 1\n$Patch 2 1 x 0 1\n$Patch 3 1\n$Patch 4 2 20\n";
+    let show = import("a.asc", asc).expect("no panic").expect("imported");
+    assert_eq!(show["fixtures"].as_object().unwrap().keys().collect::<Vec<_>>(), ["1"], "{show}");
+}
+
+#[test]
 fn an_eos_csv_with_huge_ranges_does_not_hang_or_fill_memory() {
     let csv = |chans: &str, addr: &str| format!("START_TARGETS\nTARGET_TYPE_AS_TEXT,TARGET_ID,LABEL,TIME_DATA\nGroup,1,Keys,{chans}\nEND_TARGETS\nSTART_CHANNELS\nCHANNEL,ADDRESS,FIXTURE_TYPE,LABEL\n1,1/1,Dimmer,Key\n2,{addr},Dimmer,Fill\nEND_CHANNELS\n");
     for c in ["1>99999999999999999999999 1", "99999999999999999999999 1", "1>99999 1"] {
@@ -26,6 +33,23 @@ fn an_eos_csv_with_huge_ranges_does_not_hang_or_fill_memory() {
     // the odd address is left out, the rest of the patch stays
     let show = import("e.csv", csv("1>2", "1/1<40000000")).expect("read in time").expect("imported");
     assert_eq!(show["fixtures"].as_object().unwrap().keys().collect::<Vec<_>>(), ["1"]);
+}
+
+#[test]
+fn an_open_fixture_library_file_with_accents_before_the_kelvin_is_read() {
+    let f = json!({ "name": "P", "availableChannels": { "C": { "capability": { "type": "ColorTemperature", "colorTemperatureStart": "é2700K", "colorTemperatureEnd": "6500K" } } }, "modes": [{ "name": "m", "channels": ["C"] }] });
+    let show = import("o.json", f.to_string()).expect("no panic").expect("imported");
+    let (_, p) = show["profiles"].as_object().unwrap().iter().next().unwrap();
+    assert_eq!(p["modes"]["m"]["slots"][0]["min"], 2700, "{p}");
+}
+
+#[test]
+fn a_station_file_with_odd_channel_lists_and_names_is_answered() {
+    let st = |ch: &str, label: &str| json!({ "station": { "name": "S" }, "spaces": [{ "id": "a", "universe": 1, "groups": { "k_u1": { "label": label, "ch": ch, "u": 1, "eos": 4 }, "k_u2": { "label": label, "ch": "9", "u": 1, "eos": 4 } } }] }).to_string();
+    assert!(import("s.json", st("1-3", "Keys")).expect("no panic").is_ok());
+    assert!(import("s.json", st("99999999999999999999", "Keys")).expect("no panic").is_err());
+    assert!(import("s.json", st("1-99999999999999999999", "Keys")).expect("no panic").is_err());
+    assert!(import("s.json", st("1", "\u{130}\u{130}_u1\u{2615}")).expect("no panic").is_ok());
 }
 
 #[test]
@@ -58,6 +82,16 @@ fn a_dimmer_curve_with_a_short_point_does_not_stop_the_load() {
     d["fixtures"]["key-l"]["curve"] = json!([[0, 0], [50], [], [100, 100]]);
     let l = answers(move || super::load_show(d)).expect("no panic");
     assert!(matches!(&l.show.fixtures["key-l"].curve, super::show::Curve::Points(p) if p.len() == 2), "{:?}", l.errors);
+}
+
+#[test]
+fn a_demo_named_with_accents_is_listed() {
+    assert_eq!(super::demos::describe(&json!({ "_about": "Mise e\u{2615}\u{2615} scene. More." })), "Mise e\u{2615}\u{2615} scene.");
+    let d = std::env::temp_dir().join(format!("qlx-demos-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("a.qlx.json"), json!({ "name": "Caf\u{2615}", "spaces": {} }).to_string()).unwrap();
+    assert_eq!(super::demos::list_demos(&d)[0]["name"], "Caf\u{2615}");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

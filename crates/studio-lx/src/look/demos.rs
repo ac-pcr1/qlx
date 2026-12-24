@@ -24,7 +24,7 @@ fn count(o: Option<&Value>) -> usize { o.and_then(|v| v.as_object()).map_or(0, |
 pub fn describe(doc: &Value) -> String {
     let about = doc.get("_about").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).or_else(|| doc.get("description").and_then(|v| v.as_str())).unwrap_or("");
     let mut a = about.trim_start();
-    if a.len() >= 10 && a[..10].eq_ignore_ascii_case("demo show:") {
+    if a.get(..10).map_or(false, |h| h.eq_ignore_ascii_case("demo show:")) {
         if let Some(i) = a.find('.') { a = a[i + 1..].trim_start(); } else { a = &a[a.len()..]; }
     }
     // first sentence: up to a '.' followed by whitespace or the end
@@ -66,7 +66,7 @@ pub fn list_demos(dir: &Path) -> Vec<Value> {
         }).collect()).unwrap_or_default();
         let manifest_id = e.get("id").map(|v| match v { Value::String(s) => s.trim().to_string(), o => o.to_string() }).filter(|s| !s.is_empty());
         let name = e.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map(String::from).or_else(|| doc.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map(String::from)).unwrap_or_else(|| id0.clone());
-        let name = if name.len() >= 5 && name[..5].eq_ignore_ascii_case("demo:") { name[5..].trim_start().to_string() } else { name };
+        let name = if name.get(..5).map_or(false, |h| h.eq_ignore_ascii_case("demo:")) { name[5..].trim_start().to_string() } else { name };
         out.push(json!({
             "id": strip_json(&manifest_id.unwrap_or(id0)), "file": file.display().to_string(), "name": name,
             "description": e.get("description").and_then(|d| d.as_str()).map(String::from).unwrap_or_else(|| describe(&doc)),

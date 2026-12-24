@@ -77,7 +77,9 @@ pub fn parse_channels(spec: &Value) -> Result<Vec<i64>, String> {
                 let (a, b) = match head.split_once('-') { Some((a, b)) => (a, Some(b)), None => (head, None) };
                 let dig = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
                 if !dig(a) || b.map_or(false, |x| !dig(x)) || step.map_or(false, |x| !dig(x)) { return Err(bad()); }
-                let (a, b, step): (i64, i64, i64) = (a.parse().unwrap(), b.map_or(a.parse().unwrap(), |x| x.parse().unwrap()), step.map_or(1, |x| x.parse().unwrap()));
+                let int = |x: &str| x.parse::<i64>().map_err(|_| bad());
+                let a = int(a)?;
+                let (b, step) = (b.map_or(Ok(a), int)?, step.map_or(Ok(1), int)?);
                 if step == 0 { return Err(bad()); }
                 let mut c = a;
                 while c <= b { if !(1..=512).contains(&c) { return Err(format!("Channel out of range: {c}")); } out.push(c); c += step; }
@@ -90,7 +92,7 @@ pub fn parse_channels(spec: &Value) -> Result<Vec<i64>, String> {
 fn stem(s: &str) -> String {
     let mut t = s.to_string();
     // /_u\d+$/i
-    if let Some(i) = t.to_lowercase().rfind("_u") { if i + 2 < t.len() && t[i + 2..].bytes().all(|c| c.is_ascii_digit()) { t.truncate(i); } }
+    if let Some(i) = t.to_ascii_lowercase().rfind("_u") { if i + 2 < t.len() && t[i + 2..].bytes().all(|c| c.is_ascii_digit()) { t.truncate(i); } }
     // /\s*\((universe|u)\s*\d+\)\s*$/i
     let tt = t.trim_end().to_string();
     if tt.ends_with(')') {

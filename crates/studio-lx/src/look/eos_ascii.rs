@@ -319,6 +319,7 @@ impl<'a> Renderer<'a> {
             if fix.addr == 0.0 || fix.addr.is_nan() { continue; }
             for pc in &pers.chans {
                 let a = fix.addr + pc.off - 1.0;
+                if !a.is_finite() { continue; }
                 m.insert(format!("{}/{}", ck(universe_of(a)), ck(slot_of(a))), AddrInfo {
                     chan: fix.chan, param: pc.param,
                     intensity_like: pc.param == 1.0 || (pers.virtual_int && (EMITTERS.contains(&pc.param) || show.params.get(&ck(pc.param)).map_or(false, |p| p.cat == 1.0))),
