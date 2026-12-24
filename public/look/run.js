@@ -226,11 +226,9 @@
   // Structure that forces a full rebuild. Live look / overlay / FX / GM / badges paint in place.
   function boardStructure(S) {
     const sid = S.id;
-    const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived).map(([id]) => id).join(',');
-    const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid).map(([id, O]) => `${id}:${O.hit ? 1 : 0}`).join(',');
-    const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid).map(([id]) => id).join(',');
-    const recs = Object.entries(Q.show.recordings || {}).filter(([, R]) => R.space === sid).map(([id, R]) => `${id}:${R.name}`).join(',');
-    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe || Q.spaceState(sid).safe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
+    const of = (section, pick) => Object.entries(Q.show[section] || {}).filter(([, o]) => o.space === sid).map(([id, o]) => [id, o.name, ...pick(o)]);
+    return JSON.stringify([sid, S.name, S.fixtures.length, of('looks', L => [!!L.archived]), of('overlays', O => [!!O.hit, O.exclusive]),
+      of('fx', X => [X.type, !!X.oneShot]), of('recordings', R => [!!R.loop, R.number]), !!(S.hasSafe || Q.spaceState(sid).safe), blackoutRequests.has(sid)]);
   }
 
   function paintBoard(el, S) {
@@ -457,6 +455,7 @@
         'aria-current': onProgram ? 'true' : null,
         'aria-pressed': String(isQueued),
         'data-shot': id,
+        'data-row': `look:${sid}:${id}`,
         'data-run': onProgram ? `fade:${sid}` : null,
         onclick: () => queue(id),
         ...(id ? { ondblclick: () => take(id), ...Q.contextMenu(() => lookMenu(id)) } : {}),
@@ -490,7 +489,7 @@
       ovs.length ? h('div', { class: 'sub layer-pane overlay-controls', 'data-layer': 'ov' },
         h('div', { class: 'layer-grid' }, ovs.map(([id, O]) => {
           const on = st.overlays?.find(o => o.overlay === id);
-          return h('button', { class: `run-layer${on ? ' on' : ''}${O.hit ? ' hit' : ''}`, title: O.hit ? 'Hit: runs in, holds, releases itself' : O.exclusive ? `Exclusive: ${O.exclusive}` : 'Overlay in / out', 'data-run': `ov:${sid}:${id}`,
+          return h('button', { class: `run-layer${on ? ' on' : ''}${O.hit ? ' hit' : ''}`, 'data-row': `ov:${sid}:${id}`, title: O.hit ? 'Hit: runs in, holds, releases itself' : O.exclusive ? `Exclusive: ${O.exclusive}` : 'Overlay in / out', 'data-run': `ov:${sid}:${id}`,
             onclick: () => send({ op: 'overlay', overlay: id, on: !!O.hit || !ovUp(id) }),
             ...Q.contextMenu(() => libMenu('overlay', id, [{ label: O.hit ? 'FIRE' : ovUp(id) ? 'OUT' : 'IN', run: () => send({ op: 'overlay', overlay: id, on: !!O.hit || !ovUp(id) }) }])) },
             h('span', { class: 'fx-name' }, O.name.toUpperCase()), lv(on && pct(on.level), '100%'));
@@ -501,7 +500,7 @@
           const on = st.fx?.find(o => o.fx === id);
           const hz = Number(on?.hz);
           const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
-          return h('span', { class: 'fxb' },
+          return h('span', { class: 'fxb', 'data-row': `fx:${sid}:${id}` },
             h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}: tap to fire, tap again to fade out`, 'data-run': `fx:${sid}:${id}`,
               onclick: () => send({ op: 'fx', fx: id, on: X.oneShot || !fxUp(id) }),
               ...Q.contextMenu(() => libMenu('fx', id, [
@@ -524,7 +523,7 @@
       recs.length ? h('div', { class: 'sub layer-pane rec-controls', 'data-layer': 'rec', title: 'A recording replaces the levels of the universes it was recorded on, in this space' },
         h('div', { class: 'layer-grid' }, recs.map(([id, R]) => {
           const on = st.rec && st.rec.rec === id ? st.rec : null;
-          return h('span', { class: 'fxb' },
+          return h('span', { class: 'fxb', 'data-row': `rec:${sid}:${id}` },
             h('button', { class: on && !on.out ? 'run-layer on' : 'run-layer', title: `${R.loop ? 'Loops' : 'Plays once'}: tap to play, tap again to fade out`, 'data-run': `rec:${sid}:${id}`,
               onclick: () => send({ op: 'rec', rec: id, on: !recUp(id) }),
               ...Q.contextMenu(() => [{ label: recUp(id) ? 'FADE OUT' : 'PLAY', run: () => send({ op: 'rec', rec: id, on: !recUp(id) }) },
@@ -649,7 +648,8 @@
       if (!Q.show.spaces.some(space => space.id === filter)) filter = 'all';
       const spaces = Q.show.spaces.filter(S => filter === 'all' || S.id === filter);
       Q.wantLevels(spaces.map(S => S.id));
-      $('#pfilter').replaceChildren(...[
+      const barKey = JSON.stringify([filter, Q.show.spaces.map(S => [S.id, S.name]), !!Q.state?.output?.kill, Q.full, Q.phone, Q.full && [Q.connected, Q.clockText()]]);
+      Q.region($('#pfilter'), barKey, () => [
         h('span', { class: 'hd' }, 'PLAYBACK'),
         ...[...(single ? [] : [['all', 'ALL SPACES']]), ...Q.show.spaces.map(S => [S.id, S.name.toUpperCase()])].map(([id, l]) =>
           h('button', { class: filter === id ? 'sel' : '', onclick: () => {
@@ -670,11 +670,9 @@
       const n = spaces.length, cols = Math.max(1, Math.min(n, Math.floor((innerWidth - 24) / 560) || 1));
       box.style.gridTemplateColumns = Q.full ? `repeat(${cols}, minmax(0, 1fr))` : '';
       box.style.gridTemplateRows = Q.full && n ? `repeat(${Math.ceil(n / cols)}, minmax(0, 1fr))` : '';
-      const canPaint = spaces.length === box.childElementCount && spaces.every((S, i) => {
-        const el = box.children[i];
-        return el?.dataset.space === S.id && el.dataset.structure === boardStructure(S);
-      });
-      if (canPaint) {
+      const sameSpaces = n === box.childElementCount && spaces.every((S, i) => box.children[i].dataset.space === S.id);
+      const stale = (S, i) => box.children[i].dataset.structure !== boardStructure(S);
+      if (sameSpaces && !spaces.some(stale)) {
         for (const [i, S] of spaces.entries()) paintBoard(box.children[i], S);
         return;
       }
@@ -687,7 +685,10 @@
         }
         return;
       }
-      box.replaceChildren(...spaces.map(board));
+      Q.keepPlace(box, () => {
+        if (!sameSpaces) return box.replaceChildren(...spaces.map(board));
+        for (const [i, S] of spaces.entries()) if (stale(S, i)) box.children[i].replaceWith(board(S)); else paintBoard(box.children[i], S);
+      });
     },
     onLevels() {
       for (const space of Q.show.spaces) updateChannelPreview(space);

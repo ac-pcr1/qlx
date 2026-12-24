@@ -674,6 +674,36 @@
   // Q.findBox: a search box made once in a page's mount, so live redraws never wipe what is typed.
   Q.findBox = (id, placeholder, onInput = () => Q.render()) => h('input', { type: 'search', class: 'm findbox', id, placeholder, autocomplete: 'off', oninput: onInput });
   Q.findText = id => ($(`#${id}`)?.value || '').trim().toLowerCase();
+  // Q.region: draws build() into el, and again only when key changes. key: a string of everything build() shows or its
+  // handlers hold, so a state tick or another station's edit elsewhere in the show leaves the list alone.
+  // Q.keepPlace: runs a redraw of el and puts focus, caret and scroll back. A list row names itself with data-row, so
+  // focus follows the row to its new place; a row that is gone gives its focus to nothing else.
+  const drawnKey = new WeakMap();
+  const controlsIn = el => [...el.querySelectorAll('button, input, select, textarea, summary, [tabindex]')];
+  Q.keepPlace = (el, draw) => {
+    const was = document.activeElement, inside = was !== el && el.contains(was), caret = inside ? [was.selectionStart, was.selectionEnd] : [];
+    const rowId = inside ? was.closest('[data-row]')?.dataset.row : undefined;
+    const peers = () => {
+      if (rowId === undefined) return controlsIn(el).filter(x => !x.closest('[data-row]'));
+      const row = [...el.querySelectorAll('[data-row]')].find(x => x.dataset.row === rowId);
+      return row ? [row, ...controlsIn(row)] : [];
+    };
+    const before = inside ? peers() : [], at = before.indexOf(was);
+    const scrolled = []; for (let n = el; n; n = n.parentElement) if (n.scrollTop) scrolled.push([n, n.scrollTop]);
+    draw();
+    for (const [n, top] of scrolled) n.scrollTop = top;
+    if (!inside || document.activeElement === was) return;
+    const after = peers(), same = after[at];
+    const to = el.contains(was) ? was : same?.tagName === was.tagName && (after.length === before.length || same.textContent === was.textContent) ? same : null;
+    to?.focus({ preventScroll: true });
+    if (to && caret[0] != null) try { to.setSelectionRange(...caret); } catch { /* a type with no caret */ }
+  };
+  Q.region = (el, key, build) => {
+    if (!el || drawnKey.get(el) === key) return false;
+    Q.keepPlace(el, () => el.replaceChildren(...[build()].flat()));
+    drawnKey.set(el, key);
+    return true;
+  };
   // A list page's one toolbar row, built once in mount: TITLE · [tabs] · find · count ······ action. One type style;
   // how-to text lives in the action's tooltip, not on the bar. Render fills the title and count by id.
   Q.toolbar = (titleId, find, countId, action, tabs = null) => h('div', { class: 'toolbar' },

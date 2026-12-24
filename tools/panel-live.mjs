@@ -288,6 +288,32 @@ test("FIND text survives another station's edit", async T => {
   await type('y');
   must($('#gq').value === 'key', `FIND holds "${$('#gq').value}", the command line "${$('#cmdline').value}"`);
 });
+for (const [page, target] of [['groups', '#gtab button.more'], ['palettes', '#ptab .palcard'], ['programmer', '#pglist .grp'], ['groups', '#gchips .chip']]) test(`${page}: ${target} keeps the focus through ticks and other edits`, async T => {
+  await T.open('edit', page); await until(() => $(target));
+  if (page === 'palettes') await press(button('PRESET', $('#palkinds')));
+  await sleep(1500); // the page's own loads settle
+  const el = $$(target)[1], row = el.closest('[data-row]')?.dataset.row, words = el.innerText;
+  el.focus(); await sleep(1300);
+  must(document.activeElement === el, 'a tick took the focus');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  must(document.activeElement === el, 'an edit elsewhere in the show took the focus');
+  await T.cmd({ op: 'label', kind: page === 'palettes' ? 'preset' : 'group', id: page === 'palettes' ? $$(target)[0].dataset.row : row === 'keys' ? 'backs' : 'keys', name: 'Zed' }); await sleep(900);
+  const now = document.activeElement;
+  must(now !== document.body && now.closest('[data-row]').dataset.row === row && now.innerText === words, `another row's new name moved the focus from ${row} to ${now.closest('[data-row]')?.dataset.row}`);
+});
+test('RUN: a look button keeps the focus through ticks and other edits, and new names show', async T => {
+  await T.open();
+  const at = () => document.activeElement.dataset.shot;
+  $(`${board}[data-shot="day"]`).focus(); await sleep(1300);
+  const first = $(board.trim());
+  await T.cmd({ op: 'label', kind: 'group', id: 'backs', name: 'Rims' }); await sleep(900);
+  must($(board.trim()) === first && at() === 'day', 'a group rename redrew the board');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  must(button('LATE', $(board.trim())), 'the new name does not show');
+  must(at() === 'day', 'a renamed look took the focus');
+  $('#pfilter .killout').focus(); await sleep(1300);
+  must(document.activeElement.innerText.includes('KILL'), 'a tick took the focus from KILL OUTPUT');
+});
 test('DELETE: a renumber while the question is open deletes nothing else', async T => {
   await T.open('edit', 'library'); await sleep(300);
   const { looks } = (await T.get('api/look')).show;

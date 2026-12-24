@@ -341,7 +341,7 @@
       const groups = groupsOf(S).filter(([, G]) => !gq || String(G.number ?? '').startsWith(gq) || G.name.toLowerCase().includes(gq))
         .sort(([, a], [, b]) => (a.number ?? Infinity) - (b.number ?? Infinity));
       $('#pgcount').textContent = String(groups.length);
-      $('#pglist').replaceChildren(...groups.map(([id, G]) => h('button', { class: 'grp' + (pickedGroups.has(id) ? ' sel' : ''),
+      Q.region($('#pglist'), JSON.stringify(groups.map(([id, G]) => [id, G.number, G.name, G.members.length, pickedGroups.has(id)])), () => groups.map(([id, G]) => h('button', { 'data-row': id, class: 'grp' + (pickedGroups.has(id) ? ' sel' : ''),
         title: `${G.name}: ${G.members.length} channels. Click selects, Ctrl toggles, Shift selects through.`,
         onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)) }, h('b', {}, G.number ?? ''), h('span', {}, U(G.name)), h('i', {}, G.members.length))));
       // Channels: rebuilt only when what they show changes; levels paint in place.
@@ -733,20 +733,19 @@
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind: 'group', id }); } },
       ];
       $('#gqcount').textContent = gq ? `${groups.length} OF ${all.length}` : `${all.length} GROUPS`;
-      $('#gtab').replaceChildren(h('tr', {}, gsort.head('num', '#', 'bignum'), gsort.head('name', 'NAME'), gsort.head('size', 'MEMBERS'), h('th', {})),
-        ...groups.map(([id, G]) => h('tr', { class: 'rowtap' + (pickedGroups.has(id) ? ' sel' : ''), title: 'Click selects. Ctrl toggles. Shift selects through.', onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)),
+      const membersText = G => G.members.map(f => `${Q.chNo(f)} ${Q.show.fixtures[f]?.label || ''}`.trim()).join(', ').slice(0, 160);
+      const rowsKey = JSON.stringify([Q.store.get('qlx.sort.groups'), groups.map(([id, G]) => [id, G.number, G.name, G.members.length, membersText(G), pickedGroups.has(id)])]);
+      Q.region($('#gtab'), rowsKey, () => [h('tr', {}, gsort.head('num', '#', 'bignum'), gsort.head('name', 'NAME'), gsort.head('size', 'MEMBERS'), h('th', {})),
+        ...groups.map(([id, G]) => h('tr', { 'data-row': id, class: 'rowtap' + (pickedGroups.has(id) ? ' sel' : ''), title: 'Click selects. Ctrl toggles. Shift selects through.', onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)),
           ...Q.contextMenu(() => groupMenu(id, G)) },
-          h('td', { class: 'bignum' }, G.number ?? ''), h('td', { class: 'rowname' }, U(G.name)), h('td', { class: 'dim' }, h('b', { class: 'count' }, G.members.length), ` ${G.members.map(f => `${Q.chNo(f)} ${Q.show.fixtures[f]?.label || ''}`.trim()).join(', ').slice(0, 160)}`),
-          h('td', { class: 'acts', onclick: e => e.stopPropagation() }, Q.more(G.name, () => groupMenu(id, G))))));
-      // Channel chips: rebuilt only when the space, show, selection or search changes.
+          h('td', { class: 'bignum' }, G.number ?? ''), h('td', { class: 'rowname' }, U(G.name)), h('td', { class: 'dim' }, h('b', { class: 'count' }, G.members.length), ` ${membersText(G)}`),
+          h('td', { class: 'acts', onclick: e => e.stopPropagation() }, Q.more(G.name, () => groupMenu(id, G)))))]);
       const q = ($('#gfind')?.value || '').trim().toLowerCase();
-      const box = $('#gchips'), sig = `${S.id}|${Q.show.seq}|${[...sel].join(',')}|${q}`;
       $('#gpcount').textContent = `${sel.size} SELECTED`;
-      const gmode = $('#gselmode'); if (gmode) gmode.replaceChildren(Q.selModes());
-      if (box.dataset.sig === sig) return;
-      box.dataset.sig = sig;
+      Q.region($('#gselmode'), Q.selMode, Q.selModes);
       const fx = chOrder(S.fixtures).filter(id => !q || `${id} ${Q.chNo(id)} ${Q.show.fixtures[id].label}`.toLowerCase().includes(q));
-      box.replaceChildren(...fx.map(id => h('button', { class: 'chip' + (sel.has(id) ? ' on' : ''), title: `${Q.chNo(id)} ${Q.show.fixtures[id].label} · ${Q.show.fixtures[id].universe}/${Q.show.fixtures[id].address}`,
+      const chipsKey = JSON.stringify(fx.map(id => { const F = Q.show.fixtures[id]; return [id, Q.chNo(id), F.label, F.universe, F.address, sel.has(id)]; }));
+      Q.region($('#gchips'), chipsKey, () => fx.map(id => h('button', { 'data-row': id, class: 'chip' + (sel.has(id) ? ' on' : ''), title: `${Q.chNo(id)} ${Q.show.fixtures[id].label} · ${Q.show.fixtures[id].universe}/${Q.show.fixtures[id].address}`,
         onclick: e => Q.pick(e, id, fx) },
         h('b', {}, Q.chNo(id)), h('span', {}, Q.show.fixtures[id].label))));
     },
@@ -1055,10 +1054,10 @@
       const counts = { color: 0, intensity: 0, all: 0 };
       for (const [, P] of all) counts[kindOf(P)] = (counts[kindOf(P)] || 0) + 1;
       if (palPick && kindOf(Q.show.presets[palPick]) !== palKind) palKind = kindOf(Q.show.presets[palPick]);
-      $('#palkinds').replaceChildren(
+      Q.region($('#palkinds'), JSON.stringify([palKind, counts]), () => [
         ...PAL_TABS.map(([k, l]) => h('button', { class: palKind === k ? 'sel' : '', onclick: () => { palKind = k; if (palPick && kindOf(Q.show.presets[palPick]) !== k) { palPick = null; const host = $('#ppick'); if (host) { host.replaceChildren(); host.dataset.sig = ''; } } Q.render(); } }, `${l} ${counts[k] || 0}`)),
         h('button', { disabled: true, class: 'more' }, 'FOCUS'),
-        h('button', { disabled: true, class: 'more' }, 'BEAM'));
+        h('button', { disabled: true, class: 'more' }, 'BEAM')]);
       const sp = Q.show.spaces.find(s => s.id === Q.space), st = Q.spaceState(Q.space);
       const live = st.look ? (Q.show.looks[st.look]?.name || st.look) : 'OFF';
       $('#pprog').textContent = `${(sp?.name || Q.space || '').toUpperCase()} · PROGRAM: ${String(live).toUpperCase()}${st.onAir ? ' · ON AIR' : ''}`;
@@ -1072,13 +1071,14 @@
         { label: 'LABEL…', run: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, P.name) },
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } },
       ];
-      $('#palacts').replaceChildren(
+      Q.region($('#palacts'), String(homeView), () =>
         h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'));
       if (homeView) return;
       palDetail();
       const recKind = { color: ['CP', 'a colour palette (CP). Number:'], intensity: ['IP', 'an intensity palette (IP). Number:'], all: ['PRESET', 'a preset. Number:'] }[palKind];
-      $('#ptab').replaceChildren(...rows.map(([id, P]) => { const k = kindOf(P);
-          return h('button', { class: `rowtap pk-${k} palcard` + (id === palPick ? ' sel' : ''),
+      const cardsKey = JSON.stringify([palKind, rows.map(([id, P]) => [id, P.number, P.name, P.colour, id === palPick])]);
+      Q.region($('#ptab'), cardsKey, () => [...rows.map(([id, P]) => { const k = kindOf(P);
+          return h('button', { 'data-row': id, class: `rowtap pk-${k} palcard` + (id === palPick ? ' sel' : ''),
             // Tap posts the noun (CP 5). Fixtures selected: it applies to them. Nothing selected: it opens as the record
             // target (bare UPDATE and LABEL act on it). The row opens either way.
             onclick: () => { palPick = id; Q.line(palRef(id), {}, { quiet: !selectedFixtures().size }); Q.render(); },
@@ -1086,7 +1086,7 @@
             ...Q.contextMenu(() => { palPick = id; Q.render(); return palMenu(id, P); }) },
             h('i', { class: 'psq', style: { background: P.colour || 'var(--p2)' } }),
             h('span', { class: 'pcopy' }, h('b', {}, P.number != null ? palLabel(id) : ''), h('span', {}, U(P.name)))); }),
-        h('button', { class: 'palcard new', onclick: () => ask(`Record ${recKind[1]}`, v => `RECORD ${recKind[0]} ${v}`) }, '+ NEW'));
+        h('button', { class: 'palcard new', onclick: () => ask(`Record ${recKind[1]}`, v => `RECORD ${recKind[0]} ${v}`) }, '+ NEW')]);
     },
   });
 })();
