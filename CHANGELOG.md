@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Safety and output (review fixes)
+- **SAFE now stops every effect** while it is on (a fixture with no work-look value could keep pulsing). Effects resume on release.
+- SAFE applies over the LABS player; recordings cannot strobe while strobe is locked.
+- A fault in one request no longer stops sACN output.
+- TAKE, BACK and RELEASE fade from MANUAL levels and talent trims instead of dropping first.
+- A clock set back no longer brings the previous look back. Recording changes no longer flash.
+- KILL: STREAM TERMINATED after STOP SENDING works; USB DMX rows no longer stick DOWN; closing RDM leaves a killed or standby line dark.
+
+### Failover (review fixes)
+- A stalled, slow or one-way-linked standby no longer takes over from a live leader.
+- **Both copies starting together: the newer state leads** (was always A); A on a tie.
+- Commands caught by a takeover are kept, or dropped after 3 s, never run late. Show edits and OUTPUT commands on the standby are no longer lost.
+- A pair with no usable key now warns.
+
+### Show files (review fixes)
+- Backup retention deletes only backups. A missing data folder or a cut-short bucket answer no longer deletes or empties the bucket copy.
+- SAVE during an edit, SAVE on a pair copy and SAVE after opening from a location write the right file.
+- Malformed or very large imports fail with an error instead of hanging or crashing.
+
+### Network (review fixes)
+- Web pages on other sites can no longer run commands (deck GETs, RossTalk port). HTTPS callers cannot name their own address; parallel password tries are limited.
+- A stuck panel or slow tally host no longer stalls output; kiosk open during an edit no longer hangs.
+
+### Panel (review fixes)
+- Buttons no longer ignore a press during a state update. BLACKOUT, OUTPUT and HELP work after a reconnect.
+- A silent link reads NO LINK after 5 s. Typed fields survive another station's edit.
+- An overlay's second tap takes it out; a used ID no longer replaces the existing item.
+
+### Command line, install, release (review fixes)
+- A typed name with a hyphen or space no longer acts on another item.
+- The Linux systemd unit sends sACN with `--iface`. A release pushes its image only after the builds pass.
+
 ### Desktop
 - KIOSK: corner button, Ctrl+Alt+K (F11 in the app) and `QLX.exe --kiosk` put the window full screen with no frame; EXIT KIOSK is large and always visible.
 
