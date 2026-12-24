@@ -3986,7 +3986,7 @@ fn install_failtest_hook(sh: &Shared) {
         let node = sh.pair_cfg.lock().unwrap()["node"].as_str().unwrap_or("A").to_string();
         let from = p.leader_letter().unwrap_or_default();
         let to = if from == node { p.status()["peer"]["node"].as_str().unwrap_or("").to_string() } else { node };
-        let what = format!("{to} LEADS FOR {} sp_ WITH REAL OUTPUT, THEN HANDS BACK TO {from}", qlx_cli::util::js_num(hold as f64 / 1000.0));
+        let what = format!("{to} LEADS FOR {} S WITH REAL OUTPUT, THEN HANDS BACK TO {from}", qlx_cli::util::js_num(hold as f64 / 1000.0));
         if cmd["confirm"] != true {
             let q = format!("TEST FAILOVER \u{b7} {what}");
             return ExecResult { ok: false, message: q.clone(), ignored: false, ask: Some(json!({ "question": q, "options": [{ "label": "TEST", "cmd": { "op": "pairtest", "holdMs": hold, "confirm": true } }] })) };
@@ -4058,7 +4058,7 @@ fn run_fail_test(sh: &Shared, p: Arc<super::peer::PairRun>, hold: u64, by: &str)
     *sh.fail_test.lock().unwrap() = Some(json!({ "running": true, "step": "TAKEOVER", "startedAt": now_ms(), "holdMs": hold, "by": by, "from": from, "to": to,
         "takeoverMs": null, "handbackMs": null, "levelsTakeover": null, "levelsHandback": null, "ok": null, "message": format!("{to} TAKING OVER") }));
     fail_test_show(sh, json!({}));
-    log(true, format!("TEST FAILOVER \u{b7} START \u{b7} {from} \u{2192} {to} \u{b7} HOLD {} sp_", qlx_cli::util::js_num(hold as f64 / 1000.0)));
+    log(true, format!("TEST FAILOVER \u{b7} START \u{b7} {from} \u{2192} {to} \u{b7} HOLD {} S", qlx_cli::util::js_num(hold as f64 / 1000.0)));
     let mut at = sh.engine.lock().unwrap().now();
     let before = leader_frames(sh, &p, at);
     let t0 = std::time::Instant::now();
