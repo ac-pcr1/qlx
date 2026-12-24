@@ -881,7 +881,8 @@ td.acts button.more:hover{color:var(--tx)}
 .rowmenu button{border:0;background:none;text-align:left;padding:9px 12px;font:600 11px var(--mono);letter-spacing:.06em;border-radius:5px}
 .rowmenu button:hover,.rowmenu button:focus-visible{background:#12263d;outline:0}
 .rowmenu button.danger{color:#ffb4ae}
-.lib{display:grid;grid-template-columns:clamp(245px,23vw,320px) minmax(0,1fr);gap:12px;align-items:start}
+.lib{display:grid;grid-template-columns:clamp(300px,28vw,380px) minmax(0,1fr);gap:12px;align-items:start}
+#liblist .take{min-width:0;padding:0 10px}
 .lib > *{min-width:0}
 .lib-strips{margin-bottom:8px}
 #liblist{max-height:min(65vh,680px);overflow:auto;scrollbar-gutter:stable}
@@ -891,6 +892,10 @@ td.acts button.more:hover{color:var(--tx)}
 .lib tr.sel td{background:#12263d}
 .lib .lib-item{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:44px;width:100%;padding:4px 0;text-align:left;background:none;border:0}
 .lib-item small{flex-basis:100%;overflow-wrap:anywhere}
+/* A long or unbroken name wraps; it must not push TAKE and the row menu out of the list. */
+.lib-item .rowname{min-width:0;overflow-wrap:anywhere}
+#gtab td{overflow-wrap:anywhere}
+.pdhead > div{min-width:0;overflow-wrap:anywhere}
 .lib-head,.lib-chrome,.lib-status,.lib-section-head,.lib-add,.lib-level,.lib-number,.lib-step{display:flex;align-items:center;gap:8px}
 .lib-head{flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--ln)}
 .lib-head > div:first-child{flex:1;min-width:160px;overflow-wrap:anywhere}
@@ -1121,7 +1126,7 @@ table.t tr.unsaved > td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
 .paldet .pdhead button.on{border-color:var(--live);color:var(--live)}
 .paldet .cpdock{max-height:none;width:100%}
 .pdhead{display:flex;align-items:center;gap:10px}
-.pdacts{display:flex;flex-wrap:wrap;gap:6px}
+.pdacts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .pdacts button{flex:1 1 auto;min-height:34px;font:700 11px var(--mono)}
 .paldet[hidden]{display:none}
 .pdhead b{font:700 13px var(--mono);letter-spacing:.04em}
