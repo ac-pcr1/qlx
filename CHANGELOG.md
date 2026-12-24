@@ -27,6 +27,11 @@
 ### Release
 - Release workflow can leave the Mac jobs out: repository variable `RELEASE_SKIP_MAC=1`, or `skip_mac` on a manual run (docs/RELEASE.md).
 
+### Recording looks
+- `RECORD LOOK` and `RECORD OVERLAY` take a name of several words or with punctuation (`RECORD LOOK Night Wash`). It was rejected as UNRECOGNIZED. The name is kept as typed; the id is a slug.
+
+## 0.7.1 (2026-12-24)
+
 ### sACN
 - Universe discovery (E1.31-2018) is sent every 10 s on each sACN adapter.
 - The sender ID (CID) stays the same across restarts (`sacn-cid.json` in the data folder, per machine).

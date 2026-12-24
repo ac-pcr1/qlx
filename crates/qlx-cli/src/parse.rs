@@ -96,6 +96,8 @@ struct P<'a> {
     tokens: Vec<String>, spans: Vec<(usize, Option<usize>)>, text: String,
     i: usize, past_end: bool, force: bool, bangs: usize,
     space: String, layer: String,
+    /// Display name of a look or overlay being created from a multi-word or punctuated name (RECORD LOOK Night Wash).
+    new_name: Option<String>,
 }
 
 impl<'a> P<'a> {
@@ -241,6 +243,18 @@ impl<'a> P<'a> {
             let Some(r) = self.next() else { return fail(format!("{k} NEEDS A NUMBER OR NAME")) };
             let kind = k.to_lowercase();
             let section = &show[sect(&kind)];
+            // A name may run on over several words (plain words, up to STAGE, REPLACE, LABEL, PALETTE or ONLY) when recording.
+            let mut r = r;
+            if create && k != "FX" && !is_num(&r) {
+                while self.pw().map_or(false, |w| !matches!(w.as_str(), "STAGE" | "REPLACE" | "LABEL" | "PALETTE" | "ONLY") && w.chars().next().map_or(false, |c| c.is_alphanumeric())) { r = format!("{r} {}", self.next().unwrap_or_default()); }
+                if find_library(section, &r, &self.space).is_none() && !is_id(&r) {
+                    let slug = r.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect::<String>();
+                    let slug = slug.split('-').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-");
+                    if slug.is_empty() { return fail(format!("BAD NAME {}", r.to_uppercase())); }
+                    self.new_name = Some(r.trim().to_string());
+                    return Ok(Some(Obj { id: free_id(section, &slug), kind, number: None, palette: None, is_new: true }));
+                }
+            }
             if let Some(id) = find_library(section, &r, &self.space) { return Ok(Some(Obj { kind, id, number: None, palette: None, is_new: false })); }
             if !create { return fail(format!("NO {k} {}", r.to_uppercase())); }
             if is_num(&r) {
@@ -953,6 +967,7 @@ impl<'a> P<'a> {
             let mut cmd = json!({ "op": "record", "space": space, "kind": o.kind, "id": o.id, "mode": mode });
             if let Some(n) = &o.number { cmd["number"] = n.clone(); }
             if let Some(p) = &o.palette { cmd["palette"] = json!(p); }
+            if let Some(n) = self.new_name.take() { cmd["name"] = json!(n); }
             while !self.end() {
                 self.glued_label();
                 let k = self.next().map(|t| word_of(&t)).unwrap_or_default();
@@ -1067,7 +1082,7 @@ fn starts_known(tok: &str, show: &Value) -> bool {
 /// `parse(line, ctx, show)`: see the top of this file.
 pub fn parse(line: &str, ctx: &Ctx, show: &Value) -> Value {
     let Tokens { tokens, force, bangs, spans, text } = tokenize(line);
-    let mut p = P { show, ctx, tokens, spans, text, i: 0, past_end: false, force, bangs, space: ctx.space.clone(), layer: if ctx.mode == "run" { "manual".into() } else { "programmer".into() } };
+    let mut p = P { show, ctx, tokens, spans, text, i: 0, past_end: false, force, bangs, space: ctx.space.clone(), layer: if ctx.mode == "run" { "manual".into() } else { "programmer".into() }, new_name: None };
     match p.run() {
         Ok(v) => v,
         Err(Fail(message)) => {
@@ -1101,6 +1116,21 @@ mod tests {
             "looks": { "day": { "id": "day", "name": "Day", "space": "main", "number": 1 } }, "overlays": {}, "fx": {}, "groups": {}, "presets": {}, "effectsBus": { "recipes": {} } })
     }
     fn ctx() -> Ctx { Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() } }
+    #[test]
+    fn record_takes_a_name_of_several_words() {
+        for (line, id, name, stage) in [("RECORD LOOK Night Wash", "night-wash", "Night Wash", false), ("RECORD OVERLAY Warm Wash", "warm-wash", "Warm Wash", false),
+            ("RECORD LOOK Night's Wash STAGE", "night-s-wash", "Night's Wash", true), ("RECORD LOOK Day Look", "day-look", "Day Look", false)] {
+            let r = parse(line, &ctx(), &show());
+            assert_eq!(r["ok"], true, "{line}: {r}");
+            let c = &r["commands"][0];
+            assert_eq!((c["id"].as_str(), c["name"].as_str(), c["stage"] == true), (Some(id), Some(name), stage), "{line}: {r}");
+        }
+        assert_eq!(parse("RECORD LOOK Night", &ctx(), &show())["commands"][0]["id"], "Night");
+        // An existing look found by its full name is re-recorded, not duplicated.
+        let mut sh = show();
+        sh["looks"]["night-wash"] = json!({ "id": "night-wash", "name": "Night Wash", "space": "main", "number": 2 });
+        assert_eq!(parse("RECORD LOOK Night Wash", &ctx(), &sh)["commands"][0]["id"], "night-wash");
+    }
     #[test]
     fn a_double_bang_on_a_look_change_cuts_effects() {
         for (line, echo) in [("TAKE day !!", "TAKE LOOK day!!"), ("BACK!!", "BACK!!"), ("RELEASE !!", "RELEASE!!")] {
