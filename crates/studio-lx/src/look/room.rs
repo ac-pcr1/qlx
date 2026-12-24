@@ -224,6 +224,14 @@ fn span(sp: &Sp, q: &Value, u: f64) -> [f64; 2] {
     [nn(&q["from"]).unwrap_or(-half + u), nn(&q["to"]).unwrap_or(half - u)]
 }
 
+/// Where a grid's pipes run, `from` to `to`: the size of the spacing counts, not its sign, and at most 500 pipes.
+fn grid_lines(from: f64, to: f64, step: f64) -> Vec<f64> {
+    let mut v = vec![];
+    let mut at = from;
+    while at <= to + 1e-6 && v.len() < 500 { v.push(at); at += step.abs(); }
+    v
+}
+
 fn position_boxes(sp: &Sp, q: &Value, u: f64) -> Vec<Bx> {
     let t = if truthy(&q["type"]) { s_of(&q["type"]) } else { "pipe".into() };
     let ax = if truthy(&q["axis"]) { s_of(&q["axis"]) } else { "x".into() };
@@ -267,10 +275,8 @@ fn position_boxes(sp: &Sp, q: &Value, u: f64) -> Vec<Bx> {
         let sz = nn(&q["spacing"][1]).filter(|v| *v != 0.0).unwrap_or(5.0 * u);
         let (x0, z0) = (nn(&q["from"][0]).unwrap_or(-sp.w / 2.0 + u), nn(&q["from"][1]).unwrap_or(-sp.d / 2.0 + u));
         let (x1, z1) = (nn(&q["to"][0]).unwrap_or(sp.w / 2.0 - u), nn(&q["to"][1]).unwrap_or(sp.d / 2.0 - u));
-        let mut zz = z0;
-        while zz <= z1 + 1e-6 { out.push(bx("pipe", [(x0 + x1) / 2.0, h, zz], [x1 - x0, 0.15 * u, 0.15 * u])); zz += sz; }
-        let mut xx = x0;
-        while xx <= x1 + 1e-6 { out.push(bx("pipe", [xx, h - 0.15 * u, (z0 + z1) / 2.0], [0.15 * u, 0.15 * u, z1 - z0])); xx += sx; }
+        for zz in grid_lines(z0, z1, sz) { out.push(bx("pipe", [(x0 + x1) / 2.0, h, zz], [x1 - x0, 0.15 * u, 0.15 * u])); }
+        for xx in grid_lines(x0, x1, sx) { out.push(bx("pipe", [xx, h - 0.15 * u, (z0 + z1) / 2.0], [0.15 * u, 0.15 * u, z1 - z0])); }
     }
     for b in out.iter_mut() {
         if let Some(side) = b.side.take() {

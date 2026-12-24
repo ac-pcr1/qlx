@@ -192,10 +192,10 @@ function positionBoxes(sp, q, u) {
     out.push({ mat: 'pipe', c: [N(q.x), (base + top) / 2, N(q.z)], s: [0.15 * u, top - base, 0.15 * u] });
     if (!base) out.push({ mat: 'pipe', c: [N(q.x), 0.05 * u, N(q.z)], s: t === 'stand' ? [3 * u, 0.1 * u, 3 * u] : [1.5 * u, 0.1 * u, 1.5 * u] });
   } else if (t === 'grid') {
-    const sx = N(q.spacing?.[0]) || 5 * u, sz = N(q.spacing?.[1]) || 5 * u;
+    const sx = Math.abs(N(q.spacing?.[0]) || 5 * u), sz = Math.abs(N(q.spacing?.[1]) || 5 * u), MAX = 500; // as grid_lines in room.rs
     const [x0, z0] = [N(q.from?.[0]) ?? -sp.W / 2 + u, N(q.from?.[1]) ?? -sp.D / 2 + u], [x1, z1] = [N(q.to?.[0]) ?? sp.W / 2 - u, N(q.to?.[1]) ?? sp.D / 2 - u];
-    for (let z = z0; z <= z1 + 1e-6; z += sz) out.push({ mat: 'pipe', c: [(x0 + x1) / 2, h, z], s: [x1 - x0, 0.15 * u, 0.15 * u] });
-    for (let x = x0; x <= x1 + 1e-6; x += sx) out.push({ mat: 'pipe', c: [x, h - 0.15 * u, (z0 + z1) / 2], s: [0.15 * u, 0.15 * u, z1 - z0] });
+    for (let z = z0, n = 0; z <= z1 + 1e-6 && n < MAX; z += sz, n++) out.push({ mat: 'pipe', c: [(x0 + x1) / 2, h, z], s: [x1 - x0, 0.15 * u, 0.15 * u] });
+    for (let x = x0, n = 0; x <= x1 + 1e-6 && n < MAX; x += sx, n++) out.push({ mat: 'pipe', c: [x, h - 0.15 * u, (z0 + z1) / 2], s: [0.15 * u, 0.15 * u, z1 - z0] });
   }
   // A catwalk's rail is on the edge facing the room centre.
   for (const b of out) if (b.side) { const k = ax === 'x' ? 2 : 0; b.c[k] -= Math.sign(b.c[k] || 1) * b.side; delete b.side; }

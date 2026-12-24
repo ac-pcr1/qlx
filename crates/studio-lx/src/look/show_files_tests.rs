@@ -43,3 +43,11 @@ fn a_dimmer_curve_with_a_short_point_does_not_stop_the_load() {
     assert!(matches!(&l.show.fixtures["key-l"].curve, super::show::Curve::Points(p) if p.len() == 2), "{:?}", l.errors);
 }
 
+#[test]
+fn a_room_grid_with_a_tiny_or_negative_spacing_is_built() {
+    for sp in [json!([-1, 5]), json!([5, -1]), json!([0.0000001, 0.0000001])] {
+        let room = json!({ "qlxRoom": 1, "spaces": [{ "id": "a", "width": 40, "depth": 30, "gridHeight": 14, "positions": [{ "id": "g", "type": "grid", "spacing": sp }] }] });
+        let r = answers(move || super::room::build_room(&room, &[]).map(|b| b.boxes.len())).expect("built in time");
+        assert!(r.map_or(true, |n| n < 5000));
+    }
+}
