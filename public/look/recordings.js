@@ -84,7 +84,7 @@
         number('fadeIn', 'FADE IN s', '0'),
         number('fadeOut', 'FADE OUT s', '0')),
       h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
-    Q.watchForm({ id: 'recording', label: `RECORDING ${up(draft.name || selected)}`, scope: section, bar: section.querySelector('#rechead'), compact: true,
+    Q.watchForm({ id: 'recording', label: `RECORDING ${up(draft.name || selected)}`, scope: section, bar: section.querySelector('#rechead'), compact: true, perSpace: true,
       save, dirty: () => dirty, discard: () => { dirty = false; message = null; draft = null; sig = ''; } });
     return section;
   }

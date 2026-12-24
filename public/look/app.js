@@ -539,6 +539,10 @@
     const next = String(id || '');
     if (!next || (Q.show && !Q.show.spaces.some(S => S.id === next))) return;
     const changed = Q.space !== next;
+    // An editor of something in this space (perSpace) can't follow to another one: ask first, as any page change does.
+    if (changed && Q.unsaved().some(g => g.perSpace)) {
+      return Q.resolveUnsaved().then(ok => { if (ok) return Q.setSpace(id, sync, announce); Q.syncBar({ space: Q.space }); Q.render(); });
+    }
     Q.space = next; store.set('qlx.space', next);
     const sel = $('#cmdspace');
     if (sel && !sel.hidden) {
@@ -769,13 +773,13 @@
   let lastDown = null;
   addEventListener('pointerdown', e => { lastDown = e.target; }, true);
   addEventListener('keydown', () => { lastDown = null; }, true);
-  Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null }) => {
+  Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null, perSpace = false }) => {
     const status = bar && !compact ? h('span', { class: 'savestate m' }) : null;
     if (bar) bar.classList.add('guarded');
     if (status) bar.append(status);
     let base = dirty ? null : formState(scope), dropped = false;
     const g = {
-      id, label, scope, seen: false,
+      id, label, scope, perSpace, seen: false,
       dirty: () => !dropped && scope.isConnected && (dirty ? dirty() : formState(scope) !== base),
       paint: () => {
         const d = g.dirty();

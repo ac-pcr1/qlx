@@ -188,6 +188,17 @@ test('the show chip follows a renamed show', async T => {
 });
 
 // ---------- EDIT ----------
+test('effect editor: another space asks about unsaved edits', async T => {
+  await T.open('edit', 'bus');
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(200);
+  fill($('.busgrid input[aria-label="name"]'), 'Half done');
+  pickOption($('#cmdspace'), 'flash1'); await sleep(400);
+  must(dialog(), 'the edit was dropped without a question');
+  await answer('KEEP'); await sleep(300);
+  must($('.busgrid input[aria-label="name"]')?.value === 'Half done' && $('#cmdspace').value === 'interview', 'KEEP EDITING did not keep it');
+  pickOption($('#cmdspace'), 'flash1'); await sleep(200); await answer('DISCARD'); await sleep(500);
+  must(QLX.space === 'flash1', 'DISCARD did not go on');
+});
 test("a half-typed field survives another station's edit", async T => {
   await T.open('edit', 'palettes');
   await press(button('HOME PALETTE', $('#palacts'))); must(await until(() => $('#phome input')), 'no home palette');

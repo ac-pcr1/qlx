@@ -359,7 +359,7 @@
         field('STOP AFTER s', number('duration', '—'), 'blank runs until released'),
         field('EXCLUSIVE', text('exclusive', '—'), 'one effect per name runs at a time')),
       h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
-    Q.watchForm({ id: 'busrecipe', label: `EFFECT ${up(draft.name || selected)}`, scope: section, bar: head, compact: true,
+    Q.watchForm({ id: 'busrecipe', label: `EFFECT ${up(draft.name || selected)}`, scope: section, bar: head, compact: true, perSpace: true,
       save, dirty: () => dirty, discard: () => { dirty = false; message = null; draft = null; if (!saved()[selected]) selected = null; sig = ''; } });
     return section;
   }

@@ -403,7 +403,7 @@
   Q.openLibrary = async (kind, id) => {
     const o = Q.show[KIND[kind]?.[0]]?.[id]; if (!o) return;
     if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
-    if (Q.space !== o.space) Q.setSpace(o.space);
+    if (Q.space !== o.space) { await Q.setSpace(o.space); if (Q.space !== o.space) return; }
     tab = kind; open = id; Q.store.set('qlx.lib.tab', kind);
     Q.go('library');
   };
