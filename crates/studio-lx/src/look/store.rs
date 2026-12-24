@@ -383,10 +383,10 @@ impl S3Store {
 
 // ---- the data folder, mirrored ----
 
-/// Never stored: temp files mid-write, the HTTPS certificates (a key stays on the box), and the remote locations'
-/// config and sign-in tokens.
+/// Never stored: temp files mid-write, the HTTPS certificates (a key stays on the box), the remote locations'
+/// config and sign-in tokens, and this machine's sACN sender ID.
 fn skip(rel: &str) -> bool {
-    rel.ends_with(".tmp") || rel.split('/').any(|p| p == "tls" || p == ".locations") || rel.rsplit('/').next() == Some("locations.json")
+    rel.ends_with(".tmp") || rel.split('/').any(|p| p == "tls" || p == ".locations") || matches!(rel.rsplit('/').next(), Some("locations.json" | super::sacn::CID_FILE))
 }
 
 fn walk(dir: &Path, rel: &str, out: &mut HashMap<String, (u64, f64)>) {
@@ -719,6 +719,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("tls")).unwrap();
         std::fs::write(dir.join("tls/qlx-ca.key"), "k").unwrap();
         std::fs::write(dir.join("locations.json"), "{}").unwrap();
+        std::fs::write(dir.join("sacn-cid.json"), "{}").unwrap();
         std::fs::write(dir.join("x.tmp"), "t").unwrap();
         std::fs::write(dir.join("new.json"), "{}").unwrap();
         assert_eq!(s.pending(), 2);
@@ -727,7 +728,7 @@ mod tests {
             let g = bucket.lock().unwrap();
             assert_eq!(g.objects["env1/kgo/show.qlx.json"].0, b"{\"from\":\"local\",\"n\":2}");
             assert!(g.objects.contains_key("env1/kgo/new.json"));
-            assert!(!g.objects.keys().any(|k| k.contains("qlx-ca.key") || k.contains("locations.json") || k.ends_with(".tmp")));
+            assert!(!g.objects.keys().any(|k| k.contains("qlx-ca.key") || k.contains("locations.json") || k.contains("sacn-cid") || k.ends_with(".tmp")));
             assert_eq!(g.bad_auth, 0);
         }
         // A removed file is deleted from the bucket.

@@ -4,7 +4,9 @@
 //
 // Show file: "decks": { "<id>": { "name", "model", "pages": [{ "name", "keys": { "<index>": <key> } }] } }
 //   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line"
-//          | "handover" (pair: HAND OVER, press twice) | "pair" (pair status, no command),
+//          | "handover" (pair: HAND OVER, press twice) | "pair" (pair status, no command)
+//          | "alert" (pair or output trouble: flashes, shows the reason, no command),
+//          "hold" (ms, 200 to 3000, 0 = on press: fire after the key is held that long; default 1000 for blackout and output; Companion file only),
 //          "space", "id" (look/overlay/fx), "page" (index, for "page"), "line" (a command line), "label", "color" }
 // Keys count left to right, top to bottom, from 0. Dials (Studio, Plus) are listed by model; they step through a
 // space's looks (turn) and take the one shown (push), as on the Dec 5 deck. ARCHIVED looks are skipped.
@@ -17,10 +19,12 @@ export const MODELS = {
   neo: { name: 'Stream Deck Neo', cols: 4, rows: 2, dials: 0 },
   mini: { name: 'Stream Deck Mini', cols: 3, rows: 2, dials: 0 },
 };
-export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', rec: 'PLAY RECORDING', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE', handover: 'HAND OVER (PAIR)', pair: 'PAIR STATUS', output: 'OUTPUT KILL/RELEASE' };
-export const PAIR_KEYS = new Set(['handover', 'pair', 'output']); // keys about the pair or the outputs: no space, no command here (the server runs them)
+export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', rec: 'PLAY RECORDING', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE', handover: 'HAND OVER (PAIR)', pair: 'PAIR STATUS', output: 'OUTPUT KILL/RELEASE', alert: 'ALERT (FLASHES)' };
+export const PAIR_KEYS = new Set(['handover', 'pair', 'output', 'alert']); // keys about the pair or the outputs: no space, no command here (the server runs them)
 const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx', rec: 'recordings' };
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+// Hold-to-fire ms: the key's own (0 = on press), else BLACKOUT and OUTPUT KILL ask for 1 s.
+export const keyHold = key => (key?.hold != null ? Number(key.hold) || 0 : ['blackout', 'output'].includes(key?.do) ? 1000 : 0);
 export const keyCount = model => (MODELS[model] ? MODELS[model].cols * MODELS[model].rows : 0);
 
 // Problems with one deck in a compiled show (for the show checker), as text.
@@ -37,6 +41,7 @@ export function deckProblems(show, id, d) {
       if (!/^\d+$/.test(k) || Number(k) >= M.cols * M.rows) { out.push(`${at}: no such key on a ${M.name}`); continue; }
       if (!isObj(key) || !ACTIONS[key.do]) { out.push(`${at}: "do" must be one of ${Object.keys(ACTIONS).join(', ')}`); continue; }
       if (key.color != null && !/^#[0-9a-f]{6}$/i.test(key.color)) out.push(`${at}: color must be like #2fd17c`);
+      if (key.hold != null && key.hold !== 0 && !(Number.isFinite(key.hold) && key.hold >= 200 && key.hold <= 3000)) out.push(`${at}: hold must be 200 to 3000 ms`);
       if (SECT[key.do]) {
         const o = show[SECT[key.do]]?.[key.id];
         if (!o) out.push(`${at}: no ${key.do} "${key.id}"`);
@@ -65,6 +70,7 @@ export function keyLabel(show, key) {
   if (key.do === 'handover') return 'HAND OVER';
   if (key.do === 'pair') return 'PAIR';
   if (key.do === 'output') return 'OUTPUT KILL';
+  if (key.do === 'alert') return 'ALERT';
   const sp = show.spaces[key.space]?.name || key.space || '';
   return { fxstop: 'STOP ALL FX', release: `${sp} OFF`, onair: 'ON AIR', blackout: 'BLACKOUT', safe: 'SAFE' }[key.do] || '';
 }

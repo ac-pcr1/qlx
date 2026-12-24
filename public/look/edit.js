@@ -1094,8 +1094,9 @@
       const recKind = { color: ['CP', 'a colour palette (CP). Number:'], intensity: ['IP', 'an intensity palette (IP). Number:'], all: ['PRESET', 'a preset. Number:'] }[palKind];
       $('#ptab').replaceChildren(...rows.map(([id, P]) => { const k = kindOf(P);
           return h('button', { class: `rowtap pk-${k} palcard` + (id === palPick ? ' sel' : ''),
-            // Tap: open what's in it; with fixtures selected, also apply it to them (as before).
-            onclick: () => { palPick = id; if (selectedFixtures().size) Q.line(palRef(id)); else Q.render(); },
+            // Tap posts the noun (CP 5). Fixtures selected: it applies to them. Nothing selected: it opens as the record
+            // target (bare UPDATE and LABEL act on it). The row opens either way.
+            onclick: () => { palPick = id; Q.line(palRef(id), {}, { quiet: !selectedFixtures().size }); Q.render(); },
             // Right-click / long press: the toolbar's actions for this palette (UPDATE, LABEL, DELETE stay on the bar).
             ...Q.contextMenu(() => { palPick = id; Q.render(); return palMenu(id, P); }) },
             h('i', { class: 'psq', style: { background: P.colour || 'var(--p2)' } }),
