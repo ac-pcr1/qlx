@@ -375,6 +375,24 @@ fn removed_by(a: &Value, b: &Value) -> usize {
 mod tests {
     use super::*;
 
+    /// The live show file's own place, when the shows folder is the data folder: never a show to save to by name.
+    pub fn is_live(&self, p: &Path) -> bool {
+        let abs = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        abs(p) == abs(&self.show_path)
+    }
+
+    /// A file of the shows folder by its own name (a show copied in keeps its spaces and capitals), else by the name
+    /// typed: the path, and the name SAVE writes back to (none for the live file).
+    pub fn lib_pick(&self, file: &str) -> Option<(PathBuf, Option<String>)> {
+        let own = file.strip_suffix(".qlx.json").filter(|n| !n.is_empty() && !n.starts_with('.') && !n.contains(['/', '\\', ':']));
+        let (path, name) = match own.map(|n| (self.lib().join(file), n.to_string())).filter(|(p, _)| p.is_file()) {
+            Some(x) => x,
+            None => (self.lib_file(file).filter(|p| p.is_file())?, lib_slug(file)),
+        };
+        let live = self.is_live(&path);
+        Some((path, (!live).then_some(name)))
+    }
+
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("qlx-files-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);

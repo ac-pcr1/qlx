@@ -1628,6 +1628,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if slug.is_empty() {
                 return (200, json!({ "ok": false, "message": "NAME REQUIRED" }));
             }
+            if sh.files.lib_file(&name).map_or(false, |p| sh.files.is_live(&p)) { return (200, json!({ "ok": false, "message": "THAT IS THE LIVE SHOW FILE" })); }
             let exists = sh.files.lib_file(&name).map_or(false, |p| p.exists());
             if exists && body["overwrite"].as_bool() != Some(true) && Some(&slug) != sh.files.saved_as().as_ref() {
                 return (200, json!({ "ok": false, "exists": true, "message": format!("{} EXISTS IN THE SHOWS FOLDER", slug.to_uppercase()) }));
@@ -1817,8 +1818,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                     Err(e) => return (200, loc_err(&e)),
                 }
             } else if let Some(file) = body["file"].as_str() {
-                match sh.files.lib_file(file) {
-                    Some(p) if p.is_file() => (file.to_string(), std::fs::read(&p).unwrap_or_default(), Some(super::files::lib_slug(file))),
+                match sh.files.lib_pick(file) {
+                    Some((p, lib)) => (file.to_string(), std::fs::read(&p).unwrap_or_default(), lib),
                     _ => return (200, json!({ "ok": false, "message": "NO SUCH SHOW IN THE SHOWS FOLDER" })),
                 }
             } else {

@@ -1,8 +1,37 @@
 //! Show files on disk and the importers: nothing lost, nothing overwritten unasked, and no input file that can stop the
 //! controller.
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use serde_json::{json, Value};
 
 use super::import::read_import;
+use super::server::{start_look_server, LookServer, LookServerOpts, ReqCtx};
+
+const SAMPLE: &str = include_str!("../../../../test/fixtures/sample-show.qlx.json");
+fn sample() -> Value { serde_json::from_str(SAMPLE).unwrap() }
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("qlx-showfiles-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+fn read(p: impl AsRef<Path>) -> Value { serde_json::from_str(&fs::read_to_string(p.as_ref()).unwrap()).unwrap() }
+/// A server on the sample show at `file`, and an unlocked Setup session.
+fn server(file: &Path) -> (LookServer, ReqCtx) {
+    if !file.exists() { fs::create_dir_all(file.parent().unwrap()).unwrap(); fs::write(file, SAMPLE).unwrap(); }
+    let s = start_look_server(LookServerOpts::for_tests(file)).expect("start");
+    let key = s.unlock_setup("2468").unwrap();
+    (s, ReqCtx { setup: Some(key), local: true, ..Default::default() })
+}
+/// Another show than the sample, as a file.
+fn other(name: &str) -> Value { let mut d = sample(); d["name"] = json!(name); d }
+/// OPEN SHOW: read, then open.
+fn open(s: &LookServer, ctx: &ReqCtx, what: Value) -> Value {
+    let (_, r) = s.request_as("POST", "/api/show/open/read", Some(what), ctx.clone());
+    if r["ok"] != true { return r; }
+    s.request_as("POST", "/api/show/open", Some(json!({ "id": r["id"] })), ctx.clone()).1
+}
 
 /// Runs `f` on its own thread: its answer, or None when it panicked or took over ten seconds.
 fn answers<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -78,7 +107,7 @@ fn deeply_nested_xml_does_not_overflow_the_stack() {
 
 #[test]
 fn a_dimmer_curve_with_a_short_point_does_not_stop_the_load() {
-    let mut d: Value = serde_json::from_str(include_str!("../../../../test/fixtures/sample-show.qlx.json")).unwrap();
+    let mut d: Value = sample();
     d["fixtures"]["key-l"]["curve"] = json!([[0, 0], [50], [], [100, 100]]);
     let l = answers(move || super::load_show(d)).expect("no panic");
     assert!(matches!(&l.show.fixtures["key-l"].curve, super::show::Curve::Points(p) if p.len() == 2), "{:?}", l.errors);
@@ -102,3 +131,37 @@ fn a_room_grid_with_a_tiny_or_negative_spacing_is_built() {
         assert!(r.map_or(true, |n| n < 5000));
     }
 }
+
+#[test]
+fn save_as_refuses_the_live_show_files_own_name() {
+    // The default data folder is ./shows, which is also the shows folder: SAVE AS "show" is the live file itself.
+    let d = tmp("live-name");
+    let (s, ctx) = server(&d.join("shows/show.qlx.json"));
+    let r = s.request("POST", "/api/show/saveas", Some(json!({ "name": "Show", "overwrite": true }))).1;
+    assert_eq!((r["ok"].clone(), r["message"].clone()), (json!(false), json!("THAT IS THE LIVE SHOW FILE")));
+    assert!(s.request("GET", "/api/show/saved", None).1["savedAs"].is_null());
+    assert_eq!(s.request("POST", "/api/show/saveas", Some(json!({ "name": "Mine" }))).1["ok"], true);
+    fs::write(d.join("shows/other.qlx.json"), other("Other").to_string()).unwrap();
+    assert_eq!(open(&s, &ctx, json!({ "file": "other.qlx.json" }))["ok"], true);
+    assert_eq!(read(d.join("shows/mine.qlx.json"))["name"], "Sample studio");
+}
+
+#[test]
+fn a_show_copied_into_the_shows_folder_opens_under_any_name() {
+    let d = tmp("lib-name");
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    fs::create_dir_all(d.join("shows")).unwrap();
+    fs::write(d.join("shows/KGO Morning (2).qlx.json"), other("Morning").to_string()).unwrap();
+    fs::write(d.join("shows/kgo-morning-2.qlx.json"), other("Someone else's").to_string()).unwrap();
+    let r = open(&s, &ctx, json!({ "file": "KGO Morning (2).qlx.json" }));
+    assert_eq!((r["ok"].clone(), r["savedAs"].clone()), (json!(true), json!("KGO Morning (2)")), "{r}");
+    // SAVE writes back to the file it came from
+    assert_eq!(s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "place", "positions": { "key-l": { "x": 11, "y": 20 } } } }))).1["ok"], true);
+    assert_eq!(s.request("POST", "/api/show/save", None).1["ok"], true);
+    assert_eq!(read(d.join("shows/KGO Morning (2).qlx.json"))["fixtures"]["key-l"]["map"]["x"], 11);
+    assert_eq!(read(d.join("shows/kgo-morning-2.qlx.json"))["name"], "Someone else's");
+    for bad in ["../show.qlx.json", "..\\show.qlx.json", "/etc/passwd", ".qlx.json", "C:show.qlx.json"] {
+        assert_eq!(open(&s, &ctx, json!({ "file": bad }))["ok"], false, "{bad}");
+    }
+}
+
