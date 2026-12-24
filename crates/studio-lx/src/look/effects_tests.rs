@@ -581,6 +581,18 @@ fn stop_all_fx_with_cut_cuts() {
 }
 
 #[test]
+fn a_random_chase_survives_a_phase_just_under_a_whole_cycle() {
+    let l = load_with(json!({ "ch": { "space": "interview", "generator": "chase", "targets": ["bg-1", "bg-2"], "spread": 100, "period": 1,
+        "settings": { "direction": "random", "steps": [{ "intensity": 100 }, { "intensity": 0 }, { "intensity": 50 }] } } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    let mut st = SpaceState::new();
+    // bg-2 sits at 0.5: this phase is one rounding step short of it
+    let inst = BusInst { id: "1".into(), recipe: "ch".into(), at: 0.0, p0: 0.0, rel: None, let_go: None, anchor: FxAnchor { at: 0.0, cycles: 0.5 - f64::EPSILON / 4.0, hz: 1.0 }, rate: None, level: 1.0 };
+    apply_bus(&l.show, &mut st, &[inst], 0.0, 100.0);
+    assert!(st["bg-2"]["intensity"].is_finite());
+}
+
+#[test]
 fn starter_effects_load_and_include_a_wave_and_a_punch() {
     let mut doc = sample_doc();
     doc.as_object_mut().unwrap().remove("triggers");
