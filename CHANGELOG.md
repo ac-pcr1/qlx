@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Demo shows
+- Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
+- The desktop app's first start offers them (or an empty show) instead of loading the sample show.
+
 ### EDIT layout (design pass)
 - PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.
 - PALETTES: PREVIEW TO STAGE, UPDATE, LABEL and DELETE are on the palette's detail panel.

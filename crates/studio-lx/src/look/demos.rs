@@ -1,16 +1,32 @@
 //! Demo shows (`examples/`), the empty show and the show wizard. Port of `demos.js`, with starter effects.
-//! The list is read at run time: `examples/demos.json` if present, otherwise every `examples/*.qlx.json`.
+//! The starter shows are built into the program. A folder of them on disk replaces the built-in set: there the list is
+//! `demos.json` if present, otherwise every `*.qlx.json`.
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
-/// Where the demos are: `QLX_EXAMPLES`, else `examples/` beside the program, else `./examples`.
+/// The starter shows, so every install has them: the installers and zips carry the program and no `examples/` folder.
+/// A new file in `examples/demos.json` needs its line here (the tests check).
+macro_rules! built_in {
+    ($($f:literal),+) => { &[$(($f, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/", $f)))),+] };
+}
+const BUILT_IN: &[(&str, &str)] = built_in!("demos.json", "remote-show.qlx.json", "film-set.qlx.json", "corporate-install.qlx.json", "tv-studio.qlx.json", "tv-station.qlx.json");
+/// Stands for the built-in set where a folder is expected.
+const BUILT_IN_DIR: &str = "<built-in>";
+
+/// Where the demos are: `QLX_EXAMPLES`, else `examples/` beside the program or `./examples` (with a `demos.json`),
+/// else the built-in set.
 pub fn examples_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("QLX_EXAMPLES") { return PathBuf::from(d); }
-    if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("examples"))).filter(|p| p.join("demos.json").is_file()) { return d; }
-    PathBuf::from("examples")
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("examples")));
+    beside.into_iter().chain([PathBuf::from("examples")]).find(|p| p.join("demos.json").is_file()).unwrap_or_else(|| BUILT_IN_DIR.into())
 }
 
-fn read_json(p: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok() }
+fn read_json(p: &Path) -> Option<Value> {
+    if p.parent() == Some(Path::new(BUILT_IN_DIR)) {
+        return BUILT_IN.iter().find(|(f, _)| p.file_name().is_some_and(|n| n == *f)).and_then(|(_, text)| serde_json::from_str(text).ok());
+    }
+    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+}
 
 fn strip_json(name: &str) -> String {
     let n = name.rsplit(['/', '\\']).next().unwrap_or(name);
@@ -261,6 +277,38 @@ pub fn text(v: &Value, n: usize) -> String { clip(v, n) }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The starter shows: listed, on disk, built in, and each one loads with nothing to report.
+    #[test]
+    fn starter_shows_are_complete() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let manifest = read_json(&dir.join("demos.json")).expect("examples/demos.json");
+        let entries = manifest["demos"].as_array().expect("demos list");
+        let built_in = list_demos(Path::new(BUILT_IN_DIR));
+        let ids = |v: &[Value]| v.iter().map(|d| d["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(&built_in), ids(entries), "every listed demo opens from the built-in set, in order");
+        let mut last = 0;
+        for e in entries {
+            let file = e["file"].as_str().unwrap();
+            let disk = std::fs::read_to_string(dir.join(file)).unwrap_or_else(|_| panic!("examples/{file} is missing"));
+            assert!(BUILT_IN.iter().any(|(f, text)| *f == file && *text == disk), "{file} is not in BUILT_IN");
+            let (_, doc) = read_demo(e["id"].as_str().unwrap(), Path::new(BUILT_IN_DIR)).unwrap();
+            let load = crate::look::show::load_show(doc.clone());
+            assert!(load.errors.is_empty() && load.warnings.is_empty(), "{file}: {:?} {:?}", load.errors, load.warnings);
+            // What the list says about it is true, and each one is bigger than the one before.
+            let fixtures = count(doc.get("fixtures"));
+            assert_eq!(e["fixtures"], fixtures, "{file}: fixtures in demos.json");
+            let mut unis: Vec<i64> = doc["spaces"].as_object().unwrap().values().flat_map(|s| s["universes"].as_object().unwrap().keys().map(|k| k.parse().unwrap())).collect();
+            unis.sort();
+            assert_eq!(e["universes"], json!(unis), "{file}: universes in demos.json");
+            assert!(fixtures > last, "{file}: demos go from simple to complex");
+            last = fixtures;
+        }
+        for f in std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).filter(|f| f.ends_with(".qlx.json")) {
+            assert!(entries.iter().any(|e| e["file"] == f.as_str()), "examples/{f} is not in demos.json");
+        }
+    }
+
     #[test]
     fn describes_and_builds() {
         assert_eq!(describe(&json!({ "_about": "Demo show: film set. Made-up rig, one space. More." })), "Made-up rig, one space.");

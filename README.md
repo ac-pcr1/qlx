@@ -64,7 +64,7 @@ docker run --rm -p 8080:8080 -v qlx-data:/data qlx
 ```
 
 Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. Extra flags go in `LX_ARGS`.
-`-e QLX_DEMO=1` is the public demo: a throwaway show, no output, no inputs; `/data` and the flags are ignored.
+A first start with no `--show` offers five demo shows, small kit to TV station (`examples/`). `-e QLX_DEMO=1` is the public demo: a throwaway show, no output, no inputs; `/data` and the flags are ignored.
 
 ## Install
 
@@ -85,7 +85,7 @@ Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. 
 | `desktop/` | Tauri app, own cargo workspace |
 | `deploy/` | A/B service files and runbook |
 | `tools/` | Installers, WASM build, parser data generator, parity helpers |
-| `examples/`, `test/fixtures/` | Demo data, fictional test show |
+| `examples/`, `test/fixtures/` | Demo shows (built into the program; made-up rigs only), fictional test show |
 | `docs/` | This documentation |
 
 Show data, station configs, PINs, tokens and installer binaries are not in the repo (`.gitignore`).

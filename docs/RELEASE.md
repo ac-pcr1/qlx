@@ -54,7 +54,7 @@ A per-user install (default, no admin) and an all-users install of the same vers
 1. Copy the zip to a LOCAL disk (not a share, not a `\\host\C$` path) and unzip there: `D:\QLX` or `C:\Users\<you>\QLX`.
 2. PowerShell in that folder: `Get-ChildItem -Recurse | Unblock-File` (clears the "downloaded from the internet" mark that
    AppLocker, SmartScreen and software-restriction policies act on).
-3. Start `QLX.exe`. First start copies the sample show to `data\show.qlx.json` and starts `qlx-engine.exe` on port 8080.
+3. Start `QLX.exe`. First start offers the demo shows; the show is `data\show.qlx.json` and `qlx-engine.exe` runs on port 8080.
 4. Server only, no window: `qlx-engine.exe --data=data --port=8080`, browser on `http://localhost:8080/`.
 
 Data folder, in order: `--data=<dir>`, `QLX_DATA`, first line of `qlx-data.txt` beside QLX.exe (the zip ships `.\data`).
