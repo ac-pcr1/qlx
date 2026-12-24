@@ -31,11 +31,13 @@
 - Setup unlock: password-manager and browser autofill blocked on PIN, name and code fields; NAME field hidden until an account exists.
 
 ### Development
+- Command line tests: palette lines, near-miss typos (no panic, message and span valid), every help example fails only for show state.
 - DEV NOTES (Cargo feature `dev-tools`, off by default): NOTE button / `NOTE text` saves panel image, state and text to `.dev-notes/inbox`; `/fix-notes` works through them. LABS > DEV NOTES. See docs/DEV-NOTES.md.
 - Dockerfile: build arg `CARGO_FEATURES` (default empty). `CARGO_FEATURES=dev-tools` puts DEV NOTES in the image.
 
 ### Operator
 - Stream Deck: ALERT JUMP trigger file (surface to alert page on `attn`). HOLD guard per key (Companion press-and-hold, default 1 s on BLACKOUT and OUTPUT KILL), ALERT key (flashes on output killed or pair alert), new Companion variables (`<space>_state`, `_fading`, `_fade_ms`, `any_*`, `attn`, `attn_text`). docs/STREAM-DECK.md.
+- Command line: `CP`, `IP`, `PR` take a palette name as well as a number (`GROUP keys CP warm`); `PALETTE n` finds the one palette with that number; `NO CP 3 · IP 3 EXISTS` when the number is in another kind.
 - Phone: SETTINGS, SHOW FILE and LABS are gone from the TOOLS menu, and setup pages do not open there (links, `PAGE` jumps, bookmarks). A phone has RUN only.
 - Clicking off an edited row or form (TRIGGERS, TSL, SPACES, PATCH fixture, KIOSKS, DECK, recipes) asks "Discard unsaved changes?": KEEP EDITING, DISCARD or SAVE (also on leaving a page). An invalid entry that fails SAVE returns to the field. Moving inside the form, to its own SAVE bar, the command line or the top bar does not ask.
 - Row editors (TRIGGERS, TSL and other rows with SAVE): SAVE shows only on a row with unsaved edits, marked by an amber edge. The row's ⋯ shows only on the row in focus or under the pointer; right-click still opens it.
