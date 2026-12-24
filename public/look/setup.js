@@ -206,6 +206,7 @@
           } }, U(x.name || id))),
           h('button', { onclick: () => Q.leaving(async () => {
             const id = await Q.prompt('Space ID (letters, digits, - _ .)'); if (!id) return;
+            if (spaces[id]) return Q.toast(`SPACE ${U(id)} EXISTS`, true);
             const u = await Q.prompt('Universe'); if (!u) return;
             const r = await save('spaces', id, { name: id, universes: { [u]: {} } }, U(id)); if (r.ok) cfgSpace = id;
           }) }, '+ SPACE')),
@@ -255,6 +256,7 @@
         let t; lineIn.addEventListener('input', () => { clearTimeout(t); t = setTimeout(check, 150); });
         const go = async () => {
           const k = keyIn.value.trim(); if (!k) return Q.toast('NEEDS AN INPUT NAME', true);
+          if (isNew && T[kind]?.[k] !== undefined) return Q.toast(`${U(kind)} ${U(k)} EXISTS`, true);
           const r = await check(); if (!r.ok) return Q.toast(r.message, true);
           let open = null;
           if (openIn?.value.trim() && r.cmds.length > 1) return Q.toast('ON OPEN NEEDS ONE COMMAND ON CLOSE', true);
@@ -967,6 +969,7 @@
           if (!fs.r.ok) { paintFit(); Q.toast(sayProblem(fs.r.problems[0], fs.r.w), true); return { ok: false }; }
           if (fs.L?.count && !await Q.confirm(`${U(id)}: ${fs.L.count} look, overlay, preset or home entries set ${fs.L.lost.map(U).join(' ')}. Values stay in the show and are ignored while this mode is used.`, 'SAVE')) return { ok: false };
           const cur = (await Q.loadDoc()).fixtures || {};
+          if (!id && cur[fid]) return Q.toast(`ID ALREADY USED: ${U(fid)}`, true);
           const value = { ...(id ? cur[id] || doc.fixtures[id] : {}), label: x.label.value.trim() || fid, profile: x.profile.value, mode: x.mode.value, space: owner[u], universe: u, address: num(x.address.value) };
           if (x.curve.value === 'linear') delete value.curve;
           else if (x.curve.value !== 'custom') value.curve = x.curve.value;

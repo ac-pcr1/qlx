@@ -268,6 +268,28 @@ test('DELETE: a renumber while the question is open deletes nothing else', async
 }, { edit: d => { d.triggers = {}; } });
 
 // ---------- SETUP ----------
+test('patch: NEW with a used ID does not replace the channel', async T => {
+  await T.open('setup', 'patch'); must(await until(() => $('#pform input')), 'no form');
+  const was = (await T.doc()).fixtures.fill;
+  await press(button('NEW', $('#pform'))); await sleep(400);
+  fill($('#pform input'), 'fill'); await press(button('SAVE', $('#pform'))); await sleep(800);
+  must(JSON.stringify((await T.doc()).fixtures.fill) === JSON.stringify(was), 'channel FILL was replaced');
+});
+test('config: + SPACE with a used ID does not replace the space', async T => {
+  await T.open('setup', 'config'); must(await until(() => button('+ SPACE')), 'no page');
+  const was = (await T.doc()).spaces.interview;
+  await press(button('+ SPACE')); fill($('dialog[open] input'), 'interview'); await key('Enter'); await sleep(200);
+  if (dialog()) { fill($('dialog[open] input'), '6'); await key('Enter'); } await sleep(800);
+  must(JSON.stringify((await T.doc()).spaces.interview) === JSON.stringify(was), 'space INTERVIEW was replaced');
+});
+test('triggers: a new input with a used key does not replace it', async T => {
+  await T.open('setup', 'triggers'); must(await until(() => $('#trigs tr.trow')), 'no page');
+  const was = (await T.doc()).triggers.gpi, k = Object.keys(was).find(x => !x.startsWith('_'));
+  const row = $('#trigs .panel').querySelectorAll('tr.trow').at(-1), [id, line] = row.querySelectorAll('input');
+  fill(id, k); fill(line, 'TAKE LOOK NIGHT'); await sleep(400);
+  await press(button('SAVE', row)); await sleep(800);
+  must(JSON.stringify((await T.doc()).triggers.gpi[k]) === JSON.stringify(was[k]), `GPI ${k} was replaced`);
+});
 
 
 // ---------- every page ----------
