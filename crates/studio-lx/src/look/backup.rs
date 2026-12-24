@@ -76,8 +76,16 @@ pub fn file_ok(f: &str) -> bool {
     !f.is_empty() && f.ends_with(".qlx.json") && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
 }
 
+/// `<iso>__<why>.qlx.json` with a why this module writes. The folder may hold other shows and the show's own history:
+/// those are never listed as backups nor pruned.
+fn is_backup(f: &str) -> bool {
+    file_ok(f) && stamp_ms(f) > 0.0 && f.split_once("__").map_or(false, |(_, w)| {
+        w == "scheduled.qlx.json" || w == "manual.qlx.json" || w.starts_with("named-") || w.ends_with(".named.qlx.json")
+    })
+}
+
 fn files_in(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|f| file_ok(f)).collect()).unwrap_or_default();
+    let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|f| is_backup(f)).collect()).unwrap_or_default();
     v.sort();
     v
 }

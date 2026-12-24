@@ -215,6 +215,19 @@ fn saves_and_edits_at_the_same_time_leave_the_last_edit_on_disk() {
 }
 
 #[test]
+fn backup_retention_only_deletes_backups() {
+    // FOLDER or ALSO COPY TO may be a folder that holds other shows: the shows folder, a OneDrive folder.
+    let d = tmp("retention");
+    for f in ["alpha.qlx.json", "2025-show.qlx.json", "show.qlx.json", "2020-01-01T00-00-00-000Z__saved.qlx.json"] { fs::write(d.join(f), "{}").unwrap(); }
+    let t = 1_800_000_000_000.0;
+    for i in 0..5 { super::backup::write(&json!({ "n": i }), &d, None, "scheduled", false, 2, 14, t + i as f64 * 3.6e6).unwrap(); }
+    for f in ["alpha.qlx.json", "2025-show.qlx.json", "show.qlx.json", "2020-01-01T00-00-00-000Z__saved.qlx.json"] { assert!(d.join(f).exists(), "{f} deleted"); }
+    assert_eq!(fs::read_dir(&d).unwrap().count(), 4 + 2, "two backups kept");
+    assert_eq!(super::backup::write(&json!({ "n": 4 }), &d, None, "scheduled", false, 2, 14, t + 9.0e7), Ok(None), "unchanged is still seen");
+    assert_eq!(super::backup::list(&d).as_array().unwrap().len(), 2, "only backups are listed");
+}
+
+#[test]
 fn autosave_of_a_long_named_show_does_not_replace_a_saved_copy() {
     let d = tmp("long");
     let away = d.join("away");
