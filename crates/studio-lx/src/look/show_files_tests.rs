@@ -17,6 +17,18 @@ fn import(name: &'static str, file: impl Into<Vec<u8>>) -> Option<Result<Value, 
 }
 
 #[test]
+fn an_eos_csv_with_huge_ranges_does_not_hang_or_fill_memory() {
+    let csv = |chans: &str, addr: &str| format!("START_TARGETS\nTARGET_TYPE_AS_TEXT,TARGET_ID,LABEL,TIME_DATA\nGroup,1,Keys,{chans}\nEND_TARGETS\nSTART_CHANNELS\nCHANNEL,ADDRESS,FIXTURE_TYPE,LABEL\n1,1/1,Dimmer,Key\n2,{addr},Dimmer,Fill\nEND_CHANNELS\n");
+    for c in ["1>99999999999999999999999 1", "99999999999999999999999 1", "1>99999 1"] {
+        let show = import("e.csv", csv(c, "1/2")).expect("read in time").expect("imported");
+        assert_eq!(show["groups"]["g1"]["members"][0], "1");
+    }
+    // the odd address is left out, the rest of the patch stays
+    let show = import("e.csv", csv("1>2", "1/1<40000000")).expect("read in time").expect("imported");
+    assert_eq!(show["fixtures"].as_object().unwrap().keys().collect::<Vec<_>>(), ["1"]);
+}
+
+#[test]
 fn deeply_nested_xml_does_not_overflow_the_stack() {
     // An abort here takes the whole test run down, as it did the controller.
     let x = format!("<MA>{}", "<a>".repeat(400_000));
