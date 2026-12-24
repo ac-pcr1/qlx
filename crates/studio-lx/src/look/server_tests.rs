@@ -1500,3 +1500,34 @@ fn the_sacn_sender_id_is_the_same_after_a_restart() {
     let hex: String = first.iter().map(|b| format!("{b:02x}")).collect();
     assert!(kept.contains(&hex), "{kept}");
 }
+
+#[test]
+fn both_copies_starting_keep_the_newer_state_not_the_lower_letters() {
+    let (pa, pb) = (free_port(), free_port());
+    let (fa, fb) = (sample_copy(), sample_copy());
+    // B ran the show while A was off: its saved state is newer
+    let state = |look: &str, n: usize| {
+        let show = super::load_show_file(&fa).unwrap().show;
+        let mut e = super::engine::LookEngine::new(show);
+        for _ in 0..n { assert!(e.exec(&json!({ "op": "fire", "look": look, "fade": 0 })).ok); }
+        e.state_json().to_string()
+    };
+    let looks: Vec<String> = super::load_show_file(&fa).unwrap().show.looks.values().filter(|l| l.space == "interview").map(|l| l.id.clone()).take(2).collect();
+    fs::write(fa.with_file_name("show.state.json"), state(&looks[0], 2)).unwrap();
+    fs::write(fb.with_file_name("show.state.json"), state(&looks[1], 9)).unwrap();
+    let mk = |f: &PathBuf, node: &str, port: u16, peer: u16| {
+        let mut o = LookServerOpts::for_tests(f);
+        o.port = port;
+        o.persist = true;
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 500, "pollMs": 100 });
+        start_look_server(o).expect("start")
+    };
+    let a = mk(&fa, "A", pa, pb);
+    let b = mk(&fb, "B", pb, pa);
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    wait_for("one leads", || [role(&a), role(&b)].iter().filter(|r| *r == "leader").count() == 1 && [role(&a), role(&b)].iter().any(|r| r == "follower"));
+    let look = |s: &super::server::LookServer| s.request("GET", "/api/state", None).1["spaces"]["interview"]["look"].clone();
+    assert_eq!((look(&a), look(&b)), (json!(looks[1]), json!(looks[1])));
+    a.close();
+    b.close();
+}

@@ -3550,6 +3550,7 @@ impl super::peer::Env for ServerEnv {
         e.log_push(json!({ "at": at, "input": "PAIR", "by": "pair", "cmd": null, "ok": typ != "error" && typ != "dropped", "message": message }));
     }
     fn looks_tag(&self) -> String { doc_tag_get(&self.sh) }
+    fn state_seq(&self) -> i64 { self.sh.engine.lock().unwrap().runtime.seq as i64 }
     fn export_state(&self, with_looks: bool) -> Value {
         let tag = doc_tag_get(&self.sh);
         let runtime = self.sh.engine.lock().unwrap().state_json();
