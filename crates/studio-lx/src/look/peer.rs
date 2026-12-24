@@ -76,6 +76,8 @@ pub struct Queues {
     to_report: Vec<u64>,
     /// Non-broadcast commands waiting to go to the leader, and when each came in.
     outbox: Vec<(Value, f64)>,
+    /// Leader: the `once` ids of commands the other copy sent, so one it sends again after a lost answer runs once.
+    ran: std::collections::VecDeque<String>,
 }
 
 /// What the engine hook and the readers see, with no core lock.
@@ -508,6 +510,12 @@ impl PairRun {
             let mut q = self.q.lock().unwrap();
             if let Some(r) = q.recent.iter_mut().find(|r| !r.claimed && r.key == k && r.at >= now - c.s.dedupe_ms) { r.claimed = true; return json!({ "ok": true, "deduped": true }); }
         }
+        if let Some(id) = env.get("once").and_then(|k| k.as_str()) {
+            let mut q = self.q.lock().unwrap();
+            if q.ran.iter().any(|x| x == id) { return json!({ "ok": true, "deduped": true }); }
+            q.ran.push_back(id.to_string());
+            if q.ran.len() > 200 { q.ran.pop_front(); }
+        }
         self.exec_local(&env)
     }
 
@@ -568,7 +576,10 @@ impl PairRun {
             g.pending.push(Pending { id, key: Some(input_key(env)), env: env.clone(), at: now, forwarding: false });
             Some(json!({ "ok": true, "forwarded": true, "message": format!("HELD FOR {to}") }))
         } else {
-            g.outbox.push((env.clone(), now));
+            g.pid += 1;
+            let mut env = env.clone();
+            env["once"] = json!(format!("{:x}-{}", now as u64, g.pid)); // an edit (UNDO, COPY) sent twice is two edits
+            g.outbox.push((env, now));
             Some(json!({ "ok": true, "forwarded": true, "message": format!("SENT TO {to}") }))
         }
     }
@@ -828,6 +839,59 @@ mod order_tests {
         assert_eq!(*sent.lock().unwrap(), vec!["NEW".to_string()]);
         assert!(t.logged.lock().unwrap().contains(&"dropped".to_string()));
         b.close();
+    }
+
+    /// The leader runs the command but its answer is late or lost (a slow disk, a dropped packet).
+    #[test]
+    fn a_command_whose_answer_is_lost_runs_once() {
+        let (ta, tb) = (Arc::new(T::default()), Arc::new(T::default()));
+        let a = start("A", true, &ta, L { sync: none(), apply: none(), promote: none() });
+        let (a1, a2, lost) = (a.clone(), a.clone(), AtomicBool::new(false));
+        let b = start("B", false, &tb, L { sync: Box::new(move |x| Ok(a1.handle_sync(x))),
+            apply: Box::new(move |x| { let r = a2.handle_apply(x); if lost.swap(true, SeqCst) { Ok(r) } else { Err("timeout".into()) } }), promote: none() });
+        assert!(wait(|| b.role() == ROLE_FOLLOWER, 3000));
+        for input in ["UNDO", "COPY"] { PairRun::submit(&b.queues(), &b.public, ROLE_FOLLOWER, crate::util::now_ms(), &json!({ "cmd": { "op": "undo" }, "input": input })); }
+        assert!(wait(|| ta.ran.lock().unwrap().len() >= 2, 2000));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(*ta.ran.lock().unwrap(), vec!["UNDO".to_string(), "COPY".to_string()]);
+        a.close(); b.close();
+    }
+
+    /// The engine of the leader hangs (its answers stop): its own calls must not keep the standby from taking over.
+    #[test]
+    fn a_leader_whose_engine_hangs_is_replaced() {
+        struct Hung(Arc<T>, Arc<Mutex<()>>);
+        impl Env for Hung {
+            fn now(&self) -> f64 { crate::util::now_ms() }
+            fn log(&self, _t: &str, _d: Value) {}
+            fn looks_tag(&self) -> String { "t".into() }
+            fn state_seq(&self) -> i64 { let _e = self.1.lock().unwrap(); 0 }
+            fn export_state(&self, _w: bool) -> Value { let _e = self.1.lock().unwrap(); json!({}) }
+            fn import_state(&self, _s: &Value) {}
+            fn exec(&self, _e: &Value) -> Value { json!({ "ok": true }) }
+            fn on_role(&self, _r: &str, _p: Option<&str>, _w: &str) {}
+            fn on_self(&self) {}
+        }
+        /// A call with the time limit the real link has.
+        fn call(p: &Arc<PairRun>, x: &Value) -> Result<Value, String> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (p, x) = (p.clone(), x.clone());
+            std::thread::spawn(move || { let _ = tx.send(p.handle_sync(&x)); });
+            rx.recv_timeout(Duration::from_millis(300)).map_err(|e| e.to_string())
+        }
+        let (engine, bs) = (Arc::new(Mutex::new(())), Arc::new(Mutex::new(None::<Arc<PairRun>>)));
+        let to_b = bs.clone();
+        let a = PairRun::start(json!({ "node": "A", "pollMs": 50, "failoverMs": 500, "priorityOffset": 10, "peer": "x" }), "iA".into(), true,
+            Arc::new(Hung(Arc::default(), engine.clone())),
+            Arc::new(L { sync: Box::new(move |x| { let b = to_b.lock().unwrap().clone(); b.map_or(Err("down".into()), |b| call(&b, x)) }), apply: none(), promote: none() }));
+        let to_a = a.clone();
+        let b = start("B", false, &Arc::new(T::default()), L { sync: Box::new(move |x| call(&to_a, x)), apply: none(), promote: none() });
+        *bs.lock().unwrap() = Some(b.clone());
+        assert!(wait(|| b.role() == ROLE_FOLLOWER, 3000));
+        std::thread::sleep(Duration::from_millis(300));
+        let _hang = engine.lock().unwrap();
+        assert!(wait(|| b.role() == ROLE_LEADER, 2500), "the standby takes over");
+        b.close(); a.close();
     }
 
     #[test]
