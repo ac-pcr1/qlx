@@ -214,6 +214,11 @@ test('talent: + NEW TALENT lands across a tick and never replaces a person', asy
   must(t.mike.name === 'Mike Chen', 'Mike Chen was replaced');
   must(Object.values(t).some(p => p.name === 'Mike'), 'Mike was not added');
 });
+test('talent: levels show', async T => {
+  await T.cmd({ op: 'fire', space: 'interview', look: 'day', fade: 0 });
+  await T.open('edit', 'talent'); await sleep(1500);
+  must(/\d+ → \d+/.test($('.taldeltarow .vals').innerText), `KEY reads "${$('.taldeltarow .vals').innerText}"`);
+});
 test('recordings: SAVE from the leave question saves and leaves', async T => {
   await T.open('edit', 'recordings');
   await press($('[data-recording="r1"]')); await sleep(100);

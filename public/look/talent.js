@@ -88,11 +88,7 @@
   };
 
   const liveLevel = id => {
-    const spaceLevels = Q.levels?.[Q.space] || {};
-    const lv = spaceLevels[id];
-    if (lv == null) return null;
-    if (typeof lv === 'number') return lv;
-    return lv.i ?? lv.intensity ?? lv.level ?? null;
+    return Q.levels?.[Q.space]?.i?.[spaceOf()?.fixtures.indexOf(id)] ?? null; // in the order of the space's fixtures
   };
 
   const deltaFor = (person, pos) => {
