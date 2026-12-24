@@ -23,7 +23,8 @@ Per machine, in `<show>.backup.json` (SHOW page, Setup PIN to change).
 
 Nothing is written when the show equals the newest backup. BACK UP NOW always writes. A backup is a plain `.qlx.json`:
 OPEN SHOW reads it, RESTORE puts it live and first saves the live show to HISTORY (`before backup restore`). Names:
-`<iso>__scheduled.qlx.json`, `__manual`. Copies named `.named.` are never pruned. A failed write (folder missing, share
+`<iso>__scheduled.qlx.json`, `__manual`. Copies named `.named.` are never pruned. Only files with these names are listed and
+pruned: other shows in the same folder are left alone. A second folder that was down gets the newest copy when it is back. A failed write (folder missing, share
 down) shows in the BACKUPS panel and in the trigger log (at most every 10 minutes).
 
 API: `GET /api/backup`, `POST /api/backup {set}` (Setup), `POST /api/backup/now` (Setup), `GET /api/backup/file?file=`,
