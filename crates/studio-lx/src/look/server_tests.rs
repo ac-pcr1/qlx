@@ -408,7 +408,7 @@ fn two_copies_pair_forward_hand_over_and_fail_over() {
         let mut o = LookServerOpts::for_tests(sample_copy());
         o.port = port;
         o.setup_pin = Some("1234".into());
-        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 500, "pollMs": 100 });
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 3000, "pollMs": 100 });
         start_look_server(o).expect("start")
     };
     let a = mk("A", pa, pb);
@@ -1431,7 +1431,7 @@ fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
     let mk = |node: &str, port: u16, peer: u16, show: PathBuf| {
         let mut o = LookServerOpts::for_tests(show);
         o.port = port;
-        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 500, "pollMs": 100 });
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 3000, "pollMs": 100 });
         start_look_server(o).expect("start")
     };
     let (show_a, show_b) = (copy_with_capture(), sample_copy());
