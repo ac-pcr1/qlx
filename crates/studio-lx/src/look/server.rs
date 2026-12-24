@@ -2622,11 +2622,7 @@ fn apply_outputs(sh: &Shared) {
     if let Some(o) = sh.sacn.lock().unwrap().as_mut() {
         o.set_targets(h.sender_targets());
         o.backup = h.cfg.mode == "backup";
-        let was = o.killed;
-        o.killed = h.cfg.kill.is_some();
-        if !was && h.cfg.kill.as_ref().and_then(|k| k["how"].as_str()) == Some("terminate") {
-            o.terminate_all(&e.show);
-        }
+        o.set_kill(h.cfg.kill.as_ref().map(|k| k["how"].as_str().unwrap_or("stop")), &e.show);
     }
 }
 

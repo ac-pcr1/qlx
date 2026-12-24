@@ -1096,6 +1096,20 @@ fn listen(rx: &std::net::UdpSocket, u: u16, ms: u64) -> (Option<Vec<u8>>, usize)
 }
 
 #[test]
+fn kill_terminate_after_kill_stop_ends_the_stream() {
+    let (s, rx) = sending(&sample_copy());
+    let key = s.unlock_setup("1234").unwrap();
+    let kill = |how: &str| s.request_as("POST", "/api/outputs/kill", Some(json!({ "how": how })), super::server::ReqCtx { setup: Some(key.clone()), ..Default::default() }).1;
+    assert!(listen(&rx, 6, 300).0.is_some());
+    assert_eq!(kill("stop")["ok"], true);
+    assert_eq!(listen(&rx, 6, 200).1, 0);
+    assert_eq!(kill("terminate")["ok"], true);
+    assert_eq!(listen(&rx, 6, 200), (None, 3));
+    kill("terminate");
+    assert_eq!(listen(&rx, 6, 200), (None, 0), "once is enough");
+}
+
+#[test]
 fn a_panic_with_the_engine_locked_does_not_stop_the_output() {
     let (s, rx) = sending(&sample_copy());
     assert!(listen(&rx, 6, 300).0.is_some());

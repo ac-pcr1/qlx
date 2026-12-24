@@ -292,6 +292,8 @@ pub struct SacnOut {
     /// Nothing is sent while held (a copy still syncing) or killed.
     pub hold: bool,
     pub killed: bool,
+    /// The kill in force has ended the streams.
+    terminated: bool,
     /// OUTPUTS mode BACKUP: sACN at `backup_offset` below the show's priority, Art-Net held.
     pub backup: bool,
     pub backup_offset: i64,
@@ -354,7 +356,7 @@ impl SacnOut {
     pub fn new(cfg: SacnConfig) -> std::io::Result<SacnOut> {
         let mut o = SacnOut {
             cid: random_cid(), seq: HashMap::new(), sync_seq: HashMap::new(), art_seq: HashMap::new(), outs: vec![], stats: Stats::default(),
-            last_send: None, last: HashMap::new(), hold: false, killed: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), discovery_at: None, cfg,
+            last_send: None, last: HashMap::new(), hold: false, killed: false, terminated: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), discovery_at: None, cfg,
         };
         let t = SendTarget { id: String::new(), ip: None, protocol: "sacn".into(), universes: None, priority: None, dest: None, serial: None };
         let out = o.open(t);
@@ -659,6 +661,14 @@ impl SacnOut {
         // A USB widget keeps its last frame, so a stop that must drop the look blanks the line.
         for o in &self.outs { if let Some(u) = &o.usb { u.blackout(); } }
         for i in 0..self.outs.len() { self.terminate_one(i, show, true); }
+    }
+
+    /// KILL (`how`: "stop" or "terminate") or release (None). TERMINATE ends the streams once, also after a STOP.
+    pub fn set_kill(&mut self, how: Option<&str>, show: &Show) {
+        self.killed = how.is_some();
+        let end = how == Some("terminate");
+        if end && !self.terminated { self.terminate_all(show); }
+        self.terminated = end;
     }
 
     /// Stream terminated, three times (E1.31 6.2.6), so a backup takes over at once. Not after a KILL.
