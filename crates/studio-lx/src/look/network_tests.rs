@@ -42,6 +42,23 @@ fn setup_ctx(s: &LookServer) -> ReqCtx { ReqCtx { setup: s.unlock_setup("1234"),
 fn look_up(s: &LookServer) -> Value { s.request("GET", "/api/state", None).1["spaces"]["interview"]["look"].clone() }
 
 #[test]
+fn osc_bundles_nested_thousands_deep_are_refused() {
+    use super::inputs::decode_osc;
+    let mut p = super::inputs::encode_osc("/qlx/release", &[]);
+    while p.len() + 20 <= 65_000 {
+        let mut b = b"#bundle\0\0\0\0\0\0\0\0\x01".to_vec();
+        b.extend((p.len() as i32).to_be_bytes());
+        b.extend(p);
+        p = b;
+    }
+    assert!(decode_osc(&p).is_err());
+    // a bundle in a bundle is ordinary
+    let one = super::inputs::encode_osc("/qlx/release", &[]);
+    let wrap = |x: Vec<u8>| { let mut b = b"#bundle\0\0\0\0\0\0\0\0\x01".to_vec(); b.extend((x.len() as i32).to_be_bytes()); b.extend(x); b };
+    assert_eq!(decode_osc(&wrap(wrap(one))).unwrap().len(), 1);
+}
+
+#[test]
 fn a_stuck_panel_does_not_hold_the_engine() {
     let s = start(|_| {});
     let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();

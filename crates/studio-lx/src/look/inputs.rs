@@ -194,17 +194,23 @@ fn be4(buf: &[u8], at: usize) -> Result<[u8; 4], String> { buf.get(at..at + 4).a
 
 fn float(f: f64) -> Value { if f.is_finite() && f.fract() == 0.0 && f.abs() < 9e15 { json!(f as i64) } else { json!(f) } }
 
+/// Bundles inside bundles, at most this deep: one packet has room for thousands, more than the stack holds.
+const MAX_BUNDLE_DEPTH: usize = 16;
+
 /// A packet to `(address, args)` messages. A bundle is unpacked in order.
-pub fn decode_osc(buf: &[u8]) -> Result<Vec<(String, Vec<Value>)>, String> {
+pub fn decode_osc(buf: &[u8]) -> Result<Vec<(String, Vec<Value>)>, String> { decode_osc_at(buf, 0) }
+
+fn decode_osc_at(buf: &[u8], depth: usize) -> Result<Vec<(String, Vec<Value>)>, String> {
     if buf.is_empty() { return Ok(vec![]); }
     if buf.len() >= 8 && &buf[..8] == b"#bundle\0" {
+        if depth >= MAX_BUNDLE_DEPTH { return Err("OSC bundles nested too deep".into()); }
         let mut out = vec![];
         let mut at = 16;
         while at + 4 <= buf.len() {
             let n = i32::from_be_bytes(be4(buf, at)?);
             at += 4;
             if n <= 0 || at + n as usize > buf.len() { return Err("bad OSC bundle element".into()); }
-            out.extend(decode_osc(&buf[at..at + n as usize])?);
+            out.extend(decode_osc_at(&buf[at..at + n as usize], depth + 1)?);
             at += n as usize;
         }
         return Ok(out);
