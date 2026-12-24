@@ -496,6 +496,9 @@ impl LookServer {
         dispatch(&self.sh, method, path, body.unwrap_or(Value::Object(Map::new())), &ctx)
     }
 
+    #[cfg(test)]
+    pub(crate) fn tally(&self) -> Option<Arc<Mutex<super::tsl::TslOut>>> { self.sh.tsl.clone() }
+
     /// Unlock Setup in-process and return the session key (for tests and tools).
     pub fn unlock_setup(&self, pin: &str) -> Option<String> {
         let (_, r) = self.request("POST", "/api/setup/unlock", Some(json!({ "pin": pin })));
@@ -1055,12 +1058,15 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             let fresh_n = { let e = sh.engine.lock().unwrap(); (e.log_total.saturating_sub(last_log) as usize).min(e.log.len()) };
             if fresh_n > 0 {
                 let view = cli_view(sh);
-                let e = sh.engine.lock().unwrap();
-                let fresh = fresh_n.min(e.log.len());
-                for entry in &e.log[e.log.len() - fresh..] {
+                // Copied out first: a panel that stopped reading must not hold the engine (and the output with it).
+                let fresh: Vec<Value> = {
+                    let e = sh.engine.lock().unwrap();
+                    last_log = e.log_total;
+                    e.log[e.log.len() - fresh_n.min(e.log.len())..].to_vec()
+                };
+                for entry in &fresh {
                     sh.hub.broadcast_events(&json!({ "type": "event", "event": log_entry(&view, entry) }));
                 }
-                last_log = e.log_total;
             }
         }
         for (id, sub) in sh.hub.subscriptions() {
@@ -2142,6 +2148,9 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             (200, r)
         }
         "GET /api/health" => {
+            // Read before the engine is taken: the tally sender holds its lock through a name lookup, the hub through a slow panel.
+            let tally = sh.tsl.as_ref().map(|t| t.lock().unwrap().status.clone());
+            let clients = sh.hub.len();
             let eng = engine.lock().unwrap();
             let rate = eng.show.output.rate_hz;
             let sacn = match sh.sacn.lock().unwrap().as_ref() {
@@ -2154,8 +2163,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 }
                 None => json!({ "disabled": true }),
             };
-            let mut o = json!({ "started": started, "version": VERSION, "commit": COMMIT, "now": now_ms(), "sacn": sacn, "tsl": tsl_health(sh, &eng),
-                "clients": sh.hub.len(), "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
+            let mut o = json!({ "started": started, "version": VERSION, "commit": COMMIT, "now": now_ms(), "sacn": sacn, "tsl": tsl_health(sh, &eng, tally),
+                "clients": clients, "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
             if let Some(u) = &sh.unicast_text { o["unicast"] = json!(u); }
             if let Some(st) = &sh.store { o["store"] = st.status(); }
             for (k, v) in sh.inputs.health.lock().unwrap().iter() { o[k] = v.clone(); }
@@ -4115,11 +4124,11 @@ fn run_fail_test(sh: &Shared, p: Arc<super::peer::PairRun>, hold: u64, by: &str)
     finish(!differ, format!("{} \u{b7} TAKEOVER {takeover_ms} MS \u{b7} HANDBACK {handback_ms} MS \u{b7} {levels} \u{b7} {from} LEADS", if differ { "FAIL" } else { "PASS" }));
 }
 
-fn tsl_health(sh: &Shared, eng: &LookEngine) -> Value {
-    let Some(t) = &sh.tsl else { return json!({ "disabled": true }) };
+fn tsl_health(sh: &Shared, eng: &LookEngine, tally: Option<Map<String, Value>>) -> Value {
+    let Some(tally) = tally else { return json!({ "disabled": true }) };
     let doc = sh.doc.lock().unwrap();
     let spaces: Vec<&String> = eng.show.spaces.keys().filter(|id| doc.get("spaces").and_then(|s| s.get(id.as_str())).and_then(|s| s.get("tsl")).map_or(false, |t| t.is_object())).collect();
-    json!({ "destinations": Value::Object(t.lock().unwrap().status.clone()), "spaces": spaces })
+    json!({ "destinations": Value::Object(tally), "spaces": spaces })
 }
 
 fn auth_whoami(sh: &Shared, ctx: &ReqCtx) -> Value {

@@ -42,6 +42,41 @@ fn setup_ctx(s: &LookServer) -> ReqCtx { ReqCtx { setup: s.unlock_setup("1234"),
 fn look_up(s: &LookServer) -> Value { s.request("GET", "/api/state", None).1["spaces"]["interview"]["look"].clone() }
 
 #[test]
+fn a_stuck_panel_does_not_hold_the_engine() {
+    let s = start(|_| {});
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    c.write_all(b"GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    // a client that stops reading, and enough log to fill its socket
+    let big = "X".repeat(200_000);
+    { let mut e = s.engine.lock().unwrap(); for _ in 0..100 { e.log_push(json!({ "at": 0, "input": "T", "by": "t", "cmd": null, "ok": true, "message": big })); } }
+    let (t, mut worst) = (Instant::now(), Duration::ZERO);
+    while t.elapsed() < Duration::from_secs(5) {
+        let w = Instant::now();
+        drop(s.engine.lock().unwrap());
+        worst = worst.max(w.elapsed());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(worst < Duration::from_millis(1000), "the engine was held for {worst:?}");
+    drop(c);
+    s.close();
+}
+
+#[test]
+fn a_status_page_waiting_on_the_tally_does_not_hold_the_engine() {
+    let s = std::sync::Arc::new(start(|o| o.no_tsl = false));
+    let tally = s.tally().unwrap();
+    let g = tally.lock().unwrap(); // as during a slow name lookup
+    let s2 = s.clone();
+    let t = std::thread::spawn(move || s2.request("GET", "/api/health", None));
+    std::thread::sleep(Duration::from_millis(300));
+    let free = s.engine.try_lock().is_ok() || { std::thread::sleep(Duration::from_millis(200)); s.engine.try_lock().is_ok() };
+    drop(g);
+    assert_eq!(t.join().unwrap().0, 200);
+    assert!(free, "the engine was held while /api/health waited for the tally sender");
+}
+
+#[test]
 fn opening_a_kiosk_never_deadlocks_with_an_edit() {
     let s = std::sync::Arc::new(start(|_| {}));
     let ctx = setup_ctx(&s);
