@@ -219,6 +219,17 @@ test('talent: levels show', async T => {
   await T.open('edit', 'talent'); await sleep(1500);
   must(/\d+ → \d+/.test($('.taldeltarow .vals').innerText), `KEY reads "${$('.taldeltarow .vals').innerText}"`);
 });
+test('talent: an assigned trim is counted once', async T => {
+  await T.cmd({ op: 'fire', space: 'interview', look: 'day', fade: 0 });
+  await T.open('edit', 'talent');
+  await press(button('JANE', $('#tallist')));
+  const seen = async () => { await sleep(1500); return `${$$('.taldeltarow .vals').map(v => v.innerText).join(' ')} CH ${$$('.talch .val').map(v => v.innerText).join(' ')}`; };
+  const free = await seen();
+  await T.cmd({ op: 'talent', space: 'interview', position: 'desk_a', person: 'jane' });
+  const there = await seen(), out = (await T.get('api/levels?space=interview')).spaces.interview.i[QLX.spaceOf().fixtures.indexOf('key-l')];
+  must(new RegExp(`→ ${Math.round(out)}\\b.* CH ${Math.round(out)}%`).test(there), `KEY L is at ${out}, the page reads ${there}`);
+  must(there === free, `before the assignment ${free}, with it ${there}`);
+});
 test('recordings: SAVE from the leave question saves and leaves', async T => {
   await T.open('edit', 'recordings');
   await press($('[data-recording="r1"]')); await sleep(100);

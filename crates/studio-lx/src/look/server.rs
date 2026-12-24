@@ -2288,6 +2288,10 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "GET /api/preview" => {
             let sp = q.get("space").map(|s| s.as_str()).unwrap_or("");
             let look = q.get("look").map(|s| s.as_str()).filter(|s| !s.is_empty());
+            if let Some(pos) = q.get("position") {
+                let person = q.get("person").map_or("", |s| s.as_str());
+                return (200, super::readapi::api_talent_preview(&engine.lock().unwrap(), sp, pos, person));
+            }
             (200, super::readapi::api_preview(&engine.lock().unwrap(), sp, look))
         }
         "GET /api/player" => (200, { let mut v = sh.player.status(); v["ok"] = json!(true); v }),

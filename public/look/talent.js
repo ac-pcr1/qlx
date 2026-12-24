@@ -5,7 +5,6 @@
   const ROLES = ['key', 'fill', 'back', 'side'];
   const FILTERS = [['all', 'ALL'], ['morning', 'MORNING'], ['evening', 'EVENING'], ['weekend', 'WEEKEND'], ['archived', 'ARCHIVED']];
   const up = s => String(s ?? '').toUpperCase();
-  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const fmtTrim = n => {
     const v = Number(n) || 0;
     if (v === 0) return '0';
@@ -67,45 +66,30 @@
     return `CH ${id}`;
   };
 
-  const membersOf = ref => {
-    if (!ref) return [];
-    if (Q.show.fixtures?.[ref]) return [ref];
-    const g = Q.show.groups?.[ref];
-    if (!g) return [];
-    const out = [];
-    for (const m of g.members || []) out.push(...membersOf(m));
-    return [...new Set(out)];
+  // Levels come from the engine, with nobody at the position (from) and with this person there (to). The live levels
+  // already hold the trim of whoever is assigned, so adding a trim to them counted it twice.
+  let trimmed = null, asking = false, asked = '', askedAt = 0;
+  const loadTrimmed = async (person, pos) => {
+    const space = Q.space, what = JSON.stringify([space, pos?.id, person]);
+    if (asking || !person || !pos || (what === asked && Date.now() - askedAt < 400)) return;
+    asking = true; asked = what; askedAt = Date.now();
+    const r = await Q.call('GET', `/api/preview?${new URLSearchParams({ space, position: pos.id, person })}`).catch(() => null);
+    asking = false;
+    const next = r?.ok ? r : null;
+    if (JSON.stringify(next) === JSON.stringify(trimmed)) return;
+    trimmed = next;
+    Q.render();
   };
+  const trimmedFor = (person, pos) => (trimmed?.space === Q.space && trimmed.position === pos.id && trimmed.person === person ? trimmed.fixtures : null);
 
-  const roleFixtures = pos => {
-    const rows = [];
-    for (const role of ROLES) {
-      const group = pos[role] || pos.roles?.[role];
-      if (!group) continue;
-      for (const f of membersOf(group)) rows.push({ role, id: f, label: Q.show.fixtures?.[f]?.label || f });
-    }
-    return rows;
-  };
-
-  const liveLevel = id => {
-    return Q.levels?.[Q.space]?.i?.[spaceOf()?.fixtures.indexOf(id)] ?? null; // in the order of the space's fixtures
-  };
-
-  const deltaFor = (person, pos) => {
+  const deltaFor = (id, person, pos) => {
     const look = Q.state?.spaces?.[Q.space]?.look;
     const lookName = look ? (Q.show.looks?.[look]?.name || look) : '';
     const rows = ROLES.map(role => {
-      const group = pos[role] || pos.roles?.[role];
       const trim = Number(person.overrides?.[pos.id]?.[role] ?? person.trims?.[role] ?? 0);
-      if (!group) return { role: up(role), from: null, to: null, trim };
-      const fx = membersOf(group);
-      let from = 0, to = 0, n = 0;
-      for (const f of fx) {
-        const base = liveLevel(f);
-        if (base == null) continue;
-        from += base; to += clamp(base + trim, 0, 100); n++;
-      }
-      return { role: up(role), from: n ? Math.round(from / n) : null, to: n ? Math.round(to / n) : null, trim };
+      const fx = (trimmedFor(id, pos) || []).filter(f => f.role === role && f.from != null && f.to != null);
+      const mean = k => (fx.length ? Math.round(fx.reduce((sum, f) => sum + f[k], 0) / fx.length) : null);
+      return { role: up(role), from: mean('from'), to: mean('to'), trim };
     });
     return { title: `${up(pos.name)}${lookName ? ` · ${up(lookName)}` : ''} + ${up(person.name)}`, rows };
   };
@@ -121,13 +105,13 @@
         const first = filtered()[0]?.[0];
         selected = first || null;
       }
-      Q.wantLevels?.([Q.space], false);
     },
     leave() { menuId = null; openChip = null; },
     render() {
       const box = $('#talentpage'); if (!box || sliding) return;
-      Q.wantLevels?.([Q.space], false);
-      const want = JSON.stringify([Q.show.seq, Q.show.talent, Q.space, filter, find, selected, menuId, openChip, chipFind, assign(), recent(), Q.spaceState(Q.space).look, Q.levels?.[Q.space]?.i]);
+      const at = positions();
+      loadTrimmed(selected, at.find(p => assign()[p.id] === selected) || at[0]);
+      const want = JSON.stringify([Q.show.seq, Q.show.talent, Q.space, filter, find, selected, menuId, openChip, chipFind, assign(), recent(), Q.spaceState(Q.space).look, trimmed]);
       if (want === drawn) return;
       drawn = want;
       const list = filtered();
@@ -224,7 +208,7 @@
       })() : null;
 
       const delta = person && primaryPos ? (() => {
-        const d = deltaFor(person, primaryPos);
+        const d = deltaFor(selected, person, primaryPos);
         return h('div', { class: 'taldelta' },
           h('div', { class: 'k' }, d.title),
           h('div', { class: 'taldeltagrid' }, d.rows.map(r =>
@@ -236,10 +220,9 @@
       })() : null;
 
       const channels = person && primaryPos ? h('div', { class: 'talchgrid' },
-        roleFixtures(primaryPos).map(({ role, id, label }) => {
-          const trim = Number(person.trims?.[role] ?? 0);
-          const base = liveLevel(id);
-          const shown = base == null ? '—' : `${Math.round(clamp(base + trim, 0, 100))}%`;
+        (trimmedFor(selected, primaryPos) || []).map(({ role, trim, to, fixture: id }) => {
+          const label = Q.show.fixtures?.[id]?.label || id;
+          const shown = to == null ? '—' : `${Math.round(to)}%`;
           return h('div', { class: 'talch' },
             h('span', { class: 'id' }, Q.chLabel(id)),
             h('span', { class: 'val' }, shown),

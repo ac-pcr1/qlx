@@ -31,6 +31,25 @@ pub fn api_preview(eng: &LookEngine, space: &str, look: Option<&str>) -> Value {
     o
 }
 
+/// What a person's trims do at a position, fixture by fixture: the level the program would show with nobody there
+/// (`from`) and with this person there (`to`), whoever is there now.
+pub fn api_talent_preview(eng: &LookEngine, space: &str, position: &str, person: &str) -> Value {
+    let miss = || json!({ "ok": false, "message": "NO SUCH SPACE, POSITION OR TALENT" });
+    let (Some(sp_), Some(rt0)) = (eng.show.spaces.get(space), eng.runtime.spaces.get(space)) else { return miss() };
+    let (Some(pos), Some((pid, who))) = (super::talent::find_position(sp_, position), super::talent::find_talent(&eng.show, person)) else { return miss() };
+    let now = eng.now();
+    let mut rt = rt0.clone();
+    rt.talent_assign.shift_remove(&pos.id);
+    let without = resolve_space(&eng.show, sp_, &rt, now, &ResolveOpts::default());
+    rt.talent_assign.insert(pos.id.clone(), pid.to_string());
+    let with = resolve_space(&eng.show, sp_, &rt, now, &ResolveOpts::default());
+    let level = |st: &super::resolve::SpaceState, f: &str| st.get(f).and_then(|o| o.get("intensity")).map_or(Value::Null, |v| crate::util::num(crate::util::round1(*v)));
+    let fixtures: Vec<Value> = super::talent::position_fixtures(&eng.show, sp_, pos).into_iter()
+        .map(|(role, f)| json!({ "role": role, "trim": super::talent::trim_of(who, role, &pos.id), "from": level(&without, &f), "to": level(&with, &f), "fixture": f }))
+        .collect();
+    json!({ "ok": true, "space": space, "position": pos.id, "person": pid, "fixtures": fixtures })
+}
+
 /// A space's PROGRAMMER and MANUAL, entry by entry, with the value each shows now.
 pub fn api_layers(eng: &LookEngine, space: &str) -> Value {
     let Some(rt) = eng.runtime.spaces.get(space).filter(|_| eng.show.spaces.contains_key(space)) else { return json!({ "ok": false, "message": "NO SUCH SPACE" }) };
