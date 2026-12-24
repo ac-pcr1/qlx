@@ -97,6 +97,19 @@ fn a_dial_survives_looks_being_deleted() {
 }
 
 #[test]
+fn password_tries_sent_at_once_still_stop_at_five() {
+    let a = std::sync::Arc::new(super::access::Access::new(std::env::temp_dir().join(format!("qlx-net-pw-{}.access.json", std::process::id())), None, 30.0));
+    assert_eq!(a.user_create("eng", "right-one", "engineer")["ok"], true);
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(24));
+    let t: Vec<_> = (0..24).map(|i| { let (a, g) = (a.clone(), gate.clone()); std::thread::spawn(move || { g.wait(); a.login("eng", &format!("guess-{i}"), None, "10.0.0.9", true)["message"].as_str().unwrap().to_string() }) }).collect();
+    let checked = t.into_iter().map(|t| t.join().unwrap()).filter(|m| m == "WRONG NAME OR PASSWORD").count();
+    assert_eq!(checked, 5);
+    // the right password doesn't use up a try
+    let b = super::access::Access::new(std::env::temp_dir().join(format!("qlx-net-pw-{}.access.json", std::process::id())), None, 30.0);
+    for _ in 0..8 { assert_eq!(b.login("eng", "right-one", None, "10.0.0.9", true)["ok"], true); }
+}
+
+#[test]
 fn a_stuck_panel_does_not_hold_the_engine() {
     let s = start(|_| {});
     let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();

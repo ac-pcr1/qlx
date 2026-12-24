@@ -327,16 +327,20 @@ impl Access {
         same(&hex(&pbkdf2_sha1(pw.as_bytes(), salt.as_bytes(), iter as u32)), hash)
     }
 
-    fn too_many(&self, key: &str) -> bool {
+    /// Count a try against each key before it is checked, so tries sent all at once can't slip past the limit.
+    /// False when any of them has had five in the last minute. A try that turns out good is given back (`good_try`).
+    fn take_try(&self, keys: &[&str]) -> bool {
         let now = now_ms();
         let mut bad = self.bad_pins.lock().unwrap();
-        let t = bad.entry(key.to_string()).or_default();
-        t.retain(|x| now - x < 60_000.0);
-        t.len() >= 5
+        bad.retain(|_, t| { t.retain(|x| now - x < 60_000.0); !t.is_empty() });
+        if keys.iter().any(|k| bad.get(*k).map_or(false, |t| t.len() >= 5)) { return false; }
+        for k in keys { bad.entry(k.to_string()).or_default().push(now); }
+        true
     }
 
-    fn note_bad(&self, key: &str) {
-        self.bad_pins.lock().unwrap().entry(key.to_string()).or_default().push(now_ms());
+    fn good_try(&self, keys: &[&str]) {
+        let mut bad = self.bad_pins.lock().unwrap();
+        for k in keys { if let Some(t) = bad.get_mut(*k) { t.pop(); } }
     }
 
     /// Sign in. `code` is a TOTP code or one of the account's recovery codes. An account with an authenticator always
@@ -344,7 +348,8 @@ impl Access {
     pub fn login(&self, user: &str, pw: &str, code: Option<&str>, addr: &str, trusted: bool) -> Value {
         let bad = |m: &str| json!({ "ok": false, "message": m });
         let (ka, ku) = (format!("ip:{addr}"), format!("user:{}", user.to_lowercase()));
-        if self.too_many(&ka) || self.too_many(&ku) {
+        let tries = [ka.as_str(), ku.as_str()];
+        if !self.take_try(&tries) {
             return bad("TOO MANY TRIES, WAIT A MINUTE");
         }
         let rec = self.user_rec(user).filter(|u| u["disabled"] != true);
@@ -357,18 +362,18 @@ impl Access {
             }
         };
         let Some(u) = rec.filter(|_| pw_good) else {
-            self.note_bad(&ka);
-            self.note_bad(&ku);
             return bad("WRONG NAME OR PASSWORD");
         };
         let secret = u["totp"].as_str().and_then(accounts::base32_decode);
         let pol = self.policy()["totp"].as_str().unwrap_or("remote").to_string();
         let required = pol == "all" || (pol == "remote" && !trusted);
         if secret.is_none() && required {
+            self.good_try(&tries);
             return bad("THIS NETWORK NEEDS AN AUTHENTICATOR CODE: SET ONE UP FROM THE CONTROL ROOM");
         }
         if let Some(secret) = secret {
             let Some(code) = code.map(|c| c.trim()).filter(|c| !c.is_empty()) else {
+                self.good_try(&tries);
                 return json!({ "ok": false, "needCode": true, "message": "AUTHENTICATOR CODE" });
             };
             let step = accounts::totp_match(&secret, code, (now_ms() / 1000.0) as u64);
@@ -378,11 +383,10 @@ impl Access {
                 if s > last { used.insert(user.to_string(), s); true } else { false }
             });
             if !fresh && !self.use_recovery(user, code) {
-                self.note_bad(&ka);
-                self.note_bad(&ku);
                 return bad("WRONG CODE");
             }
         }
+        self.good_try(&tries);
         let key = random_hex(24);
         self.sessions.lock().unwrap().insert(key.clone(), Sess { exp: now_ms() + self.session_ms(), user: Some(user.to_string()) });
         json!({ "ok": true, "key": key, "user": user, "role": u["role"], "message": format!("SIGNED IN AS {}", user.to_uppercase()) })
@@ -468,8 +472,10 @@ impl Access {
     pub fn password_change(&self, user: &str, old: &str, new: &str, keep: Option<&str>) -> Value {
         let bad = |m: &str| json!({ "ok": false, "message": m });
         let Some(u) = self.user_rec(user) else { return bad("NO SUCH ACCOUNT") };
-        if self.too_many(&format!("user:{}", user.to_lowercase())) { return bad("TOO MANY TRIES, WAIT A MINUTE"); }
-        if !Self::pw_ok(&u, old) { self.note_bad(&format!("user:{}", user.to_lowercase())); return bad("WRONG PASSWORD"); }
+        let ku = format!("user:{}", user.to_lowercase());
+        if !self.take_try(&[&ku]) { return bad("TOO MANY TRIES, WAIT A MINUTE"); }
+        if !Self::pw_ok(&u, old) { return bad("WRONG PASSWORD"); }
+        self.good_try(&[&ku]);
         if new.chars().count() < PW_MIN { return bad("PASSWORD: AT LEAST 6 CHARACTERS"); }
         let (salt, hash) = Self::hash_pw(new);
         match self.save_with(|v| { v["users"][user]["salt"] = json!(salt); v["users"][user]["iter"] = json!(PIN_ITER); v["users"][user]["hash"] = json!(hash); Ok(json!(true)) }) {
