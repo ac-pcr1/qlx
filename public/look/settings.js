@@ -85,6 +85,7 @@
       talentTimeoutRow(),
       densityRow(),
       clockRow(),
+      railRow(),
       operatorRow());
   }
 
@@ -119,6 +120,17 @@
       h('div', { class: 'setlab' }, h('b', {}, 'CLOCK'), h('span', { class: 'dim' }, 'Top bar and full screen')),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Clock' }, [[false, '12H'], [true, '24H']].map(([v, l]) => h('button', {
         class: on === v ? 'sel' : '', 'aria-pressed': String(on === v), onclick: () => { if (on !== v) { Q.setClock24(v); redraw(true); } },
+      }, l))),
+      h('div', { class: 'setsrc' }, h('span', { class: 'tag dim', title: 'Set in this browser only' }, 'BROWSER')));
+  }
+
+  // This browser only (localStorage qlx.rail): FULL or SHORT setup rail on every page.
+  function railRow() {
+    const on = Q.railShort();
+    return h('div', { class: 'setrow' },
+      h('div', { class: 'setlab' }, h('b', {}, 'RAIL'), h('span', { class: 'dim' }, 'Setup pages, all or none')),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Rail' }, [[false, 'FULL'], [true, 'SHORT']].map(([v, l]) => h('button', {
+        class: on === v ? 'sel' : '', 'aria-pressed': String(on === v), onclick: () => { if (on !== v) { Q.setRailShort(v); redraw(true); } },
       }, l))),
       h('div', { class: 'setsrc' }, h('span', { class: 'tag dim', title: 'Set in this browser only' }, 'BROWSER')));
   }
