@@ -1,0 +1,114 @@
+// Panel tests against a live engine with more than one operator: what a control does when the state ticks twice a
+// second, another station edits the show, or the link drops while it is being used. Runs the panel's own scripts in
+// Node (tools/minidom.mjs), so it needs no browser: only a built engine (cargo build -p studio-lx, or QLX_BIN).
+// Run: node tools/panel-live.mjs [name filter]. Ports from PORT (default 18310), loopback only, no sACN.
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { minidom, install, sleep, press, drag, type, key, fill, pickOption } from './minidom.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+const bin = process.env.QLX_BIN || join(root, 'target', 'debug', process.platform === 'win32' ? 'studio-lx.exe' : 'studio-lx');
+const sample = join(root, 'test/fixtures/sample-show.qlx.json');
+const TESTS = [];
+const test = (name, fn, opts = {}) => TESTS.push({ name, fn, opts });
+const must = (ok, msg) => { if (!ok) throw new Error(msg); };
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const button = (label, scope = document) => scope.querySelectorAll('button').find(b => !b.hidden && b.innerText.includes(label));
+const dialog = () => $$('dialog[open]').at(-1);
+const answer = async label => { must(dialog(), `no question to answer ${label}`); await press(button(label, dialog())); await sleep(60); };
+const until = async (f, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await f(); if (v) return v; } return null; };
+
+async function run({ name, fn, opts }, port) {
+  const data = mkdtempSync(join(tmpdir(), 'qlx-live-')), show = join(data, 'show.qlx.json'), url = `http://127.0.0.1:${port}/`;
+  copyFileSync(sample, show);
+  if (opts.edit) { const d = JSON.parse(readFileSync(show)); opts.edit(d); writeFileSync(show, JSON.stringify(d)); }
+  let srv;
+  const net = globalThis.fetch;
+  const start = async () => {
+    srv = spawn(bin, [`--data=${data}`, `--port=${port}`, '--host=127.0.0.1', `--show=${show}`, '--no-sacn', '--no-https', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore' });
+    for (let i = 0; i < 100; i++) { try { if ((await net(url)).ok) return; } catch { /* starting */ } await sleep(100); }
+    throw new Error('the engine did not start');
+  };
+  const post = async (path, body, headers = {}) => (await net(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })).json();
+  const get = async path => (await net(url + path)).json();
+  const T = {
+    post, get, start, signal: s => srv.kill(s), stop: async () => { srv.kill(); await sleep(300); },
+    // Another station.
+    cmd: async (...cmds) => { const r = await post('api/command', { cmds, by: 'other', mode: 'edit' }, window.QLX?.setupKey ? { 'x-qlx-setup': window.QLX.setupKey } : {}); must(r.ok, `other station: ${r.message}`); return r; },
+    doc: () => get('api/show'), state: async () => (await get('api/look')).state,
+    // Open the panel on a page.
+    open: async (mode = 'run', id = null, space = 'interview') => {
+      if (!window.QLX) {
+        const page = readFileSync(join(root, 'public/look/index.html'), 'utf8');
+        for (const [, attrs, src] of page.matchAll(/<script([^>]*?)src="([^"?]+)[^"]*"/g)) {
+          const file = join(root, 'public', src);
+          if (/module/.test(attrs) || /src="[^"]*"[^>]*type="module"/.test(page.slice(page.indexOf(src) - 60, page.indexOf(src) + 60))) await import(file);
+          else vm.runInThisContext(readFileSync(file, 'utf8'), { filename: file, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
+        }
+      }
+      if (opts.noWait) return;
+      must(await until(() => window.QLX.show && $('#page')?.dataset.p), `the panel did not start: ${minidom.errors.map(e => e.stack).slice(0, 3)}`);
+      await sleep(150);
+      if (mode === 'setup') must((await QLX.unlock('1234')).ok, 'no unlock');
+      if (!opts.phone) { QLX.setSpace(space); await QLX.setMode(mode); if (id) await QLX.go(id); }
+      await sleep(500);
+    },
+    // Loses the network without the socket noticing or every request failing.
+    net, offline: re => { const was = minidom.fetch; minidom.fetch = (u, o) => (re.test(u) ? Promise.reject(new TypeError('Failed to fetch')) : was(u, o)); return () => { minidom.fetch = was; }; },
+    answerWith: (re, status, body) => { const was = minidom.fetch; minidom.fetch = async (u, o) => (re.test(u) ? new Response(body, { status }) : was(u, o)); return () => { minidom.fetch = was; }; },
+  };
+  try {
+    await start();
+    install({ url, publicDir: join(root, 'public'), phone: opts.phone, session: opts.session });
+    await fn(T);
+    must(!minidom.errors.length, `script errors: ${minidom.errors.map(e => e.stack || e).slice(0, 2).join(' | ')}`);
+    return null;
+  } catch (e) { return process.env.VERBOSE ? e.stack : e.message; }
+  finally { srv?.kill(); rmSync(data, { recursive: true, force: true }); }
+}
+
+// ---------- RUN ----------
+const board = '.board[data-space="interview"] ';
+
+
+// ---------- EDIT ----------
+
+// ---------- SETUP ----------
+
+
+// ---------- every page ----------
+const BAD = '<img src=x onerror=alert(1)>';
+test('every page draws with no script error, and names are never markup', async T => {
+  await T.open();
+  for (const id of ['playback', 'stage']) { await QLX.go(id); await sleep(300); }
+  await QLX.setMode('edit');
+  for (const id of ['programmer', 'library', 'stage', 'talent', 'groups', 'palettes', 'bus', 'recordings']) { await QLX.go(id); await sleep(500); must($('#page').childElementCount, `${id} is empty`); }
+  await QLX.unlock('1234'); await QLX.setMode('setup');
+  for (const id of ['show', 'config', 'triggers', 'patch', 'kiosks', 'decks', 'machine', 'outputs', 'pair', 'locations', 'settings', 'labs']) { await QLX.go(id); await sleep(700); must($('#page').innerText.length > 20, `${id} is empty`); }
+  for (const id of ['about', 'diagnostics', 'redundancy']) { await QLX.go(id); await sleep(400); }
+  must(!minidom.html.some(x => x.includes('onerror')), `a name went in as markup: ${minidom.html.find(x => x.includes('onerror'))}`);
+}, { edit: d => {
+  d.name = BAD;
+  for (const s of ['looks', 'overlays', 'effects', 'groups', 'presets', 'talent', 'spaces']) for (const x of Object.values(d[s])) if (x && typeof x === 'object') x.name = BAD;
+  for (const f of Object.values(d.fixtures)) f.label = BAD;
+} });
+
+// ---------- runner: one process per test (the panel keeps its state in globals) ----------
+const i = process.argv.indexOf('--one');
+if (i > 0) {
+  const err = await run(TESTS[Number(process.argv[i + 1])], Number(process.argv[i + 2]));
+  if (err) console.log(err);
+  process.exit(err ? 1 : 0);
+}
+let port = Number(process.env.PORT || 18310), bad = 0;
+for (const [n, t] of TESTS.entries()) {
+  if (process.argv[2] && !t.name.includes(process.argv[2])) continue;
+  const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url), '--one', String(n), String(port++)], { encoding: 'utf8', timeout: 90000 });
+  if (r.status) bad++;
+  console.log(r.status ? `FAIL  ${t.name}: ${(r.stdout + r.stderr).trim().slice(0, 900)}` : `ok    ${t.name}`);
+}
+process.exit(bad ? 1 : 0);
