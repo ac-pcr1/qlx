@@ -71,7 +71,7 @@ pub fn kiosk_of(doc: &Value, eng: &LookEngine, id: &str) -> Option<Value> {
     for it in k.get("items").and_then(|i| i.as_array()).into_iter().flatten() {
         let Some(kind) = ["look", "overlay", "fx"].into_iter().find(|x| it.get(x).map_or(false, |v| !v.is_null())) else { continue };
         let r = match &it[kind] { Value::String(s) => s.clone(), o => o.to_string() };
-        let sp = match kind { "look" => eng.show.looks.get(&r).map(|o| &o.space), "overlay" => eng.show.overlays.get(&r).map(|o| &o.space), _ => eng.show.fx.get(&r).map(|o| &o.space) };
+        let sp = match kind { "look" => eng.show.looks.get(&r).map(|o| &o.space), "overlay" => eng.show.overlays.get(&r).map(|o| &o.space), _ => eng.show.effects.get(&r).map(|o| &o.space) };
         if sp.map_or(false, |s| s == space) { items.push(json!({ "kind": kind, "id": r })); }
     }
     let name = k.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or(id);
@@ -109,7 +109,7 @@ pub fn state(eng: &LookEngine, doc: &Value, kiosk_def: &Value) -> Value {
     let space = kiosk_def["space"].as_str().unwrap_or("");
     let st = eng.status(None).remove(space).unwrap_or(json!({}));
     let now = crate::util::now_ms();
-    let sect = |kind: &str| match kind { "look" => "looks", "overlay" => "overlays", _ => "fx" };
+    let sect = |kind: &str| match kind { "look" => "looks", "overlay" => "overlays", _ => "effects" };
     let rt = eng.runtime.spaces.get(space);
     let live = |rel: Option<f64>| rel.map_or(true, |r| r > now);
     let pick = |r: &Value| -> Value {
@@ -124,7 +124,7 @@ pub fn state(eng: &LookEngine, doc: &Value, kiosk_def: &Value) -> Value {
         let on = match kind {
             "look" => st["look"] == id,
             "overlay" => rt.map_or(false, |r| r.overlays.iter().any(|i| i.overlay == id && live(i.rel))),
-            _ => rt.map_or(false, |r| r.fx.iter().any(|i| i.fx == id && live(i.rel))),
+            _ => rt.map_or(false, |r| r.bus.iter().any(|i| i.recipe == id && live(i.rel))),
         };
         let run: Option<Value> = match kind {
             "look" => st.get("fade").filter(|f| f["look"] == id && f["via"] != "release").map(|f| pick(f)),
@@ -243,7 +243,10 @@ pub fn fire_cmd(eng: &LookEngine, doc: &Value, kiosk_def: &Value, b: &Value) -> 
     Ok(match it["kind"].as_str().unwrap() {
         "look" => json!({ "op": "fire", "space": space, "look": it["id"] }),
         "overlay" => json!({ "op": "overlay", "space": space, "overlay": it["id"], "on": !live }),
-        _ => json!({ "op": "fx", "space": space, "fx": it["id"], "on": !live }),
+        _ => {
+            let one_shot = it["id"].as_str().and_then(|id| eng.show.effects.get(id)).is_some_and(|e| e.is_one_shot());
+            json!({ "op": "fx", "space": space, "fx": it["id"], "on": one_shot || !live })
+        }
     })
 }
 

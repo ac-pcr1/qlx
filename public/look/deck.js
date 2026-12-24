@@ -238,14 +238,14 @@
         let inspector = h('div', { class: 'dim m' }, 'SELECT A KEY');
         if (sKey != null) {
           const act = h('select', { onchange: e => { const v = e.target.value; setKey(v ? { do: v, ...(key?.label ? { label: key.label } : {}), ...(key?.color ? { color: key.color } : {}),
-            ...(['look', 'overlay', 'fx'].includes(v) ? { id: objs({ look: 'looks', overlay: 'overlays', fx: 'fx' }[v])[0]?.[0] } : v === 'page' ? { page: 0 } : v === 'line' ? { line: '' } : L.PAIR_KEYS.has(v) ? {} : { space: keySpaceOr(key) }) } : null); } },
+            ...(['look', 'overlay', 'fx'].includes(v) ? { id: objs({ look: 'looks', overlay: 'overlays', fx: 'effects' }[v])[0]?.[0] } : v === 'page' ? { page: 0 } : v === 'line' ? { line: '' } : L.PAIR_KEYS.has(v) ? {} : { space: keySpaceOr(key) }) } : null); } },
             h('option', { value: '' }, 'EMPTY'), Object.entries(L.ACTIONS).map(([v, l]) => h('option', { value: v, selected: key?.do === v }, l)));
           const keySpaceOr = k => (k && L.keySpace(show, k)) || Q.space || spaces[0]?.[0];
           const what = !key || L.PAIR_KEYS.has(key.do) ? null
             : ['look', 'overlay', 'fx'].includes(key.do) ? h('select', { onchange: e => {
               key.id = e.target.value; draftChange(`KEY ${sKey + 1} · ${key.do} ${Q.name(key.do, key.id)}`);
             } },
-              spaces.map(([sid, S]) => { const os = objs({ look: 'looks', overlay: 'overlays', fx: 'fx' }[key.do], sid); return os.length ? h('optgroup', { label: U(S.name || sid) }, os.map(([id, o]) => h('option', { value: id, selected: key.id === id }, U(o.name || id) + (o.archived ? ' · ARCHIVED' : '')))) : null; }))
+              spaces.map(([sid, S]) => { const os = objs({ look: 'looks', overlay: 'overlays', fx: 'effects' }[key.do], sid); return os.length ? h('optgroup', { label: U(S.name || sid) }, os.map(([id, o]) => h('option', { value: id, selected: key.id === id }, U(o.name || id) + (o.archived ? ' · ARCHIVED' : '')))) : null; }))
             : key.do === 'page' ? h('select', { onchange: e => {
               key.page = Number(e.target.value); draftChange(`KEY ${sKey + 1} · PAGE ${key.page + 1}`);
             } }, d.pages.map((p, n) => h('option', { value: n, selected: key.page === n }, U(p.name || `PAGE ${n + 1}`))))
