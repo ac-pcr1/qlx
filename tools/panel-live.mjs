@@ -417,6 +417,21 @@ test('one open item: PLAYBACK, RECORD and UPDATE agree on it', async T => {
   must($('#pupdate').disabled, 'UPDATE is offered for a deleted overlay');
 }, { edit: d => { d.triggers = {}; } });
 
+test('RUN > PLAYBACK: FIND narrows the buttons and never hides what is on program, queued or up', async T => {
+  await T.open('run', 'playback');
+  await QLX.line('TAKE LOOK night'); await QLX.line('TAKE OVERLAY bg-red'); await sleep(900);
+  const shown = sel => $$(sel).filter(b => !b.hidden).map(b => b.dataset.shot ?? b.dataset.run.split(':')[2]);
+  const looks = () => shown('.board[data-space="interview"] .lk button[data-shot]'), ovs = () => shown('.board[data-space="interview"] .overlay-controls button[data-run^="ov:"]');
+  const all = looks().length;
+  fill($('#pfind'), 'day'); await sleep(200);
+  must(looks().includes('day') && looks().includes('night') && looks().includes(''), `looks shown: ${looks()}`);
+  must(ovs().join() === 'bg-red', `overlays shown: ${ovs()}`);
+  must(/1 LOOK\b/.test($('#pfindn').innerText), `the count reads ${$('#pfindn').innerText}`);
+  await sleep(1200); must($('#pfind').value === 'day' && ovs().join() === 'bg-red', 'a tick lost the filter');
+  fill($('#pfind'), 'zzz'); await sleep(200); must($('#pfindn').innerText === 'NO MATCH', `no match reads ${$('#pfindn').innerText}`);
+  fill($('#pfind'), ''); await sleep(200); must(looks().length === all, 'clearing FIND does not bring the looks back');
+});
+
 test('PLAYBACK: a channel edit re-records, and a stale one does not', async T => {
   const level = async () => (await T.doc()).looks.day.set.fill.intensity, rerecord = () => button('RE-RECORD…', $('#libobj'));
   const stage = async v => {

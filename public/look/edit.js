@@ -215,7 +215,7 @@
   function colourRow() {
     // While dragging, the CCT goes to the rig live (at most ten times a second); Enter or release sends the last.
     let cctT = null;
-    const cct = Q.dragNum(h('input', { class: 'm', type: 'text', inputmode: 'decimal', value: Q.store.get('qlx.prog.cct') || 5600,
+    const cct = Q.dragNum(h('input', { class: 'm', type: 'text', inputmode: 'decimal', 'aria-label': 'CCT in kelvin', value: Q.store.get('qlx.prog.cct') || 5600,
       onkeydown: e => { if (e.key === 'Enter') go(); },
       oninput: e => { if (e.target.classList.contains('dragging') && !cctT) cctT = setTimeout(() => { cctT = null; if (cct.classList.contains('dragging')) go(); }, 100); } }),
       { p: 'cct', done: () => { clearTimeout(cctT); cctT = null; go(); } });

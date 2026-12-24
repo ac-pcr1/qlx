@@ -1827,3 +1827,8 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .bulkplan tr.moved td{background:#2a2410}
 .bulkplan tr.bad td{background:#3a2325}
 .bulkplan .verdict.bad{color:#ff8a80}
+
+/* RUN > PLAYBACK find: a filtered-out button is gone, whatever display its grid gives it. */
+.playpage #pfilter .findbox{flex:0 1 260px;min-width:120px;height:34px;font:600 12px var(--mono)}
+.playpage #pfindn{color:var(--dim);font-size:11px;white-space:nowrap}
+.board .lk button[hidden],.board .layer-grid > [hidden]{display:none!important}

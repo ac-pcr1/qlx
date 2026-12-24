@@ -625,8 +625,36 @@
     if (event.type === 'pointerup') boardReleaseTimer = setTimeout(finishBoardPress, 0);
     else finishBoardPress();
   };
+  // FIND narrows the buttons on RUN (number, name, ID or tag). What is on program, queued or running never hides.
+  let find = null;
+  function applyFind() {
+    const box = $('#boards'), count = $('#pfindn'); if (!box || !count) return;
+    const q = (find?.value || '').trim().toLowerCase();
+    const hit = (sect, id) => {
+      const o = Q.show[sect]?.[id];
+      return !q || (!!o && (String(o.number ?? '').startsWith(q) || String(o.name).toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q))));
+    };
+    const found = { LOOKS: 0, OVERLAYS: 0, FX: 0, RECORDINGS: 0 };
+    const show = (el, kind, match, live) => { el.hidden = !(match || live); if (q && match) found[kind]++; };
+    for (const b of box.querySelectorAll('.lk button[data-shot]')) {
+      const id = b.dataset.shot; if (!id) continue;
+      show(b, 'LOOKS', hit('looks', id), b.classList.contains('cur') || b.classList.contains('nx'));
+    }
+    for (const b of box.querySelectorAll('.overlay-controls button[data-run^="ov:"]')) show(b, 'OVERLAYS', hit('overlays', b.dataset.run.split(':')[2]), b.classList.contains('on'));
+    for (const [sel, kind, sect, prefix] of [['.fx-controls', 'FX', 'fx', 'fx:'], ['.rec-controls', 'RECORDINGS', 'recordings', 'rec:']]) {
+      for (const w of box.querySelectorAll(`${sel} .fxb`)) {
+        const b = w.querySelector(`button[data-run^="${prefix}"]`);
+        if (b) show(w, kind, hit(sect, b.dataset.run.split(':')[2]), b.classList.contains('on'));
+      }
+    }
+    const parts = Object.entries(found).filter(([, n]) => n).map(([k, n]) => `${n} ${n === 1 ? k.replace(/S$/, '') : k}`);
+    count.textContent = q ? parts.join(' · ') || 'NO MATCH' : '';
+  }
   Q.addPage('playback', {
     mount(root) {
+      find = Q.findBox('pfind', 'FIND: NUMBER, NAME OR TAG', applyFind);
+      find.setAttribute('aria-label', 'Find a look, overlay or effect');
+      find.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); find.value = ''; applyFind(); find.blur(); } });
       root.append(h('div', { class: 'pad playpage' }, h('div', { class: 'row tabs', id: 'pfilter' }), h('div', { class: 'boards', id: 'boards' })));
       clearInterval(timer); timer = setInterval(() => { if (Object.keys(next).length) refreshPreviews(); }, 500);
       addEventListener('resize', onResize);
@@ -642,6 +670,10 @@
       boardPointer = boardPressed = null; redrawAfterPress = false;
     },
     render() {
+      this.draw();
+      applyFind();
+    },
+    draw() {
       // One space: no ALL SPACES button, the board is that space.
       const single = Q.show.spaces.length === 1;
       if (single) filter = Q.show.spaces[0].id;
@@ -658,6 +690,7 @@
             if (id !== 'all') Q.setSpace(id, true, false); else Q.render();
             if (changed) Q.feedback(`PLAYBACK VIEW · ${l}`);
           } }, l)),
+        find, h('span', { class: 'count m', id: 'pfindn', role: 'status' }),
         h('span', { class: 'sp1' }),
         killButton(),
         Q.full ? h('span', { class: 'fullstat m' },
