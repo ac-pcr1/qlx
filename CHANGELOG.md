@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Docs
+- GDTF: rigger bench against the importer (`docs/design/gdtf-rigger-bench.md`, `tools/gdtf-bench`, outside the workspace).
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
