@@ -75,6 +75,28 @@ fn a_web_page_cannot_post_rosstalk_lines() {
 }
 
 #[test]
+fn a_dial_survives_looks_being_deleted() {
+    let s = start(|_| {});
+    let ctx = setup_ctx(&s);
+    let (_, r) = s.request_as("POST", "/api/command", Some(json!({ "cmd": { "op": "config", "section": "decks", "value": { "plus": { "name": "Plus", "model": "plus", "pages": [{ "name": "P1", "keys": {} }], "dials": ["interview", null, null, null] } } } })), ctx.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    // the sample's triggers name the look this deletes
+    let (_, r) = s.request_as("POST", "/api/command", Some(json!({ "cmd": { "op": "config", "section": "triggers", "value": {} } })), ctx);
+    assert_eq!(r["ok"], true, "{r}");
+    let d = |q: &str| s.request("GET", &format!("/api/deck/dial?deck=plus&dial=0{q}"), None).1;
+    let last = d("&step=-1");
+    assert_eq!(last["ok"], true, "{last}");
+    let id = last["look"].as_str().unwrap().to_string();
+    let (_, r) = s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": id, "confirm": true } })));
+    assert_eq!(r["ok"], true, "{r}");
+    let r = d("");
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(d("&step=1e30")["ok"], true);
+    assert_eq!(d("&step=1")["ok"], true);
+    s.close();
+}
+
+#[test]
 fn a_stuck_panel_does_not_hold_the_engine() {
     let s = start(|_| {});
     let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();

@@ -3862,10 +3862,11 @@ fn deck_dial(sh: &Shared, q: &HashMap<String, String>) -> Value {
     let live = sh.engine.lock().unwrap().status(None).get(&sp).and_then(|s| s["look"].as_str().map(String::from));
     let key = format!("{}:{i}", d["id"].as_str().unwrap_or(""));
     let mut pos_map = sh.dial_pos.lock().unwrap();
-    let mut pos = pos_map.get(&key).copied().unwrap_or_else(|| live.as_ref().and_then(|l| looks.iter().position(|x| x == l)).unwrap_or(0)) as i64;
+    // the kept place may be past the end: looks get deleted, archived or replaced under a dial
+    let mut pos = pos_map.get(&key).copied().filter(|p| *p < looks.len()).unwrap_or_else(|| live.as_ref().and_then(|l| looks.iter().position(|x| x == l)).unwrap_or(0)) as i64;
     if let Some(step) = q.get("step").filter(|s| !s.is_empty()) {
         let n = looks.len() as i64;
-        pos = (((pos + step.parse::<f64>().unwrap_or(0.0).trunc() as i64) % n) + n) % n;
+        pos = (pos + step.parse::<f64>().unwrap_or(0.0).trunc() as i64 % n).rem_euclid(n);
     }
     pos_map.insert(key, pos as usize);
     let id = looks[pos as usize].clone();
