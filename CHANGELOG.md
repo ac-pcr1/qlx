@@ -4,6 +4,10 @@
 
 ### EDIT and RUN structure (workflow review)
 - One open item. PLAYBACK, RUN > EDIT and FX open into the command bar; RECORD leaves the new look or overlay open. UPDATE names what it writes and is off when nothing is open.
+- RUN > PLAYBACK has FIND for looks, overlays, effects and recordings. What is on program, queued or running stays shown.
+- Screens keep their place when you switch away and back.
+- Long names and narrow windows no longer push row menus or RECORD off GROUPS, EDIT > PLAYBACK or TALENT.
+- Where a channel number repeats in a space, it shows as universe/address.
 - RECORD of a look or overlay stores only the programmer. It no longer copies in the open look's levels.
 - Level, colour, programmer, RECORD and UPDATE now sit beside the selection on STAGE and GROUPS as well as PROGRAMMER (HIDE folds them away). RUN STAGE is unchanged.
 - FX has one home, EDIT > FX. The FX tab on EDIT > PLAYBACK is gone; FIND, numbers, copy, label, delete, MORE FIELDS and SIZE moved over.
