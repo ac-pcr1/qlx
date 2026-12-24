@@ -235,6 +235,20 @@ fn autosave_of_a_long_named_show_does_not_replace_a_saved_copy() {
 }
 
 #[test]
+fn a_state_saved_with_the_clock_ahead_comes_back_settled() {
+    // The machine's clock was an hour fast when the look went up and is right again after the restart.
+    let show = super::load_show(sample()).show;
+    let t = 1_800_000_000_000.0;
+    let ahead = t + 3.6e6;
+    let mut a = super::LookEngine::with_now(show.clone(), Box::new(move || ahead));
+    for c in [json!({ "op": "fire", "look": "day", "fade": 3 }), json!({ "op": "gm", "space": "interview", "level": 70, "time": 2 }), json!({ "op": "overlay", "space": "interview", "overlay": "bg-red", "on": true })] { assert!(a.exec(&c).ok, "{c}"); }
+    let want = a.resolved(Some(ahead + 60_000.0));
+    let mut b = super::LookEngine::with_now(show, Box::new(move || t));
+    assert!(b.load_state(&a.state_json(), false));
+    assert_eq!(super::all_frames(&b.show, &b.resolved(Some(t))), super::all_frames(&a.show, &want));
+}
+
+#[test]
 fn save_on_a_copy_that_took_the_leaders_show_leaves_its_own_named_show_alone() {
     let port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let (pa, pb) = (port(), port());

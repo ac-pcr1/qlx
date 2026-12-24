@@ -120,6 +120,27 @@ fn space_of(v: &Value) -> SpaceRuntime {
     }
 }
 
+/// Every time in a space's state: when each layer started, and when it was released.
+fn times(rt: &mut SpaceRuntime) -> Vec<&mut f64> {
+    let mut t: Vec<&mut f64> = vec![];
+    t.extend(rt.base.iter_mut().map(|b| &mut b.at));
+    t.extend(rt.gm.iter_mut().chain(rt.fxgm.iter_mut()).map(|g| &mut g.at));
+    for i in rt.overlays.iter_mut() { t.push(&mut i.at); t.extend(i.rel.iter_mut()); }
+    for i in rt.bus.iter_mut() { t.push(&mut i.at); t.push(&mut i.anchor.at); t.extend(i.rel.iter_mut()); t.extend(i.let_go.iter_mut().map(|l| &mut l.0)); }
+    for p in rt.play.iter_mut() { t.push(&mut p.at); t.extend(p.rel.iter_mut().map(|r| &mut r.0)); t.extend(p.prev.iter_mut().map(|x| &mut x.1)); }
+    for l in [&mut rt.manual, &mut rt.programmer, &mut rt.parked] { t.extend(l.iter_mut().filter_map(|e| e.at.as_mut())); }
+    t
+}
+
+/// A saved state from after `now` (this machine's clock was fast then, or is behind at start): its fades would wait at
+/// their first frame until the clock got there. Move it back as a whole, far enough that every fade is over.
+fn settle_future(spaces: &mut HashMap<String, SpaceRuntime>, now: f64) {
+    const OVER_MS: f64 = 3_600_000.0;
+    let latest = spaces.values_mut().flat_map(times).map(|t| *t).fold(f64::NEG_INFINITY, f64::max);
+    if latest <= now { return; }
+    for t in spaces.values_mut().flat_map(times) { *t -= latest - now + OVER_MS; }
+}
+
 impl LookEngine {
     /// Node `state()`.
     pub fn state_json(&self) -> Value { runtime_json(&self.runtime) }
@@ -134,6 +155,7 @@ impl LookEngine {
         for id in self.show.spaces.keys() {
             next.insert(id.clone(), spaces.get(id).map(space_of).unwrap_or_default());
         }
+        if !force { settle_future(&mut next, self.now()); }
         self.runtime = Runtime { seq, spaces: next };
         // A restart with the clock behind the saved state (not set yet after a power cut): how long ago it was saved is
         // unknown, so its fades count as done (an hour old). Not on a copy of the leader, whose times are read again at
