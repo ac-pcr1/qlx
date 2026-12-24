@@ -490,7 +490,9 @@ impl PairRun {
             }
             if body.get("role").and_then(|r| r.as_str()) == Some("leader") { self.resolve_two_leaders(&mut c, body); }
         }
-        let mut out = json!({ "station": c.station, "node": c.node, "rank": c.rank, "term": c.term, "role": role_name(self.role()), "instance": c.instance, "stateSeq": self.env.state_seq(), "show": self.env.show_name() });
+        let mut out = json!({ "station": c.station, "node": c.node, "rank": c.rank, "term": c.term, "role": role_name(self.role()), "instance": c.instance, "stateSeq": self.env.state_seq() });
+        // Only a copy that is starting needs the name, and reading it locks the show: not on every call.
+        if self.role() == ROLE_SYNCING { out["show"] = json!(self.env.show_name()); }
         if self.role() == ROLE_LEADER {
             let keep = c.s.recent_keep_ms;
             let mut q = self.q.lock().unwrap();
@@ -863,13 +865,13 @@ mod order_tests {
     /// The engine of the leader hangs (its answers stop): its own calls must not keep the standby from taking over.
     #[test]
     fn a_leader_whose_engine_hangs_is_replaced() {
-        struct Hung(Arc<T>, Arc<Mutex<()>>);
+        struct Hung(Arc<Mutex<()>>);
         impl Env for Hung {
             fn now(&self) -> f64 { crate::util::now_ms() }
             fn log(&self, _t: &str, _d: Value) {}
             fn looks_tag(&self) -> String { "t".into() }
-            fn state_seq(&self) -> i64 { let _e = self.1.lock().unwrap(); 0 }
-            fn export_state(&self, _w: bool) -> Value { let _e = self.1.lock().unwrap(); json!({}) }
+            fn state_seq(&self) -> i64 { let _e = self.0.lock().unwrap(); 0 }
+            fn export_state(&self, _w: bool) -> Value { let _e = self.0.lock().unwrap(); json!({}) }
             fn import_state(&self, _s: &Value) {}
             fn exec(&self, _e: &Value) -> Value { json!({ "ok": true }) }
             fn on_role(&self, _r: &str, _p: Option<&str>, _w: &str) {}
@@ -885,7 +887,7 @@ mod order_tests {
         let (engine, bs) = (Arc::new(Mutex::new(())), Arc::new(Mutex::new(None::<Arc<PairRun>>)));
         let to_b = bs.clone();
         let a = PairRun::start(json!({ "node": "A", "pollMs": 50, "failoverMs": 500, "priorityOffset": 10, "peer": "x" }), "iA".into(), true,
-            Arc::new(Hung(Arc::default(), engine.clone())),
+            Arc::new(Hung(engine.clone())),
             Arc::new(L { sync: Box::new(move |x| { let b = to_b.lock().unwrap().clone(); b.map_or(Err("down".into()), |b| call(&b, x)) }), apply: none(), promote: none() }));
         let to_a = a.clone();
         let b = start("B", false, &Arc::new(T::default()), L { sync: Box::new(move |x| call(&to_a, x)), apply: none(), promote: none() });
