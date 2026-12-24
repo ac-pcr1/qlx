@@ -164,6 +164,10 @@ fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::new_with_config(ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(timeout)).build())
 }
 fn body_bytes(r: ureq::http::Response<ureq::Body>) -> Vec<u8> { r.into_body().with_config().limit(u64::MAX).read_to_vec().unwrap_or_default() }
+/// The whole body, or an error when the answer was cut short or timed out.
+fn whole_body(r: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, StoreError> {
+    r.into_body().with_config().limit(u64::MAX).read_to_vec().map_err(|e| StoreError { code: "NetworkError".into(), message: format!("answer cut short: {e}"), status: None })
+}
 fn body_text(r: ureq::http::Response<ureq::Body>) -> String { String::from_utf8_lossy(&body_bytes(r)).to_string() }
 fn expiry(s: &str) -> f64 {
     time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).map(|t| t.unix_timestamp() as f64 * 1000.0).unwrap_or(f64::INFINITY)
@@ -359,7 +363,7 @@ impl S3Store {
         loop {
             let mut q = vec![("list-type", "2"), ("prefix", prefix)];
             if let Some(t) = &token { q.push(("continuation-token", t.as_str())); }
-            let x = body_text(self.request("GET", "", &q, b"", &[], false)?);
+            let x = String::from_utf8_lossy(&whole_body(self.request("GET", "", &q, b"", &[], false)?)?).to_string();
             let mut rest = x.as_str();
             while let Some(i) = rest.find("<Contents>") {
                 let Some(j) = rest[i..].find("</Contents>") else { break };
@@ -373,7 +377,7 @@ impl S3Store {
         }
         Ok(out)
     }
-    pub fn get(&self, key: &str) -> Result<Vec<u8>, StoreError> { Ok(body_bytes(self.request("GET", key, &[], b"", &[], false)?)) }
+    pub fn get(&self, key: &str) -> Result<Vec<u8>, StoreError> { whole_body(self.request("GET", key, &[], b"", &[], false)?) }
     pub fn put(&self, key: &str, body: &[u8]) -> Result<(), StoreError> {
         let ct = if key.ends_with(".json") { "application/json" } else { "application/octet-stream" };
         self.request("PUT", key, &[], body, &[("content-type", ct)], false).map(|r| { let _ = body_bytes(r); })
@@ -638,7 +642,7 @@ mod tests {
     use std::net::TcpListener;
 
     #[derive(Default)]
-    struct Bucket { objects: BTreeMap<String, (Vec<u8>, f64)>, puts: usize, dels: usize, bad_auth: usize, fail_puts: bool }
+    struct Bucket { objects: BTreeMap<String, (Vec<u8>, f64)>, puts: usize, dels: usize, bad_auth: usize, fail_puts: bool, cut: bool }
 
     fn stub() -> (String, Arc<Mutex<Bucket>>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -687,7 +691,7 @@ mod tests {
                         _ => (400, "text/plain", vec![]),
                     };
                     let _ = write!(s, "HTTP/1.1 {code} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", out.len());
-                    let _ = s.write_all(&out);
+                    let _ = s.write_all(if g.cut { &out[..out.len() / 2] } else { &out });
                 });
             }
         });
@@ -738,6 +742,17 @@ mod tests {
         assert_eq!(s.status()["mode"], "sync");
         assert_eq!(s.status()["pending"], 0);
         assert_eq!(s.status()["bucket"], "bkt");
+    }
+
+    #[test]
+    fn a_bucket_answer_cut_short_is_an_error_not_an_empty_show() {
+        let (url, bucket) = stub();
+        bucket.lock().unwrap().objects.insert("env1/kgo/show.qlx.json".into(), (b"{\"from\":\"bucket\"}".to_vec(), 1_700_000_000_000.0));
+        bucket.lock().unwrap().cut = true;
+        let s = mk(&url, &tmpdir("cut"));
+        let c = s.client.as_ref().unwrap();
+        assert!(c.get("env1/kgo/show.qlx.json").is_err());
+        assert!(c.list("env1/kgo/").is_err(), "not an empty bucket: that would upload a new empty show over the real one");
     }
 
     #[test]
