@@ -39,7 +39,7 @@ Deferred (not blockers, AC Dec 15; keep qlx-dev for anything that needs one):
 - [ ] 0.1 Re-run the route diff on the day (`grep` each server's `"GET /api/..."` arms); anything Node has that Rust lacks is listed above or added.
 - [ ] 0.2 CI on qlx main is green (`ci.yml`: rust, versions, windows, windows-installer). [V] last seen green on 1342cc6; recheck. Latest main is f330115 and CI there is unchecked.
 - [ ] 0.3 `cargo test` locally: `two_copies_pair_forward_hand_over_and_fail_over` is flaky in CI; rerun once, note result. [?]
-- [ ] 0.4 Version: Rust says `0.7.1` on `/api/about`; qlx-dev is 0.6.0. Same panel Base URL contract.
+- [ ] 0.4 Version: Rust says `0.8.0` on `/api/about`; qlx-dev is 0.6.0. Same panel Base URL contract.
 
 ## 1. Build and start one Rust copy on STUDIO
 
