@@ -188,6 +188,14 @@ test('the show chip follows a renamed show', async T => {
 });
 
 // ---------- EDIT ----------
+test('recordings: SAVE from the leave question saves and leaves', async T => {
+  await T.open('edit', 'recordings');
+  await press($('[data-recording="r1"]')); await sleep(100);
+  fill($('#recpage input[aria-label="name"]'), 'Renamed');
+  QLX.go('groups'); await sleep(50); await answer('SAVE'); await sleep(900);
+  must((await T.doc()).recordings.r1.name === 'Renamed', 'not saved');
+  must(QLX.page === 'groups', `saved, then stayed with "${$('#cmdres').innerText}"`);
+}, { edit: d => { d.recordings = { r1: { name: 'Clip', space: 'interview', number: 1 } }; } });
 test('effect editor: another space asks about unsaved edits', async T => {
   await T.open('edit', 'bus');
   await press($('.busitem[data-effect="bg-wipe"]')); await sleep(200);

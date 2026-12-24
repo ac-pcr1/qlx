@@ -32,11 +32,11 @@
     return true;
   }
   async function save() {
-    if (draft.out !== undefined && draft.out <= (draft.in ?? 0)) { message = 'OUT MUST BE AFTER IN'; remount(); return false; }
-    if (!String(draft.name || '').trim()) { message = 'IT NEEDS A NAME'; remount(); return false; }
+    if (draft.out !== undefined && draft.out <= (draft.in ?? 0)) { message = 'OUT MUST BE AFTER IN'; remount(); return { ok: false }; }
+    if (!String(draft.name || '').trim()) { message = 'IT NEEDS A NAME'; remount(); return { ok: false }; }
     const ok = await send(draft);
     if (ok) { dirty = false; draft = null; await loadDoc(); } else remount();
-    return ok;
+    return { ok }; // Q.watchForm reads .ok
   }
   async function remove() {
     if (!await Q.confirm(`Delete recording ${up(saved()[selected]?.name || selected)}? (UNDO brings it back)`, 'DELETE', true)) return;
