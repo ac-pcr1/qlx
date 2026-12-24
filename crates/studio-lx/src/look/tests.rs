@@ -256,6 +256,67 @@ fn gm_and_safe() {
     assert!((e.space("interview")["work"]["intensity"] - 100.0).abs() < 0.01);
 }
 
+#[test]
+fn a_take_fades_from_manual_levels_instead_of_dropping_them() {
+    let (clock, mut e) = { let c = Clock::new(); let e = c.engine(load_sample()); (c, e) };
+    let level = |e: &LookEngine| e.space("interview")["back-l"]["intensity"];
+    let set = |e: &mut LookEngine, layer: &str| {
+        let r = e.exec(&json!({ "op": "set", "space": "interview", "layer": layer, "targets": ["fix:back-l"], "values": { "intensity": 80 } }));
+        assert!(r.ok, "{}", r.message);
+    };
+    // over a dark stage: the take must start from the 80 on stage, not from 0
+    set(&mut e, "manual");
+    assert!((level(&e) - 80.0).abs() < 0.01);
+    e.exec(&json!({ "op": "fire", "look": "day", "fade": 4 }));
+    assert!((level(&e) - 80.0).abs() < 0.01, "first frame of the take: {}", level(&e));
+    clock.at(2000.0);
+    assert!((level(&e) - 75.0).abs() < 0.01, "half way to 70: {}", level(&e));
+    clock.at(10_000.0);
+    assert!((level(&e) - 70.0).abs() < 0.01);
+    // RELEASE fades both hand layers out with the look
+    set(&mut e, "manual");
+    set(&mut e, "programmer");
+    e.exec(&json!({ "op": "release", "space": "interview" }));
+    assert!((level(&e) - 80.0).abs() < 0.01, "first frame of the release: {}", level(&e));
+    clock.at(60_000.0);
+    assert!(level(&e).abs() < 0.01);
+    // on air the programmer is not on stage, so it is not what the release fades from
+    e.exec(&json!({ "op": "onair", "space": "interview", "on": true }));
+    set(&mut e, "programmer");
+    e.exec(&json!({ "op": "release", "space": "interview" }));
+    assert!(level(&e).abs() < 0.01);
+}
+
+#[test]
+fn talent_trims_leave_with_the_fade() {
+    for op in ["fire", "back", "release"] {
+        let clock = Clock::new();
+        let mut e = clock.engine(load_sample());
+        e.exec(&json!({ "op": "fire", "look": "night", "fade": 0 }));
+        e.exec(&json!({ "op": "fire", "look": "day", "fade": 0 }));
+        let plain = dmx(&e, "interview", 6);
+        assert!(e.exec(&json!({ "op": "talent", "space": "interview", "position": "desk_a", "person": "jane" })).ok);
+        let before = dmx(&e, "interview", 6);
+        assert_ne!(before, plain);
+        e.exec(&json!({ "op": op, "look": "night", "space": "interview", "fade": 4 }));
+        assert_eq!(dmx(&e, "interview", 6), before, "{op}: first frame");
+        assert!(e.runtime.spaces["interview"].talent_assign.is_empty());
+    }
+}
+
+#[test]
+fn an_overlay_let_go_by_a_take_fades_the_same_on_the_other_copy() {
+    let clock = Clock::new();
+    let mut a = clock.engine(load_sample());
+    a.exec(&json!({ "op": "overlay", "overlay": "bg-red", "on": true }));
+    clock.at(20_000.0);
+    a.exec(&json!({ "op": "fire", "look": "day", "fade": 30 }));
+    clock.at(30_000.0);
+    let mut b = clock.engine(load_sample());
+    assert!(b.load_state(&a.state_json(), true));
+    assert_eq!(dmx(&b, "interview", 6), dmx(&a, "interview", 6));
+}
+
 // silence unused imports in some rustc versions
 #[allow(dead_code)]
 fn _keep() {

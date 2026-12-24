@@ -413,7 +413,7 @@ pub fn layer_out_done(e: &LayerEntry, now: f64) -> bool {
     e.out && progress(now, e.at.unwrap_or(0.0), e.t.map_or(0.0, |t| t.longest()), 0.0) >= 1.0
 }
 
-fn apply_layer(show: &Show, st: &mut SpaceState, entries: &[LayerEntry], now: f64) {
+pub(super) fn apply_layer(show: &Show, st: &mut SpaceState, entries: &[LayerEntry], now: f64) {
     for e in entries {
         if e.out {
             if layer_out_done(e, now) {
