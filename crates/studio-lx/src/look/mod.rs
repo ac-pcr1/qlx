@@ -116,3 +116,5 @@ mod server_tests;
 mod cli_corpus_tests;
 #[cfg(test)]
 mod accounts_tests;
+#[cfg(test)]
+mod show_files_tests;

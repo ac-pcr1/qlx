@@ -621,7 +621,7 @@ pub fn load_show(mut raw: Value) -> ShowLoad {
                 arr.iter()
                     .filter_map(|pt| {
                         let a = pt.as_array()?;
-                        Some((a[0].as_f64()?, a[1].as_f64()?))
+                        Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
                     })
                     .collect(),
             ),
