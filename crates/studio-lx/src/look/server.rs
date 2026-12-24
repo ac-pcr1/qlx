@@ -3571,11 +3571,13 @@ impl super::peer::Env for ServerEnv {
                 let before = sh.doc.lock().unwrap().clone();
                 sh.files.snapshot(&before, "pair copy", false, None);
                 let r = replace_doc(sh, looks.clone(), "PAIR COPY");
+                // Not under the pair lock: the log below takes the engine, and TEST FAILOVER holds the engine and takes the pair.
+                let pair = sh.pair.lock().unwrap().clone();
                 if r["ok"] == true {
                     let seq = *sh.show_seq.lock().unwrap();
                     *sh.doc_tag.lock().unwrap() = (seq, tag.to_string());
-                    if let Some(p) = sh.pair.lock().unwrap().as_ref() { *p.copy_error.lock().unwrap() = None; }
-                } else if let Some(p) = sh.pair.lock().unwrap().as_ref() {
+                    if let Some(p) = &pair { *p.copy_error.lock().unwrap() = None; }
+                } else if let Some(p) = &pair {
                     let m = r["message"].as_str().unwrap_or("").to_string();
                     let changed = p.copy_error.lock().unwrap().as_deref() != Some(m.as_str());
                     if changed { *p.copy_error.lock().unwrap() = Some(m.clone()); self.log("error", json!({ "message": format!("SHOW COPY {m}") })); }

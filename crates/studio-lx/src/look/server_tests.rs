@@ -1652,3 +1652,35 @@ fn a_cut_link_keeps_the_leader_with_a_target_priority_above_the_show() { cut_lin
 /// The leader sends below the show's priority: it is still the leader.
 #[test]
 fn a_cut_link_keeps_the_leader_with_a_target_priority_below_the_show() { cut_link_with_target_priority(40); }
+
+#[test]
+fn a_failing_show_copy_does_not_lock_up_against_test_failover() {
+    use std::io::{Read, Write};
+    // a leader whose show this copy refuses, with a new reason each time
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let peer = l.local_addr().unwrap().port();
+    std::thread::spawn(move || for (n, c) in l.incoming().enumerate() {
+        let Ok(mut c) = c else { continue };
+        c.set_read_timeout(Some(std::time::Duration::from_millis(30))).ok();
+        let mut b = vec![];
+        let _ = c.read_to_end(&mut b);
+        let body = json!({ "station": "qlx", "node": "A", "rank": 1, "role": "leader", "term": 1, "instance": "x",
+            "snapshot": { "tag": format!("t{n}"), "looks": { "spaces": { format!("s{n}"): { "name": "S", "universes": { "0": {} } } } } } }).to_string();
+        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let mut o = LookServerOpts::for_tests(sample_copy());
+    o.port = free_port();
+    o.setup_pin = Some("1234".into());
+    o.pair_cli = json!({ "node": "B", "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 3000, "pollMs": 50 });
+    let b = std::sync::Arc::new(start_look_server(o).expect("start"));
+    let ctx = super::server::ReqCtx { setup: Some(b.unlock_setup("1234").unwrap()), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    wait_for("the copy fails", || b.request("GET", "/api/pair", None).1["copyError"].is_string());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let b2 = b.clone();
+    std::thread::spawn(move || {
+        let t = std::time::Instant::now();
+        while t.elapsed().as_secs() < 4 { b2.request_as("POST", "/api/pair/failtest", Some(json!({})), ctx.clone()); }
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(20)).expect("locked up");
+}
