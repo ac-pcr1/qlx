@@ -10,7 +10,7 @@ Three layers, each answers a different question.
 
 ## RESTORE PART
 
-HISTORY row, BACKUPS row and SHOW > RESTORE PART… (a file) read a copy without opening it. Tick parts, MERGE or REPLACE each, untick single items, then APPLY. The live show goes to HISTORY first (`before part restore …`); UNDO steps back one apply. A result the show checker refuses (patch overlap, a look or group pointing at something missing) is not applied: tick the part it points at too. Design: `docs/design/part-restore.md`. API: `POST /api/part/read`, `/review`, `/apply` (Setup).
+HISTORY row, BACKUPS row and SHOW > RESTORE PART… (a file) read a copy without opening it. Tick parts, MERGE or REPLACE each, untick single items, then APPLY. The live show goes to HISTORY first (`before part restore …`); UNDO steps back one apply. A result the show checker refuses (patch overlap, a look or group pointing at something missing) is not applied: tick the part it points at too. KEEP BOTH (RENAME) keeps the live item and brings the source copy in under a free id (looks, overlays, FX, palettes). ADD NEEDED ticks the parts the picked ones point at. SHOW > EXPORT PART… writes chosen parts of the live show to a show file. Design: `docs/design/part-restore.md`. API: `POST /api/part/read`, `/review`, `/apply`, `GET /api/part/export` (Setup).
 
 ## BACKUPS
 

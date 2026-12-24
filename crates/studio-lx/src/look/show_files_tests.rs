@@ -354,6 +354,11 @@ fn a_restore_that_leaves_a_missing_reference_or_a_patch_overlap_is_refused() {
     let r2 = part(&s, &ctx, "/api/part/read", json!({ "from": "file", "name": "old.qlx.json", "data": b64(&src2) }));
     let a2 = part(&s, &ctx, "/api/part/apply", json!({ "id": r2["id"], "parts": [{ "section": "fixtures" }] }));
     assert_eq!(a2["ok"], false, "{a2}");
+    let hint = a2["review"]["hints"][0].as_str().unwrap_or("");
+    assert!(hint.starts_with("CLASH FIRST FREE U"), "a free gap is named: {a2}");
+    // Looks alone point at groups and fixtures the source has: both are offered.
+    let rn = part(&s, &ctx, "/api/part/review", json!({ "id": r2["id"], "parts": [{ "section": "looks" }] }));
+    assert!(rn["review"]["needs"].as_array().unwrap().iter().any(|x| x == "fixtures"), "{rn}");
     assert_eq!(s.request("GET", "/api/show", None).1, before, "nothing changed");
     // A newer file version and a locked Setup are refused.
     let mut v2 = other("New");
@@ -374,5 +379,21 @@ fn a_history_copy_is_a_source() {
         assert_eq!(r["ok"], true, "{r}");
     }
     assert_eq!(part(&s, &ctx, "/api/part/read", json!({ "from": "history", "file": "../x.qlx.json" }))["ok"], false);
+    s.close();
+}
+
+#[test]
+fn a_part_export_restores_into_another_show() {
+    let d = tmp("part-export");
+    let (s, ctx) = server(&d.join("show.qlx.json"));
+    let (_, e) = s.request_as("GET", "/api/part/export?parts=looks,presets", None, ctx.clone());
+    let body = e["download"]["body"].as_str().expect("download").to_string();
+    assert!(e["download"]["name"].as_str().unwrap().contains("-part-looks-presets-"));
+    let exp: Value = serde_json::from_str(&body).unwrap();
+    assert!(exp.get("fixtures").is_none());
+    let r = part(&s, &ctx, "/api/part/read", json!({ "from": "file", "name": "p.qlx.json", "data": crate::util::b64_encode(body.as_bytes()) }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["sections"]["fixtures"]["source"] == 0 && r["sections"]["looks"]["same"].as_u64().unwrap() > 0, "{r}");
+    assert_eq!(s.request("GET", "/api/part/export?parts=looks", None).1["setup"], false, "Setup PIN needed");
     s.close();
 }

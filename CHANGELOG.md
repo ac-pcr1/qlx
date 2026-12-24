@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Show files
-- **RESTORE PART**: bring only chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks) from a HISTORY copy, a backup or a show file into the live show. MERGE or REPLACE per part, untick single items, review, APPLY. Copy to HISTORY first, UNDO steps back. CLI: `RESTORE parts FROM HISTORY n`. Design: `docs/design/part-restore.md`.
+- **RESTORE PART**: bring only chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks) from a HISTORY copy, a backup or a show file into the live show. MERGE or REPLACE per part, untick single items, review, APPLY. Copy to HISTORY first, UNDO steps back. KEEP BOTH (RENAME) on collisions, ADD NEEDED parts, first free address named on a patch overlap, EXPORT PART. CLI: `RESTORE parts FROM HISTORY n`, `EXPORT PART parts`. Design: `docs/design/part-restore.md`.
 
 ### EDIT layout (design pass)
 - PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.

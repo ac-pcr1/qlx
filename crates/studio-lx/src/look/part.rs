@@ -8,9 +8,14 @@ use super::import::{js_normalize, SECTIONS};
 
 /// One section of a restore. `replace`: the section becomes the source's (live-only items go). Otherwise source items
 /// are added or updated and live-only items stay. `live_wins`: an id in both keeps the live item. `skip`: ids left
-/// exactly as live has them (a source item is not brought in, a live-only item is not removed).
+/// exactly as live has them (a source item is not brought in, a live-only item is not removed). `rename` (MERGE of
+/// looks, overlays, FX, palettes): an id in both with different content keeps the live item and the source item comes in
+/// under a free id; items brought in that point at the old id are pointed at the new one.
 #[derive(Clone, Debug, Default)]
-pub struct Part { pub section: String, pub replace: bool, pub live_wins: bool, pub skip: Vec<String> }
+pub struct Part { pub section: String, pub replace: bool, pub live_wins: bool, pub rename: bool, pub skip: Vec<String> }
+
+/// Sections whose items can be renamed on a collision, and the key other items use to point at them.
+const RENAMEABLE: [(&str, &str); 4] = [("looks", "look"), ("overlays", "overlay"), ("effects", "fx"), ("presets", "preset")];
 
 pub fn parse_parts(v: &Value) -> Result<Vec<Part>, String> {
     let Some(a) = v.as_array() else { return Err("NO PARTS PICKED".into()) };
@@ -23,6 +28,7 @@ pub fn parse_parts(v: &Value) -> Result<Vec<Part>, String> {
             section: s.into(),
             replace: p["mode"].as_str() == Some("replace"),
             live_wins: p["conflict"].as_str() == Some("live"),
+            rename: p["conflict"].as_str() == Some("rename"),
             skip: p["skip"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).take(5000).map(String::from).collect()).unwrap_or_default(),
         });
     }
@@ -52,10 +58,26 @@ fn put(sect: &str, into: &mut Value, id: &str, v: Value) {
     }
 }
 
+fn same_but_number(a: &Value, b: &Value) -> bool {
+    let strip = |v: &Value| { let mut v = v.clone(); if let Some(m) = v.as_object_mut() { m.remove("number"); } v };
+    strip(a) == strip(b)
+}
+
+/// In `v`, every `"<key>": "<old>"` becomes `"<new>"` (a pointer from one item to another by id).
+fn repoint(v: &mut Value, key: &str, old: &str, new: &str) {
+    match v {
+        Value::Object(m) => for (k, x) in m.iter_mut() { if k == key && x.as_str() == Some(old) { *x = json!(new); } else { repoint(x, key, old, new); } },
+        Value::Array(a) => for x in a { repoint(x, key, old, new); },
+        _ => {}
+    }
+}
+
 /// The document after the parts are applied. Sections not named are untouched; so is everything outside `SECTIONS`
 /// (name, output, version).
 pub fn apply_parts(cur: &Value, src: &Value, parts: &[Part]) -> Value {
     let mut next = cur.clone();
+    let mut renames: Vec<(String, String, String)> = vec![]; // (pointer key, old id, new id)
+    let mut incoming: Vec<(String, String)> = vec![]; // items brought in by MERGE
     for p in parts {
         let s = p.section.as_str();
         let live = items(s, &cur[s]);
@@ -69,6 +91,7 @@ pub fn apply_parts(cur: &Value, src: &Value, parts: &[Part]) -> Value {
                 match (keep_live, live_has) { (true, Some((_, lv))) => put(s, &mut out, id, lv.clone()), (true, None) => {}, _ => put(s, &mut out, id, v.clone()) }
             }
             for (id, lv) in &live { if p.skip.contains(id) && !from.iter().any(|(f, _)| f == id) { put(s, &mut out, id, lv.clone()); } }
+            for (id, _) in &from { if !p.skip.contains(id) { incoming.push((s.to_string(), id.clone())); } }
             next[s] = out;
         } else {
             if !next[s].is_object() { next[s] = if s == "triggers" { json!({ "gpi": {}, "rosstalk": {}, "closures": {} }) } else { json!({}) }; }
@@ -77,10 +100,29 @@ pub fn apply_parts(cur: &Value, src: &Value, parts: &[Part]) -> Value {
                 if p.live_wins && live.iter().any(|(l, _)| l == id) { continue; }
                 let old = live.iter().find(|(l, _)| l == id).map(|(_, v)| v);
                 let mut v = v.clone();
+                let mut id = id.clone();
+                let mut renamed = false;
+                if let (true, Some(o), Some((_, key))) = (p.rename, old, RENAMEABLE.iter().find(|(sec, _)| *sec == s)) {
+                    if !same_but_number(o, &v) {
+                        let free = |c: &String| !live.iter().any(|(l, _)| l == c) && !from.iter().any(|(f, _)| f == c) && !next[s].get(c.as_str()).is_some();
+                        let new = (2..).map(|n| format!("{id}-{n}")).find(free).unwrap();
+                        renames.push((key.to_string(), id.clone(), new.clone()));
+                        if let Some(m) = v.as_object_mut() { m.remove("number"); if let Some(n) = m.get_mut("name") { if let Some(t) = n.as_str() { *n = json!(format!("{t} (2)")); } } }
+                        id = new;
+                        renamed = true;
+                    }
+                }
+                let id = &id;
                 // Same space and no number in the source: keep the live number, as import does.
-                if matches!(s, "looks" | "overlays" | "effects") && v.is_object() && v["number"].is_null() { if let Some(o) = old { if !o["number"].is_null() && o["space"] == v["space"] { v["number"] = o["number"].clone(); } } }
+                if !renamed && matches!(s, "looks" | "overlays" | "effects") && v.is_object() && v["number"].is_null() { if let Some(o) = old { if !o["number"].is_null() && o["space"] == v["space"] { v["number"] = o["number"].clone(); } } }
+                incoming.push((s.to_string(), id.clone()));
                 put(s, &mut next[s], id, v);
             }
+        }
+    }
+    for (key, old, new) in &renames {
+        for (sec, id) in &incoming {
+            if let Some(v) = if sec == "triggers" { let (k, n) = id.split_once(' ').unwrap_or((id, "")); next[sec.as_str()].get_mut(k).and_then(|t| t.get_mut(n)) } else { next[sec.as_str()].get_mut(id.as_str()) } { repoint(v, key, old, new); }
         }
     }
     js_normalize(next)
@@ -112,6 +154,78 @@ pub fn overview(cur: &Value, src: &Value) -> Value {
     Value::Object(out)
 }
 
+
+/// What each section points at.
+const DEPENDS: [(&str, &[&str]); 11] = [
+    ("spaces", &[]), ("profiles", &[]), ("fixtures", &["spaces", "profiles"]), ("groups", &["fixtures"]),
+    ("presets", &["fixtures", "groups"]), ("looks", &["fixtures", "groups", "presets"]), ("overlays", &["fixtures", "groups", "presets"]),
+    ("effects", &["fixtures", "groups"]), ("triggers", &["looks", "overlays", "effects"]),
+    ("kiosks", &["groups", "fixtures", "presets", "looks", "overlays", "effects"]), ("decks", &["looks", "triggers"]),
+];
+
+/// Sections the source has that the picked parts depend on (all the way down) and that are not picked.
+pub fn needs(parts: &[Part], src: &Value) -> Vec<String> {
+    let mut want: Vec<&str> = parts.iter().map(|p| p.section.as_str()).collect();
+    let mut i = 0;
+    while i < want.len() {
+        if let Some((_, d)) = DEPENDS.iter().find(|(s, _)| *s == want[i]) { for x in *d { if !want.contains(x) { want.push(x); } } }
+        i += 1;
+    }
+    SECTIONS.iter().filter(|s| want.contains(s) && !parts.iter().any(|p| p.section == **s) && src[**s].as_object().map_or(false, |m| !m.is_empty())).map(|s| s.to_string()).collect()
+}
+
+fn footprint_of(doc: &Value, profile: &str, mode: &str) -> u16 {
+    let m = &doc["profiles"][profile]["modes"][mode];
+    if let Some(n) = m["footprint"].as_u64() { return n as u16; }
+    let ch = |v: &Value| v.as_u64().unwrap_or(1);
+    if let Some(slots) = m["slots"].as_array().filter(|a| !a.is_empty()) {
+        return slots.iter().map(|x| if x["bits"].as_u64() == Some(16) { x["fine"].as_u64().unwrap_or(ch(&x["ch"]) + 1) } else { ch(&x["ch"]) }).max().unwrap_or(1).max(1) as u16;
+    }
+    if let Some(ps) = m["params"].as_array() { return ps.iter().map(|p| ch(&p[1]) + if p[2].as_u64() == Some(2) { 1 } else { 0 }).max().unwrap_or(1).max(1) as u16; }
+    1
+}
+
+/// For each fixture the show checker refuses for an address overlap: the first free address where it would fit,
+/// same universe from its address, then the space's other universes (as `patchfit.js` `nextFree`).
+pub fn hints(next: &Value) -> Vec<String> {
+    let r = super::show::load_show(next.clone());
+    let mut occ: std::collections::HashSet<(u16, u16)> = std::collections::HashSet::new();
+    for f in r.show.fixtures.values() {
+        let w = f.mode.footprint.max(1);
+        for (u, a) in std::iter::once((f.universe, f.address)).chain(f.also.iter().copied()) { for i in a..a.saturating_add(w) { occ.insert((u, i)); } }
+    }
+    let mut out = vec![];
+    for e in &r.errors {
+        let Some(rest) = e.strip_prefix("Fixture ") else { continue };
+        let Some((id, tail)) = rest.split_once(' ') else { continue };
+        if !tail.contains("overlaps") { continue; }
+        let f = &next["fixtures"][id];
+        let w = footprint_of(next, f["profile"].as_str().unwrap_or(""), f["mode"].as_str().unwrap_or("")).max(1);
+        let space = f["space"].as_str().unwrap_or("");
+        let mut unis: Vec<u16> = r.show.spaces.get(space).map(|s| s.universes.keys().copied().collect()).unwrap_or_default();
+        unis.sort();
+        let from_u = f["universe"].as_u64().unwrap_or(0) as u16;
+        let from_a = f["address"].as_u64().unwrap_or(1).max(1) as u16;
+        let start = unis.iter().position(|u| *u == from_u).unwrap_or(0);
+        unis.rotate_left(start);
+        let fits = |u: u16, a: u16| (a..a + w).all(|i| !occ.contains(&(u, i)));
+        let mut found = None;
+        'outer: for (n, u) in unis.iter().enumerate() {
+            let first = if n == 0 { from_a } else { 1 };
+            for a in (first..=512u16.saturating_sub(w - 1)).chain(if n == 0 && first > 1 { 1..first } else { 1..1 }) { if a + w - 1 <= 512 && fits(*u, a) { found = Some((*u, a)); break 'outer; } }
+        }
+        out.push(match found { Some((u, a)) => format!("{} FIRST FREE U{u}/{a:03}{}", id.to_uppercase(), if w > 1 { format!("–{:03}", a + w - 1) } else { String::new() }), None => format!("{} NO FREE ADDRESS IN ITS SPACE", id.to_uppercase()) });
+    }
+    out
+}
+
+/// A part file: the live show's chosen sections alone, in a show file `check_source` and RESTORE PART read.
+pub fn export(cur: &Value, sections: &[String]) -> Value {
+    let mut d = json!({ "_about": format!("PART EXPORT OF {}: {}", qlx_cli::util::js_str(&cur["name"]).to_uppercase(), sections.join(", ").to_uppercase()), "qlx": 1, "name": cur["name"] });
+    for s in SECTIONS { if sections.iter().any(|x| x == s) { d[s] = cur[s].clone(); } }
+    d
+}
+
 /// Refuse a source this build cannot read: not an object, or a newer `qlx` version.
 pub fn check_source(src: &Value) -> Result<(), String> {
     if !src.is_object() { return Err("NOT A QLX SHOW".into()); }
@@ -128,7 +242,7 @@ mod tests {
         for f in fixtures { d["fixtures"][*f] = json!({ "space": "main", "address": 1 }); }
         d
     }
-    fn part(s: &str, replace: bool, live_wins: bool, skip: &[&str]) -> Part { Part { section: s.into(), replace, live_wins, skip: skip.iter().map(|s| s.to_string()).collect() } }
+    fn part(s: &str, replace: bool, live_wins: bool, skip: &[&str]) -> Part { Part { section: s.into(), replace, live_wins, rename: false, skip: skip.iter().map(|s| s.to_string()).collect() } }
 
     #[test]
     fn merge_keeps_live_only_and_updates_the_rest() {
@@ -193,6 +307,42 @@ mod tests {
         assert!(parse_parts(&json!([])).is_err());
         assert!(parse_parts(&json!([{ "section": "accounts" }])).is_err());
         assert!(parse_parts(&json!([{ "section": "looks" }, { "section": "looks" }])).is_err());
+    }
+
+    #[test]
+    fn rename_keeps_both_and_points_the_brought_in_items_at_the_new_id() {
+        let cur = doc(&[("a", 1)], &[]);
+        let mut src = doc(&[("a", 2), ("b", 2)], &[]);
+        src["triggers"]["gpi"]["1"] = json!({ "op": "fire", "look": "a" });
+        src["triggers"]["gpi"]["2"] = json!({ "op": "fire", "look": "b" });
+        let mut l = part("looks", false, false, &[]);
+        l.rename = true;
+        let n = apply_parts(&cur, &src, &[l, part("triggers", false, false, &[])]);
+        assert_eq!(n["looks"]["a"]["level"], 1, "live kept");
+        assert_eq!(n["looks"]["a-2"]["level"], 2, "source copy under a free id");
+        assert!(n["looks"]["a-2"].get("number").is_none(), "number is given fresh");
+        assert_eq!(n["triggers"]["gpi"]["1"]["look"], "a-2");
+        assert_eq!(n["triggers"]["gpi"]["2"]["look"], "b", "not renamed, not touched");
+        // identical content is no collision
+        let same = apply_parts(&cur, &doc(&[("a", 1)], &[]), &[{ let mut p = part("looks", false, false, &[]); p.rename = true; p }]);
+        assert!(same["looks"].get("a-2").is_none());
+    }
+
+    #[test]
+    fn needs_lists_unpicked_sections_the_source_has() {
+        let mut src = doc(&[("a", 1)], &["f1"]);
+        src["groups"]["g"] = json!({ "members": ["f1"] });
+        let n = needs(&[part("looks", false, false, &[])], &src);
+        assert_eq!(n, vec!["fixtures", "groups"], "fixtures and groups are in the source; presets, spaces are empty there");
+        assert!(needs(&[part("fixtures", false, false, &[]), part("groups", false, false, &[]), part("looks", false, false, &[])], &src).is_empty());
+    }
+
+    #[test]
+    fn a_part_export_is_a_source_with_only_those_sections() {
+        let d = doc(&[("a", 1)], &["f1"]);
+        let e = export(&d, &["looks".to_string()]);
+        assert!(check_source(&e).is_ok());
+        assert!(e.get("fixtures").is_none() && e["looks"]["a"].is_object());
     }
 
     #[test]

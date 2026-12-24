@@ -1978,6 +1978,7 @@
         h('button', { class: 'act' + (opening ? ' sel' : ''), 'data-fileop': 'open', disabled: opening, title: 'Open a QLX show file (.qlx.json) as the live show. Preview, then OPEN. Current show copied to HISTORY.', onclick: pickOpenShow }, 'OPEN SHOW…'),
         h('button', { class: 'act', 'data-fileop': 'import', title: 'Another console\'s export (Eos, grandMA) or a fixture file. Review, then APPLY.', onclick: openImport }, 'IMPORT…'),
         h('button', { class: 'act', 'data-fileop': 'part', title: 'Bring chosen parts (patch, looks, palettes…) from a show file into the live show. Review, then APPLY. Current show copied to HISTORY.', onclick: () => Q.part?.open({ from: 'file' }) }, 'RESTORE PART…'),
+        h('button', { class: 'act', 'data-fileop': 'exportpart', title: 'Write chosen parts of the live show to a show file', onclick: () => Q.part?.exportPart() }, 'EXPORT PART…'),
         h('button', { class: 'act', 'data-fileop': 'export', title: 'Show file to this computer', onclick: openExport }, 'EXPORT…'),
         h('button', { class: 'act on', title: 'Save where the show is saved (its name in the shows folder). Ctrl+S', onclick: () => Q.saveShow() }, 'SAVE'),
         h('button', { class: 'act', title: 'Name and place: shows folder, a location or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),

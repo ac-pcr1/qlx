@@ -1292,7 +1292,9 @@ fn part_next(sh: &Shared, b: &Value) -> Result<(Value, Value, String, Value), Va
     let parts = super::part::parse_parts(&b["parts"]).map_err(|e| fail(&e))?;
     let cur = sh.doc.lock().unwrap().clone();
     let next = super::part::apply_parts(&cur, &st.imp.show, &parts);
-    let review = super::import::review(&cur, &next);
+    let mut review = super::import::review(&cur, &next);
+    review["needs"] = json!(super::part::needs(&parts, &st.imp.show));
+    if review["errors"].as_array().map_or(false, |e| e.iter().any(|x| x.as_str().map_or(false, |x| x.contains("overlaps")))) { review["hints"] = json!(super::part::hints(&next)); }
     Ok((cur, next, st.name, review))
 }
 
@@ -2510,6 +2512,14 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/part/review" => {
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
             (200, match part_next(sh, &body) { Ok((_, _, _, review)) => json!({ "ok": true, "review": review }), Err(e) => e })
+        }
+        "GET /api/part/export" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            let sections: Vec<String> = q.get("parts").map(|p| p.split(',').filter(|s| super::import::SECTIONS.contains(s)).map(String::from).collect()).unwrap_or_default();
+            if sections.is_empty() { return (200, json!({ "ok": false, "message": "NO PARTS PICKED" })); }
+            let d = doc.lock().unwrap().clone();
+            let name = format!("{}-part-{}-{}.qlx.json", super::import::slug(&qlx_cli::util::js_str(&d["name"])), sections.join("-"), &stamp_utc().chars().take(10).collect::<String>());
+            (200, json!({ "download": { "name": name, "type": "application/json; charset=utf-8", "body": serde_json::to_string_pretty(&super::part::export(&d, &sections)).unwrap_or_default() } }))
         }
         "POST /api/part/apply" => {
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }

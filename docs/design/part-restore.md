@@ -1,6 +1,6 @@
 # Restore and merge by part
 
-Status: core built (phase 1). RENAME, auto-include and EXPORT PART are phase 2.
+Status: built (phase 1 and 2). RENAME covers looks, overlays, FX and palettes in MERGE; groups, patch and spaces are SOURCE / LIVE only because other items point at them by member or key, not by one field.
 
 ## Goal
 
@@ -55,7 +55,7 @@ Not restorable by part: accounts, PIN, pair key, settings files (`*.pair.json`, 
    - MERGE: source items are added or updated. Live-only items stay.
 4. COLLISIONS (same id in both, different content): REPLACE / KEEP per item, default from a section-wide choice (SOURCE WINS / LIVE WINS). RENAME gives the source item a free id (and next free number for numbered items); references inside the picked sections follow the rename.
 5. PREVIEW (no write): per section added / changed / removed / same (ids, as `review` today), plus:
-   - patch: an address overlap with the live patch that stays is a show checker error, named in the preview; APPLY is refused. Phase 2 adds the first free gap (`patchfit.js` `nextFree`)
+   - patch: an address overlap with the live patch that stays is a show checker error, named in the preview; APPLY is refused. The preview names the first free gap for each refused fixture (same rule as `patchfit.js` `nextFree`)
    - missing references: anything pointing at an id that will not exist after apply is a show checker error (named in the preview); APPLY is refused until the dependency part is ticked too
    - number collisions in LOOKS / OVERLAYS / FX / PALETTES / GROUPS
    - show checker errors and warnings on the result
@@ -108,3 +108,10 @@ Open choice for AC: whether RENAME and auto-include ship in the first PR or the 
 - Apply then undo returns the exact prior document. Snapshot present in HISTORY.
 - Source from BACKUP and from FILE with a newer `qlx` version: refused.
 - CLI corpus lines parse and post to the command bar.
+
+## As built (phase 2)
+
+- RENAME: MERGE of LOOKS, OVERLAYS, FX, PALETTES. Same id with different content keeps the live item; the source copy comes in as `id-2` (`-3`…), name gets ` (2)`, number is given fresh. Items brought in by the same restore that point at the old id (`look`, `overlay`, `fx`, `preset` fields: triggers, kiosks, decks, looks) are pointed at the new one. Pointers in live items are not touched.
+- Needs: `review.needs` lists sections the picked parts point at (table in `part.rs`) that the source has and are not picked. Panel button ADD NEEDED ticks them MERGE / LIVE WINS. CLI `WITH DEPS`.
+- EXPORT PART: `GET /api/part/export?parts=` (Setup) returns the live show's chosen sections as a show file; panel SHOW > EXPORT PART…, CLI `EXPORT PART looks patch`.
+- Overlap hint: `review.hints` names the first free address for each fixture the checker refused for an overlap.
