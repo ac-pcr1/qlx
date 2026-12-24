@@ -109,20 +109,28 @@ pub fn prune(dir: &Path, keep: usize, keep_days: i64, now: f64) -> Vec<String> {
 pub fn write(doc: &Value, dir: &Path, copy_to: Option<&Path>, why: &str, force: bool, keep: usize, keep_days: i64, now: f64) -> Result<Option<String>, String> {
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let hash = doc_hash(doc);
+    let copy = |name: &str| -> Result<(), String> {
+        let Some(c) = copy_to else { return Ok(()) };
+        fs::create_dir_all(c).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
+        write_json_atomic(&c.join(name), doc).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
+        prune(c, keep, keep_days, now);
+        Ok(())
+    };
     if !force {
         if let Some(newest) = files_in(dir).into_iter().filter(|f| !f.ends_with(".named.qlx.json")).last() {
             let same = fs::read_to_string(dir.join(&newest)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map_or(false, |d| doc_hash(&d) == hash);
-            if same { prune(dir, keep, keep_days, now); return Ok(None); }
+            if same {
+                prune(dir, keep, keep_days, now);
+                // The second folder may have been down, or set, since that backup was written.
+                if copy_to.map_or(false, |c| !c.join(&newest).is_file()) { copy(&newest)?; }
+                return Ok(None);
+            }
         }
     }
     let name = format!("{}__{}.qlx.json", iso(now).replace([':', '.'], "-"), slug(why));
     write_json_atomic(&dir.join(&name), doc)?;
     prune(dir, keep, keep_days, now);
-    if let Some(c) = copy_to {
-        fs::create_dir_all(c).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
-        write_json_atomic(&c.join(&name), doc).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
-        prune(c, keep, keep_days, now);
-    }
+    copy(&name)?;
     Ok(Some(name))
 }
 

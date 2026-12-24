@@ -215,6 +215,22 @@ fn saves_and_edits_at_the_same_time_leave_the_last_edit_on_disk() {
 }
 
 #[test]
+fn a_backup_missed_by_the_second_folder_is_copied_when_it_is_back() {
+    let d = tmp("copyto");
+    let (dir, share) = (d.join("b"), d.join("share"));
+    let doc = json!({ "name": "A" });
+    fs::write(&share, "in the way").unwrap(); // the share is down
+    let t = 1_800_000_000_000.0;
+    assert!(super::backup::write(&doc, &dir, Some(&share), "scheduled", false, 5, 0, t).is_err());
+    assert!(super::backup::write(&doc, &dir, Some(&share), "scheduled", false, 5, 0, t + 3.6e6).is_err(), "still down, still said");
+    fs::remove_file(&share).unwrap();
+    super::backup::write(&doc, &dir, Some(&share), "scheduled", false, 5, 0, t + 7.2e6).unwrap();
+    let n = fs::read_dir(&share).unwrap().count();
+    assert_eq!(n, 1, "the show is in the second folder though it has not changed since");
+    assert_eq!(super::backup::write(&doc, &dir, Some(&share), "scheduled", false, 5, 0, t + 1.08e7), Ok(None));
+}
+
+#[test]
 fn backup_retention_only_deletes_backups() {
     // FOLDER or ALSO COPY TO may be a folder that holds other shows: the shows folder, a OneDrive folder.
     let d = tmp("retention");
