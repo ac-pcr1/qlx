@@ -106,10 +106,11 @@
     if (!q) return page;
     return page.filter(s => s.toUpperCase().startsWith(q));
   };
-  // CLI name token: parser match uses norm() (strip non-alphanumerics). Multi-word display names
+  // CLI name token: the parser ignores punctuation and spaces (name_key), except a gap between two digits
+  // (Cam 1-2 is not Cam 12), which stays as a dash. Multi-word display names
   // like "Afternoon 2" / "Weekend Morning" must autofill as Afternoon2 / WeekendMorning — a bare
   // space splits tokens (TAKE LOOK Afternoon 2 → UNRECOGNIZED 2).
-  Q.cliName = name => String(name ?? '').replace(/[^a-zA-Z0-9]+/g, '');
+  Q.cliName = name => String(name ?? '').replace(/[^\p{L}\p{N}]+/gu, (_, at, s) => (/\d/.test(s[at - 1] || '') && /^[^\p{L}\p{N}]+\d/u.test(s.slice(at)) ? '-' : ''));
   // Panel prefs (SETUP > USER > PREFERENCES). USER is this browser (localStorage); the TABLET DEFAULT is the server's default for every
   // tablet (/api/settings, Setup PIN to change). A USER value wins; with none, the APP value applies.
   Q.appSettings = { cmdChips: true, chipPrefix: 40, popupOpacity: 100, wheelFine: false, cmdPanel: false, talentTimeout: 60, manualAfterAuto: true };

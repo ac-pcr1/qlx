@@ -109,7 +109,7 @@ pub fn print_command(show: &Value, cmd: &Value, ctx: &PCtx) -> String {
         "blackout" => format!("{pre}BLACKOUT{all}{}", if on_false { " OFF" } else { "" }),
         "onair" => format!("{pre}ONAIR{all}{}", if cmd["on"].as_bool().unwrap_or(false) { "" } else { " OFF" }),
         "talent" => {
-            let cli = |t: &str| t.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+            let cli = |t: &str| crate::util::name_key(t).to_uppercase();
             let pos = &show["spaces"][sp]["talentPositions"][s(&cmd["position"])];
             let person = js_str(&cmd["person"]);
             let who = if cmd["person"].is_null() || person.to_uppercase() == "NONE" { "NONE".to_string() } else {

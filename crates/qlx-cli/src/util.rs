@@ -32,6 +32,20 @@ pub fn js_str(v: &Value) -> String {
 /// `String(x).toLowerCase().replace(/[^a-z0-9]+/g, '')`: names compared with spaces and punctuation ignored.
 pub fn norm(s: &str) -> String { s.to_lowercase().chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect() }
 
+/// A name without case, spaces and punctuation, for finding it by what was typed. A gap between two digits stays, so
+/// "Cam 1-2" is not "Cam 12"; letters of any script count.
+pub fn name_key(s: &str) -> String {
+    let mut out = String::new();
+    let mut gap = false;
+    for c in s.to_lowercase().chars() {
+        if !c.is_alphanumeric() { gap = true; continue; }
+        if gap && c.is_ascii_digit() && out.ends_with(|p: char| p.is_ascii_digit()) { out.push('.'); }
+        out.push(c);
+        gap = false;
+    }
+    out
+}
+
 /// `/^(\d+(\.\d*)?|\.\d+)$/`
 pub fn is_num(s: &str) -> bool {
     let (a, b) = match s.split_once('.') { Some((a, b)) => (a, Some(b)), None => (s, None) };

@@ -7,7 +7,7 @@ use crate::pages::{is_page_verb, resolve_page, Hit};
 use crate::print::{object_text, print_command, print_targets, PCtx};
 use crate::targets::expand_targets;
 use crate::token::{tokenize, Tokens};
-use crate::util::{addr, is_id, is_int, is_num, is_signed, is_signed_percent, js_num, js_str, norm, num, parse_num, parse_signed, range};
+use crate::util::{addr, is_id, is_int, is_num, is_signed, is_signed_percent, js_num, js_str, name_key, norm, num, parse_num, parse_signed, range};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -61,7 +61,19 @@ fn find_in(section: &Value, r: &str, by_number: bool, extra: Option<&str>) -> Op
     if section.get(r).is_some() { return Some(r.to_string()); }
     let lo = r.to_lowercase();
     if let Some(h) = list.iter().find(|o| o["id"].as_str().map_or(false, |i| i.to_lowercase() == lo)) { return h["id"].as_str().map(String::from); }
-    list.iter().find(|o| norm(&js_str(&o["name"])) == norm(r) || extra.map_or(false, |x| norm(&js_str(&o[x])) == norm(r))).and_then(|o| o["id"].as_str().map(String::from))
+    by_name(&list, r, |o| [o["name"].as_str(), extra.and_then(|x| o[x].as_str())]).and_then(|o| o["id"].as_str().map(String::from))
+}
+/// The item a typed name means: the name as typed (any case), else the same letters and digits (`name_key`), else the
+/// one name that is the same with every gap closed (Cam12 for "Cam 1-2").
+fn by_name<'a, T: Copy, const N: usize>(list: &[T], r: &str, names: impl Fn(T) -> [Option<&'a str>; N]) -> Option<T> {
+    let typed = r.trim_matches('"').trim().to_lowercase();
+    let key = name_key(r);
+    let find = |f: &dyn Fn(&str) -> bool| list.iter().copied().find(|x| names(*x).iter().flatten().any(|n| f(n)));
+    let closed = !key.is_empty() && norm(r) == key;
+    find(&|n| !typed.is_empty() && n.trim().to_lowercase() == typed).or_else(|| find(&|n| !key.is_empty() && name_key(n) == key)).or_else(|| {
+        let mut hits = list.iter().copied().filter(|x| closed && names(*x).iter().flatten().any(|n| norm(n) == key));
+        hits.next().filter(|_| hits.next().is_none())
+    })
 }
 fn free_id(section: &Value, base: &str) -> String {
     if section.get(base).is_none() { return base.to_string(); }
@@ -72,6 +84,12 @@ fn find_library(section: &Value, r: &str, space: &str) -> Option<String> {
     if is_num(r) {
         let n = parse_num(r);
         return section.as_object().and_then(|o| o.values().find(|x| x["space"].as_str() == Some(space) && x["number"].as_f64() == Some(n))).and_then(|x| x["id"].as_str().map(String::from));
+    }
+    // An id is one item in the whole show. A name may be used in every space: this space's comes first.
+    let has_id = section.as_object().map_or(false, |o| o.keys().any(|k| k.to_lowercase() == r.to_lowercase()));
+    if !has_id {
+        let here: Vec<&Value> = section.as_object().map(|o| o.values().filter(|x| x["space"].as_str() == Some(space)).collect()).unwrap_or_default();
+        if let Some(x) = by_name(&here, r, |o| [o["name"].as_str()]) { return x["id"].as_str().map(String::from); }
     }
     find_in(section, r, false, None)
 }
@@ -225,7 +243,7 @@ impl<'a> P<'a> {
         let fixtures: Vec<String> = self.show["spaces"][sp]["fixtures"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         if self.show["fixtures"].get(&r).is_some() && self.show["fixtures"][&r]["space"].as_str() != Some(sp) { return fail(format!("NO CHANNEL {r} IN {}", sp.to_uppercase())); }
         if let Some(h) = fixtures.iter().find(|id| id.to_lowercase() == r.to_lowercase()) { return Ok(h.clone()); }
-        let named: Vec<&String> = fixtures.iter().filter(|id| norm(&js_str(&self.show["fixtures"][id.as_str()]["label"])) == norm(&r)).collect();
+        let named: Vec<&String> = fixtures.iter().filter(|id| !name_key(&r).is_empty() && name_key(s(&self.show["fixtures"][id.as_str()]["label"])) == name_key(&r)).collect();
         if !scoped_delete && !named.is_empty() { return Ok(named[0].clone()); }
         let by_address: Vec<&String> = if is_num(&r) { fixtures.iter().filter(|id| !is_num(id) && self.show["fixtures"][id.as_str()]["address"].as_f64() == Some(parse_num(&r))).collect() } else { vec![] };
         let matches = if !by_address.is_empty() { by_address } else { named };
@@ -270,10 +288,8 @@ impl<'a> P<'a> {
             let n = self.next();
             // CP/IP/PR by name or id: a palette recorded without a number, or typed from the library.
             if let Some(w) = n.as_deref().filter(|w| !is_num(w) && !w.is_empty()) {
-                let hit = show["presets"].as_object().and_then(|o| o.values().find(|p| {
-                    let kind_ok = p["palette"].as_str().map_or(true, |x| x == pk);
-                    kind_ok && (s(&p["id"]).eq_ignore_ascii_case(w) || js_str(&p["name"]).trim().eq_ignore_ascii_case(w.trim()))
-                })).and_then(|p| p["id"].as_str().map(String::from));
+                let of_kind: Vec<&Value> = show["presets"].as_object().map(|o| o.values().filter(|p| p["palette"].as_str().map_or(true, |x| x == pk)).collect()).unwrap_or_default();
+                let hit = of_kind.iter().copied().find(|p| s(&p["id"]).eq_ignore_ascii_case(w)).or_else(|| by_name(&of_kind, w, |p| [p["name"].as_str()])).and_then(|p| p["id"].as_str().map(String::from));
                 return match hit {
                     Some(id) => Ok(Some(Obj { kind: "preset".into(), id, number: None, palette: None, is_new: false })),
                     None => fail(format!("BAD {k} {}", w.to_uppercase())),
@@ -453,7 +469,8 @@ impl<'a> P<'a> {
             }
             let Some(r) = self.next() else { return fail("BUS WHAT") };
             let recipes = &show["effectsBus"]["recipes"];
-            let id = recipes.as_object().and_then(|o| o.iter().find(|(k, v)| k.to_lowercase() == r.to_lowercase() || s(&v["name"]).to_lowercase() == r.to_lowercase()).map(|(k, _)| k.clone()));
+            let hit = |here: bool| recipes.as_object().and_then(|o| o.iter().find(|(k, v)| (!here || s(&v["space"]) == space) && (k.to_lowercase() == r.to_lowercase() || s(&v["name"]).to_lowercase() == r.to_lowercase())).map(|(k, _)| k.clone()));
+            let id = hit(true).or_else(|| hit(false));
             let Some(id) = id else { return fail(format!("NO BUS RECIPE {}", r.to_uppercase())) };
             if s(&recipes[&id]["space"]) != space { return fail(format!("BUS {} IS IN {}", r.to_uppercase(), s(&recipes[&id]["space"]).to_uppercase())); }
             let on = self.on_off();
@@ -469,11 +486,11 @@ impl<'a> P<'a> {
         if w == "TALENT" {
             self.next();
             let Some(pos_ref) = self.next() else { return fail("TALENT NEEDS A POSITION") };
-            let position = sp_obj["talentPositions"].as_object().and_then(|o| o.iter().find(|(id, p)| norm(id) == norm(&pos_ref) || norm(&js_str(&p["name"])) == norm(&pos_ref)).map(|(id, _)| id.clone()));
+            let position = sp_obj["talentPositions"].as_object().and_then(|o| by_name(&o.iter().collect::<Vec<_>>(), &pos_ref, |(id, p)| [Some(id.as_str()), p["name"].as_str()]).map(|(id, _)| id.clone()));
             let Some(position) = position else { return fail(format!("NO POSITION {}", pos_ref.to_uppercase())) };
             let Some(who) = self.next() else { return fail("TALENT NEEDS A PERSON OR NONE") };
             let person = if who.to_uppercase() == "NONE" { Some("NONE".to_string()) } else {
-                show["talent"].as_object().and_then(|o| o.iter().find(|(id, p)| [Some(id.as_str()), p["name"].as_str(), p["short"].as_str()].iter().any(|x| x.map_or(false, |x| !x.is_empty() && norm(x) == norm(&who)))).map(|(id, _)| id.clone()))
+                show["talent"].as_object().and_then(|o| by_name(&o.iter().collect::<Vec<_>>(), &who, |(id, p)| [Some(id.as_str()), p["name"].as_str(), p["short"].as_str()]).map(|(id, _)| id.clone()))
             };
             let Some(person) = person else { return fail(format!("NO TALENT {}", who.to_uppercase())) };
             self.done()?;
@@ -1213,6 +1230,8 @@ mod palette_tests {
     fn palette_by_number_or_name_resolves_to_the_same_palette() {
         assert_eq!(run("GROUP keys CP warm")["commands"], run("GROUP keys CP 5")["commands"]);
         assert_eq!(run("GROUP keys PALETTE 3")["commands"], run("GROUP keys IP 3")["commands"]);
+        // The panel fills in a name with its spaces taken out (Q.cliName).
+        assert_eq!(run("GROUP keys PR KeyDay")["commands"][0]["presets"], json!(["day"]));
     }
     #[test]
     fn palette_errors_say_what_is_missing() {
@@ -1268,5 +1287,44 @@ mod palette_tests {
         }
         assert!(n > 80);
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+}
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+    fn show() -> Value {
+        let look = |id: &str, name: &str, space: &str| json!({ "id": id, "name": name, "space": space });
+        json!({ "spaces": { "main": { "name": "Main", "fixtures": [], "talentPositions": { "desk": { "name": "Desk" } } }, "news": { "name": "News", "fixtures": [] } }, "fixtures": {},
+            "looks": { "a": look("a", "Cam 1-2", "main"), "b": look("b", "Cam 12", "main"), "c": look("c", "\u{591c}", "main"), "d": look("d", "Warm!", "main"), "e": look("e", "Warm", "main"),
+                "s1": look("s1", "Standard", "main"), "s2": look("s2", "Standard", "news") },
+            "overlays": {}, "fx": {}, "presets": {}, "groups": { "x": { "id": "x", "name": "15", "members": [] } },
+            "effectsBus": { "recipes": { "f1": look("f1", "Fire", "main"), "f2": look("f2", "Fire", "news") } },
+            "talent": { "p1": { "name": "\u{674e}" }, "p2": { "name": "Ann" } } })
+    }
+    fn run(l: &str, space: &str) -> Value { parse(l, &Ctx { space: space.into(), mode: "edit".into(), ..Default::default() }, &show()) }
+    #[test]
+    fn a_typed_name_finds_that_item_not_one_that_only_looks_alike() {
+        for (line, id) in [("DELETE LOOK \"Cam 12\"", "b"), ("DELETE LOOK \"Cam 1-2\"", "a"), ("DELETE LOOK cam12", "b"), ("DELETE LOOK Warm", "e"), ("DELETE LOOK \u{591c}", "c"), ("DELETE GROUP 15", "x")] {
+            assert_eq!(run(line, "main")["commands"][0]["id"], id, "{line}");
+        }
+        for line in ["DELETE LOOK \"Cam 1.3\"", "DELETE LOOK \u{663c}", "DELETE LOOK ~", "DELETE GROUP 1.5", "DELETE GROUP 1-5", "TALENT desk \u{738b}"] {
+            let r = run(line, "main");
+            assert_eq!(r["ok"], false, "{line}: {r}");
+        }
+        // Cam12 with no "Cam 12" in the show is the one name that reads so with its gaps closed.
+        let mut sh = show();
+        sh["looks"].as_object_mut().unwrap().remove("b");
+        assert_eq!(parse("DELETE LOOK Cam12", &Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() }, &sh)["commands"][0]["id"], "a");
+        assert_eq!(run("TALENT desk \u{674e}", "main")["commands"][0]["person"], "p1");
+    }
+    #[test]
+    fn a_name_used_in_two_spaces_means_the_one_in_this_space() {
+        for (space, look, fx) in [("main", "s1", "f1"), ("news", "s2", "f2")] {
+            let r = run("TAKE LOOK standard", space);
+            assert_eq!((r["commands"][0]["look"].as_str(), r["commands"][0]["space"].as_str()), (Some(look), Some(space)), "{r}");
+            assert_eq!(run("BUS fire", space)["commands"][0]["recipe"], fx);
+        }
+        // An id still finds its look from any space.
+        assert_eq!(run("TAKE LOOK s1", "news")["commands"][0]["space"], "main");
     }
 }
