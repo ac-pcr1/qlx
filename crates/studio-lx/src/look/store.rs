@@ -393,14 +393,15 @@ fn skip(rel: &str) -> bool {
     rel.ends_with(".tmp") || rel.split('/').any(|p| p == "tls" || p == ".locations") || matches!(rel.rsplit('/').next(), Some("locations.json" | super::sacn::CID_FILE))
 }
 
-fn walk(dir: &Path, rel: &str, out: &mut HashMap<String, (u64, f64)>) {
-    let Ok(rd) = std::fs::read_dir(dir.join(rel)) else { return };
+/// Every file under `dir`. Folders that could not be read go to `unread`: what is in them is unknown, not gone.
+fn walk(dir: &Path, rel: &str, out: &mut HashMap<String, (u64, f64)>, unread: &mut Vec<String>) {
+    let Ok(rd) = std::fs::read_dir(dir.join(rel)) else { unread.push(rel.to_string()); return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         let r = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         if skip(&r) { continue; }
         let Ok(ft) = e.file_type() else { continue };
-        if ft.is_dir() { walk(dir, &r, out); }
+        if ft.is_dir() { walk(dir, &r, out, unread); }
         else if ft.is_file() { if let Ok(m) = e.metadata() { out.insert(r, (m.len(), mtime_ms(&m))); } }
     }
 }
@@ -494,11 +495,15 @@ impl DirStore {
     pub fn stop(&self) { self.stop.store(true, Ordering::SeqCst); }
     fn pending_changes(&self) -> Vec<(bool, String, (u64, f64))> {
         let mut now = HashMap::new();
-        walk(&self.dir, "", &mut now);
+        let mut unread = vec![];
+        walk(&self.dir, "", &mut now, &mut unread);
+        // A folder that is gone or empty is a drive or share that dropped off, not a show deleted: a running copy always
+        // has its show file there.
+        let lost = |rel: &str| now.is_empty() || unread.iter().any(|d| d.is_empty() || rel.strip_prefix(d.as_str()).map_or(false, |r| r.starts_with('/')));
         let s = self.st.lock().unwrap();
         let mut ch: Vec<(bool, String, (u64, f64))> = vec![];
         for (rel, v) in &now { if s.index.get(rel) != Some(v) { ch.push((true, rel.clone(), *v)); } }
-        for rel in s.index.keys() { if !now.contains_key(rel) { ch.push((false, rel.clone(), (0, 0.0))); } }
+        for rel in s.index.keys() { if !now.contains_key(rel) && !lost(rel) { ch.push((false, rel.clone(), (0, 0.0))); } }
         ch.sort_by(|a, b| a.1.cmp(&b.1));
         ch
     }
@@ -742,6 +747,32 @@ mod tests {
         assert_eq!(s.status()["mode"], "sync");
         assert_eq!(s.status()["pending"], 0);
         assert_eq!(s.status()["bucket"], "bkt");
+    }
+
+    #[test]
+    fn a_data_folder_that_is_gone_or_empty_deletes_nothing_from_the_bucket() {
+        let (url, bucket) = stub();
+        let dir = tmpdir("gone");
+        std::fs::create_dir_all(dir.join("shows")).unwrap();
+        for f in ["show.qlx.json", "shows/a.qlx.json"] { std::fs::write(dir.join(f), "{}").unwrap(); }
+        let s = mk(&url, &dir);
+        assert!(s.restore());
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.len(), 2);
+        // The drive or share that holds the folder drops off, then comes back as an empty mount point.
+        let away = dir.with_extension("away");
+        let _ = std::fs::remove_dir_all(&away);
+        std::fs::rename(&dir, &away).unwrap();
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.len(), 2, "folder gone");
+        std::fs::create_dir_all(&dir).unwrap();
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.len(), 2, "folder empty");
+        std::fs::remove_dir(&dir).unwrap();
+        std::fs::rename(&away, &dir).unwrap();
+        std::fs::remove_file(dir.join("shows/a.qlx.json")).unwrap();
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.keys().collect::<Vec<_>>(), ["env1/kgo/show.qlx.json"], "a real delete still goes up");
     }
 
     #[test]
