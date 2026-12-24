@@ -1328,7 +1328,7 @@ impl LookEngine {
 }
 
 const PLAYBACK_OPS_ALL: [&str; 15] = ["rec", "fire", "overlay", "release", "back", "fx", "fxrate", "bus", "fxgm", "buskill", "panic", "gm", "blackout", "onair", "talent"];
-const OTHER_OPS: [&str; 22] = ["recording", "effect", "set", "clear", "parked", "reset", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "config", "home", "palvalue", "place", "recipe", "undo", "redo"];
+const OTHER_OPS: [&str; 24] = ["position", "positionimport", "recording", "effect", "set", "clear", "parked", "reset", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "config", "home", "palvalue", "place", "recipe", "undo", "redo"];
 
 /// What is wrong with a trigger's command (a RossTalk line, a GPI, a closure), if anything: playback commands only.
 pub fn check_trigger(show: &Show, cmd: &Value) -> Option<String> {

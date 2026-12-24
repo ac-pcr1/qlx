@@ -11,7 +11,7 @@ Words are case-insensitive. Run a line with Enter. `!` after a command skips its
 | TAB | Page |
 |---|---|
 | 1 | **RUN**: 11 PLAYBACK, 12 STAGE |
-| 2 | **EDIT**: 21 PROGRAMMER, 22 PLAYBACK, 23 STAGE, 24 TALENT, 25 GROUPS, 26 PALETTES, 27 FX |
+| 2 | **EDIT**: 21 PROGRAMMER, 22 LOOKS, 23 STAGE, 24 TALENT, 25 GROUPS, 26 PALETTES, 27 FX |
 | 3 | **SHOW**: 31 SHOW FILE, 32 CONFIG, 33 TRIGGERS, 34 TSL, 35 PATCH, 36 KIOSKS, 37 DECKS |
 | 4 | **SYSTEM**: 41 SETUP, 42 OUTPUTS, 43 FAILOVER, 44 STORAGE, 45 PATHS |
 | 5 | **USER**: 51 PREFERENCES |
@@ -194,7 +194,7 @@ name   (a whole page name alone: FAILOVER, GROUPS; TALENT and FX need PAGE)
 | `GROUPS` | EDIT > GROUPS |
 | `SACN` | DIAGNOSTICS > sACN (`PAGE DIAGNOSTICS LOG`, `PAGE LOG`: the trigger log) |
 
-Numbers: 1 RUN (11 PLAYBACK, 12 STAGE), 2 EDIT (21 PROGRAMMER, 22 PLAYBACK, 23 STAGE, 24 TALENT, 25 GROUPS, 26 PALETTES, 27 FX), 3 SHOW (31-37: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS, DECKS), 4 SYSTEM (41 SETUP, 42 OUTPUTS, 43 FAILOVER, 44 STORAGE, 45 PATHS), 5 USER (51 PREFERENCES). While TAB or PAGE is on the line, each page it could mean is a chip with its number: Tab or Up / Down highlight one, Enter puts it on the line, Enter again jumps. A start of a name that fits more than one page lists them when Enter is pressed too: pick with TAB n. A page name in the mode you are in wins. A page jump keeps the selection and the open look. BACK is the cue command; the last page is TAB alone.
+Numbers: 1 RUN (11 PLAYBACK, 12 STAGE), 2 EDIT (21 PROGRAMMER, 22 LOOKS, 23 STAGE, 24 TALENT, 25 GROUPS, 26 PALETTES, 27 FX), 3 SHOW (31-37: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS, DECKS), 4 SYSTEM (41 SETUP, 42 OUTPUTS, 43 FAILOVER, 44 STORAGE, 45 PATHS), 5 USER (51 PREFERENCES). While TAB or PAGE is on the line, each page it could mean is a chip with its number: Tab or Up / Down highlight one, Enter puts it on the line, Enter again jumps. A start of a name that fits more than one page lists them when Enter is pressed too: pick with TAB n. A page name in the mode you are in wins. A page jump keeps the selection and the open look. BACK is the cue command; the last page is TAB alone.
 
 ### SAFE, GM, blackout, on air
 
@@ -264,6 +264,23 @@ LOOK, OVERLAY and FX accept a name or number; numbers are scoped to one kind and
 | `CH 5 PLACE 50 50` | channel 5 to the middle of the plan |
 
 Same edit as STAGE > PLACE. 0 0 is the top left; the camera side is at the bottom. EDIT only.
+
+### Talent positions (EDIT > TALENT > POSITIONS)
+
+```
+POSITION name [KEY group] [FILL group] [BACK group] [SIDE group]   (NONE clears one)
+LABEL POSITION name newname
+DELETE POSITION name
+IMPORT POSITIONS FROM show [SPACE name] [REPLACE]
+```
+
+| Line | Does |
+|---|---|
+| `POSITION Desk A KEY keys FILL fill` | a new seat, or change one |
+| `POSITION Desk A BACK NONE` | no back light on it |
+| `IMPORT POSITIONS FROM studio-b` | positions from a show of the shows folder |
+
+Import matches roles to groups by name; a role with no match is left empty. Console files (Eos, grandMA) hold no talent positions.
 
 ### Undo and redo
 

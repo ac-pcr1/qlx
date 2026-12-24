@@ -6,7 +6,7 @@ fn mode_word(m: &Value) -> Option<String> {
     match m.as_str() { Some("run") => Some("RUN".into()), Some("edit") => Some("EDIT".into()), Some("setup") => Some("SETTINGS".into()), _ => None }
 }
 fn aliases_of(id: &str) -> Vec<&'static str> {
-    match id { "pair" => vec!["PAIR"], "locations" => vec!["LOCATIONS"], "library" => vec!["LIBRARY"], "bus" => vec!["BUS", "EFFECTS"], "settings" => vec!["SETTINGS", "PREFS"], "show" => vec!["FILE"], "config" => vec!["SPACES"], "kiosks" => vec!["DEVICES"], "machine" => vec!["MACHINE", "SERVER"], _ => vec![] }
+    match id { "pair" => vec!["PAIR"], "locations" => vec!["LOCATIONS"], "library" => vec!["LIBRARY", "PLAYBACK"], "bus" => vec!["BUS", "EFFECTS"], "settings" => vec!["SETTINGS", "PREFS"], "show" => vec!["FILE"], "config" => vec!["SPACES"], "kiosks" => vec!["DEVICES"], "machine" => vec!["MACHINE", "SERVER"], _ => vec![] }
 }
 const NOT_BARE: [&str; 3] = ["TALENT", "FX", "LABS"];
 pub fn is_page_verb(w: &str) -> bool { w == "TAB" || w == "PAGE" }
@@ -140,6 +140,17 @@ mod tests {
     fn go(w: &[&str], exact: bool) -> Option<Value> {
         match resolve_page(&w.iter().map(|x| x.to_string()).collect::<Vec<_>>(), None, exact) { Some(Hit::Go(g)) => Some(g), _ => None }
     }
+    #[test]
+    fn edit_looks_keeps_its_old_names() {
+        for w in [vec!["22"], vec!["LOOKS"], vec!["EDIT", "LOOKS"], vec!["EDIT", "PLAYBACK"], vec!["LIBRARY"]] {
+            assert_eq!(go(&w, false).unwrap_or_else(|| panic!("{w:?}"))["id"], "library", "{w:?}");
+        }
+        for (ui, id) in [("edit", "library"), ("run", "playback")] {
+            let w = vec!["PLAYBACK".to_string()];
+            assert!(matches!(resolve_page(&w, Some(ui), true), Some(Hit::Go(ref g)) if g["id"] == id), "{ui}");
+        }
+    }
+
     #[test]
     fn diagnostics_tabs() {
         for (w, tab) in [(vec!["SACN"], "sacn"), (vec!["LOG"], "log"), (vec!["TRIGGER", "LOG"], "log"), (vec!["DIAGNOSTICS", "SACN"], "sacn"), (vec!["DIAG", "SACN"], "sacn"), (vec!["DIAGNOSTICS", "TRIGGER", "LOG"], "log"), (vec!["DIAGNOSTICS", "OVERVIEW"], "overview")] {

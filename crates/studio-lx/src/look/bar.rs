@@ -52,6 +52,9 @@ pub struct Bar {
     history_size: usize,
     pub selection: Vec<String>,
     pub open: Option<Value>,
+    /// The item the operator opened. RECORD opens what it recorded without changing this, so UNDO of that RECORD
+    /// puts the bar back on it.
+    picked: Option<Value>,
     pub open_revision: u64,
     pub history: Vec<String>,
     pending: Option<Pending>,
@@ -69,12 +72,17 @@ pub struct EnterOpts {
 fn big_key(cmd: &Value) -> Option<String> {
     (cmd["op"] == "set").then(|| json!([cmd["layer"], cmd["targets"]]).to_string())
 }
+/// { kind, id } in the show as the parser reads it (effects are "fx" there).
+fn item_of<'a>(view: &'a Value, o: &Value) -> &'a Value {
+    let kind = o["kind"].as_str().unwrap_or("");
+    &view[if kind == "fx" { "fx" } else { super::program::section_of(kind) }][o["id"].as_str().unwrap_or("")]
+}
 fn up(s: &str) -> String { s.to_uppercase() }
 fn strings(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() }
 
 impl Bar {
     pub fn new(space: String, mode: &str, by: &str) -> Self {
-        Bar { space, mode: mode.into(), ui: None, by: by.into(), history_size: 100, selection: vec![], open: None, open_revision: 0, history: vec![], pending: None, big_ok: None }
+        Bar { space, mode: mode.into(), ui: None, by: by.into(), history_size: 100, selection: vec![], open: None, picked: None, open_revision: 0, history: vec![], pending: None, big_ok: None }
     }
     pub fn space(&self) -> &str { &self.space }
     pub fn mode(&self) -> &str { &self.mode }
@@ -88,7 +96,14 @@ impl Bar {
     pub fn set_open(&mut self, open: Option<Value>) {
         let same = match (&open, &self.open) { (Some(a), Some(b)) => a["kind"] == b["kind"] && a["id"] == b["id"], (None, None) => true, _ => false };
         if !same || open.is_none() { self.open_revision += 1; }
+        self.picked = open.clone();
         self.open = open;
+    }
+    /// An item deleted, undone or converted from under the bar is no longer open: back to the one the operator opened.
+    fn drop_missing(&mut self, view: &Value) {
+        let gone = |o: &Option<Value>| o.as_ref().is_some_and(|o| item_of(view, o).is_null());
+        if gone(&self.picked) { self.picked = None; }
+        if gone(&self.open) { self.set_open(self.picked.clone()); }
     }
     pub fn clear_selection(&mut self) { self.selection.clear(); }
 
@@ -139,6 +154,7 @@ impl Bar {
             return self.answer_run(host, a, o);
         }
         let view = host.view();
+        self.drop_missing(&view);
         let p = parse(line, &self.ctx(), &view);
         if p["ok"] != true { return json!({ "ok": false, "message": p["message"], "echo": p["echo"], "incomplete": p["incomplete"], "at": p["at"] }); }
         if p["contextualDelete"] == true && o.expected_open.map_or(false, |e| e != self.open_revision) { return self.stale_channel(); }
@@ -252,6 +268,7 @@ impl Bar {
     fn run(&mut self, host: &dyn BarHost, cmds: &[Value], echo: &str, force: bool, guard_open: bool, setup: bool, confirmed: bool) -> Value {
         let mut r = ExecResult { ok: true, message: String::new(), ignored: false, ask: None };
         let mut answered: Vec<String> = vec![];
+        let mut recorded: Option<Value> = None;
         let now = host.now();
         for c in cmds {
             let mut cmd = c.clone();
@@ -270,6 +287,9 @@ impl Bar {
             }
             if r.ok && cmd["confirmBig"] == true { if let Some(k) = big_key(&cmd) { self.big_ok = Some((k, now)); } }
             if !r.ok { break; }
+            if cmd["op"] == "record" && cmd["mode"] == "record" && cmd["space"] == self.space.as_str() && ["look", "overlay", "fx"].iter().any(|k| cmd["kind"] == *k) {
+                recorded = Some(json!({ "kind": cmd["kind"], "id": cmd["id"] }));
+            }
         }
         if !answered.is_empty() && r.ok {
             r.message = format!("{} (! {})", if r.message.is_empty() { "OK".to_string() } else { r.message.clone() }, answered.join(", "));
@@ -287,11 +307,11 @@ impl Bar {
             self.pending = Some(Pending { answers });
             return json!({ "ok": false, "echo": echo, "message": question, "ask": { "question": question, "answers": shown } });
         }
-        // An object deleted from under the bar is no longer open.
-        if let Some(o) = self.open.clone() {
-            let view = host.view();
-            if view[super::program::section_of(o["kind"].as_str().unwrap_or(""))][o["id"].as_str().unwrap_or("")].is_null() { self.set_open(None); }
-        }
-        json!({ "ok": r.ok, "echo": echo, "message": r.message })
+        // The thing just recorded is the open one, so the next UPDATE goes to it.
+        if recorded.is_some() { let picked = self.picked.take(); self.set_open(recorded.clone()); self.picked = picked; }
+        self.drop_missing(&host.view());
+        let mut out = json!({ "ok": r.ok, "echo": echo, "message": r.message });
+        if let Some(o) = recorded { out["opened"] = o; }
+        out
     }
 }

@@ -146,7 +146,8 @@ body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:t
 #cmdpanel .cprun.bad{color:#ff8a80;border-color:#6b3a38}
 #cmd .cmdinfo{display:flex;align-items:center;gap:16px;height:18px;min-width:0;font:11px var(--mono)}
 #cmd .cmdinfo > *{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#cmd .cmdinfo #cmdlayer{flex:0 0 28ch;max-width:28ch}
+/* The open item (what UPDATE writes) is at its end: it gets the room it needs, the selection gives way. */
+#cmd .cmdinfo #cmdlayer{flex:0 0 auto;min-width:28ch;max-width:60%}
 #cmd .cmdinfo #cmdsel{flex:1 1 0;max-width:none;color:#cfe4ff}
 #cmd .cmdinfo #cmdhint{flex:0 0 24ch;max-width:24ch}
 #cmd .cmdinfo .res{flex:0 1 auto;max-width:60%;text-align:right;color:var(--tx2)}
@@ -372,7 +373,9 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .busitem{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;min-height:36px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;cursor:pointer}
 .busitem .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 12px var(--mono)}
 .busitem.sel{border-color:var(--layer-color);background:color-mix(in srgb,var(--layer-color) 12%,transparent)}
-.busitem .live:empty{display:none}
+.busitem .live:empty,.busitem[hidden]{display:none}
+.buslib .findbox{width:100%;margin-bottom:8px}
+.busfoot .lib-fields{flex:1}
 .bushead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:6px;border:1px solid transparent;border-radius:6px;position:sticky;top:-10px;z-index:3;background:var(--p1)}
 .bushead b{font:700 16px var(--mono)}
 .bushead.unsaved{border-color:#f0b429}
@@ -564,12 +567,13 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .gchips .chip span{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .gchips .chip.on{border-color:var(--sel);background:#12263d;box-shadow:inset 0 0 0 1px var(--sel)}
 .gchips .chip.on span{color:#cfe4ff}
-@media (max-width:1100px){.gsplit{grid-template-columns:1fr}}
+/* One column: the group list scrolls in its own box, so the channel picker under it stays in view. */
+@media (max-width:1100px){.gsplit{grid-template-columns:1fr}.gtabwrap{max-height:42vh;overflow:auto}.gchips{max-height:24vh}}
 /* Design Book soft cell chrome — shared by Patch address map and related tiles (KD-12 live chrome). */
 :root{--cell-line:#252f39;--cell-occupied:#1b2631;--cell-occupied-line:#384b60;--cell-pin:var(--warn)}
-/* PROGRAMMER and EDIT PLAYBACK: shared channel slots; values and selection never resize a tile. */
+/* PROGRAMMER and EDIT LOOKS: shared channel slots; values and selection never resize a tile. */
 .prog2{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;padding:14px;align-items:start}
-.prog2 .col{background:var(--p1);border:1px solid var(--ln);border-radius:8px;padding:10px;min-width:0}
+.prog2 .col,.docked > .pside{background:var(--p1);border:1px solid var(--ln);border-radius:8px;padding:10px;min-width:0}
 .prog2 .findrow{flex-wrap:wrap;gap:8px}
 #gpcount,#pgcount,#palqcount,#libqcount,#gqcount{flex:none;display:inline-block;min-width:18ch;text-align:right;white-space:nowrap}
 #pstage{display:inline-block;width:22ch;text-align:right;overflow:hidden;white-space:nowrap}
@@ -626,6 +630,16 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
   .chgrid .ch{padding-inline:4px}
 }
 .pside{position:sticky;top:0;max-height:calc(100vh - 170px);overflow:auto}
+/* The same column beside EDIT > STAGE and GROUPS; folded, a rail with the button that opens it. */
+.docked{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}
+.docked > *{min-width:0}
+.docked:not(:has(> aside)){display:block}
+.docked > .pside{width:380px}
+.docked > .pside > .hd{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.dockrail{position:sticky;top:0}
+.dockrail button{writing-mode:vertical-rl;padding:14px 8px}
+.docked:has(> .pside) .gsplit{grid-template-columns:minmax(0,1fr) 320px}
+@media (max-width:1100px){.docked:has(> .pside) .gsplit{grid-template-columns:minmax(0,1fr)}}
 .glist{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow:auto;margin:6px 0 12px}
 .glist .grp{display:grid;grid-template-columns:5ch minmax(0,1fr) 4ch;align-items:center;gap:8px;padding:6px 8px;text-align:left;font:600 11px var(--mono);border-color:transparent;background:none}
 .glist .grp:hover{background:#141b23}
@@ -635,6 +649,7 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .glist .grp.sel{background:#12263d;border-color:var(--sel)}
 .precord{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:sticky;bottom:-10px;z-index:3;background:var(--p1);margin:0 -10px;padding:10px;border-bottom:1px solid var(--ln)}
 .precord button{padding:7px 6px;font:600 11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.precord .pupdate{grid-column:span 2;white-space:normal}
 .pinprog{border:1px solid var(--next);border-radius:6px;padding:8px 10px;margin-bottom:10px;background:color-mix(in srgb,var(--next) 6%,transparent)}
 .pinprog.empty{border-color:var(--ln);background:none}
 .pinprog .hd{display:flex;align-items:center;gap:8px;margin:0 0 6px;color:var(--next)}
@@ -677,7 +692,7 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .pgroups .findrow{margin-top:6px}
 .pvals summary{cursor:pointer;list-style:revert;margin-top:6px}
 .pvals table{margin-top:6px}
-@media (max-width:1000px){.prog2{grid-template-columns:1fr}.pside{position:static;max-height:none}}
+@media (max-width:1000px){.prog2,.docked:has(> .pside){grid-template-columns:minmax(0,1fr)}.pside{position:static;max-height:none}.docked > .pside{width:auto}}
 /* SETUP > SHOW: pinned show-file actions, then overview + import (left) / wizard + history (right). */
 .showpage{display:flex;flex-direction:column;gap:12px;align-items:stretch}
 .showpage-grid{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:12px;align-items:start}
@@ -833,7 +848,7 @@ dialog.show-io .iopick{gap:8px;margin-top:10px;flex-wrap:wrap}
 .klink a.btn{display:inline-flex;align-items:center;height:34px;padding:0 14px;border:1px solid var(--ln);border-radius:6px;color:var(--tx);font:600 11px var(--mono);letter-spacing:.08em;text-decoration:none;background:var(--p2)}
 /* a list page's toolbar: one row, one type style (11px mono caps), fixed height */
 .toolbar{display:flex;align-items:center;gap:12px;height:40px;margin-bottom:10px;min-width:0}
-.toolbar .ttl{font:600 11px var(--mono);letter-spacing:.1em;color:var(--dim);white-space:nowrap}
+.toolbar .ttl{font:600 11px var(--mono);letter-spacing:.1em;color:var(--dim);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.toolbar > .seg,.toolbar button{flex:none}
 .toolbar .findbox{flex:1 1 320px;max-width:420px;height:34px;font:600 12px var(--mono);letter-spacing:.04em}
 .toolbar .count{font:11px var(--mono);letter-spacing:.06em;color:var(--mut);min-width:10ch;white-space:nowrap}
 .toolbar .tbsp{flex:1}
@@ -896,7 +911,7 @@ td.acts button.more:hover{color:var(--tx)}
 .lib-item .rowname{min-width:0;overflow-wrap:anywhere}
 #gtab td{overflow-wrap:anywhere}
 .pdhead > div{min-width:0;overflow-wrap:anywhere}
-.lib-head,.lib-chrome,.lib-status,.lib-section-head,.lib-add,.lib-level,.lib-number,.lib-step{display:flex;align-items:center;gap:8px}
+.lib-head,.lib-chrome,.lib-status,.lib-add,.lib-level,.lib-number{display:flex;align-items:center;gap:8px}
 .lib-head{flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--ln)}
 .lib-head > div:first-child{flex:1;min-width:160px;overflow-wrap:anywhere}
 .lib-head h2{margin:4px 0 0;font:700 20px var(--sans)}
@@ -906,11 +921,7 @@ td.acts button.more:hover{color:var(--tx)}
 .lib .tag.arch{color:var(--dim)}
 .lib tr.archived .rowname{color:var(--dim)}
 .board .lk button{-webkit-touch-callout:none}
-.lib-step{margin-top:12px;align-items:center}
 .lib-channels{margin-top:14px}
-.lib-section-head{flex-wrap:wrap;margin-bottom:8px}
-.lib-section-head h3{margin:0;font:700 12px var(--mono)}
-.lib-section-head > span:last-child{margin-left:auto}
 .lib-layout{display:flex;gap:4px}
 .lib-layout button[aria-pressed="true"]{border-color:var(--sel);color:var(--sel);background:var(--p1)}
 .lib-layout button:focus-visible,.lib-channel-tile:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
@@ -969,8 +980,6 @@ td.acts button.more:hover{color:var(--tx)}
 .lib-live[hidden]{visibility:hidden}
 .lib-message:empty{display:none}
 .lib-message,.lib-empty{font-size:12px}
-.lib-targets{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0}
-.lib-targets li{border:1px solid var(--ln);border-radius:4px;padding:5px 8px}
 @media(pointer:coarse){.lib button:not(.more,.lib-item),.lib input,.lib select{min-height:44px}}
 @media(max-width:900px){#liblist{max-height:min(30vh,250px)}}
 td.acts{white-space:nowrap;text-align:right}
@@ -1371,6 +1380,23 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
   .taltrimgrid,.taldeltagrid,.talchgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .talmore{grid-column:span 1}
 }
+
+.talentlayout.seats{grid-template-columns:clamp(200px,28%,280px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-content:stretch}
+@media(max-width:640px){ .talentlayout.seats{grid-template-columns:1fr;grid-template-rows:auto;align-content:start} }
+.talviews{margin-bottom:8px}
+.talviews button{flex:1;min-height:34px;font:700 11px var(--mono)}
+.seatrow{display:grid;gap:2px;min-height:44px;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.seatrow.sel{border-color:var(--grid);background:var(--grid-fill)}
+.seatrow .dim{font:10px var(--mono)}
+.seatname{flex:1;min-width:0;font:700 18px var(--mono);text-transform:uppercase}
+.seatroles{display:grid;gap:8px}
+.seatrole{display:grid;grid-template-columns:52px minmax(0,260px) minmax(0,1fr);gap:10px;align-items:center}
+.seatrole .lab{color:var(--dim);font:700 11px var(--mono);letter-spacing:.08em}
+.seatrole select{min-height:44px;width:100%}
+.seatrole .dim{font:11px var(--mono);overflow-wrap:anywhere}
+dialog.seatimport .seatshows{display:grid;gap:4px;max-height:40vh;overflow:auto;margin:6px 0}
+dialog.seatimport .seatshows button{min-height:44px;text-align:left;font:700 12px var(--mono)}
+@media(max-width:640px){ .seatrole{grid-template-columns:52px minmax(0,1fr)} .seatrole .dim{grid-column:2} }
 
 /* TOOLS · Redundancy test (KD-21) */
 .rdpage{max-width:1400px}
@@ -1818,3 +1844,15 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .bulkplan tr.moved td{background:#2a2410}
 .bulkplan tr.bad td{background:#3a2325}
 .bulkplan .verdict.bad{color:#ff8a80}
+
+/* RUN > PLAYBACK find: a filtered-out button is gone, whatever display its grid gives it. */
+.playpage #pfilter .findbox{flex:0 1 260px;min-width:120px;height:34px;font:600 12px var(--mono)}
+.playpage #pfindn{color:var(--dim);font-size:11px;white-space:nowrap}
+.board .lk button[hidden],.board .layer-grid > [hidden]{display:none!important}
+/* Long names: they wrap inside their own column and push nothing off the screen. */
+#gtab td.rowname{white-space:normal;overflow-wrap:anywhere;width:28%}
+#gtab td.acts{width:1%}
+.talrow .person > span:first-child{min-width:0;overflow-wrap:anywhere}
+.talrow .seat:empty{display:none}
+/* One column (tablet): with nothing open, the list takes the room. */
+@media(max-width:900px){.lib:has(.lib-none) #liblist{max-height:60vh}}

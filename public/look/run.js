@@ -29,11 +29,11 @@
   };
   // Live state ticks rebuild the boards; replacing a control between pointerdown and click swallows the press.
   // Hold the DOM steady while a finger or mouse is down on the board, then redraw after the click lands.
-  let boardPointer = null, redrawAfterPress = false, boardReleaseTimer = null;
+  let boardPointer = null, boardPressed = null, redrawAfterPress = false, boardReleaseTimer = null;
 
   // Look button menu (AC, Dec 13): right-click, or a long press on touch (context-menu.js). A shortcut only: every
-  // item is also on EDIT > PLAYBACK (the row's ⋯ menu, the ARCHIVED button and the TYPE switch), so nothing needs right-click (KVM).
-  // Overlay / FX tiles: the tile's own action (visible), then EDIT and RENAME (also on EDIT > PLAYBACK).
+  // item is also on EDIT > LOOKS (the row's ⋯ menu, the ARCHIVED button and the TYPE switch), so nothing needs right-click (KVM).
+  // Overlay / FX tiles: the tile's own action (visible), then EDIT and RENAME (also on EDIT > LOOKS for an overlay, EDIT > FX for an effect).
   // AS LOOK / AS OVERLAY (AC, Dec 13): also the TYPE switch in the EDIT editor and LOOK n AS OVERLAY on the line.
   const AS_TIP = 'Same id, name and levels. Triggers, deck keys and kiosk items follow. Not while up or in.';
   const libMenu = (kind, id, first = []) => {
@@ -226,11 +226,9 @@
   // Structure that forces a full rebuild. Live look / overlay / FX / GM / badges paint in place.
   function boardStructure(S) {
     const sid = S.id;
-    const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived).map(([id]) => id).join(',');
-    const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid).map(([id, O]) => `${id}:${O.hit ? 1 : 0}`).join(',');
-    const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid).map(([id]) => id).join(',');
-    const recs = Object.entries(Q.show.recordings || {}).filter(([, R]) => R.space === sid).map(([id, R]) => `${id}:${R.name}`).join(',');
-    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe || Q.spaceState(sid).safe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
+    const of = (section, pick) => Object.entries(Q.show[section] || {}).filter(([, o]) => o.space === sid).map(([id, o]) => [id, o.name, ...pick(o)]);
+    return JSON.stringify([sid, S.name, S.fixtures.length, of('looks', L => [!!L.archived]), of('overlays', O => [!!O.hit, O.exclusive]),
+      of('fx', X => [X.type, !!X.oneShot]), of('recordings', R => [!!R.loop, R.number]), !!(S.hasSafe || Q.spaceState(sid).safe), blackoutRequests.has(sid)]);
   }
 
   function paintBoard(el, S) {
@@ -355,13 +353,13 @@
       fxOff.textContent = fxN ? `FX OFF · ${fxN}` : 'FX OFF';
     }
     const fxgmInput = el.querySelector('.fxgm input[type=range]');
-    if (fxgmInput && document.activeElement !== fxgmInput) fxgmInput.value = String(st.fxgm ?? 100);
+    if (fxgmInput && !faderHeld(fxgmInput, `fxgm:${sid}`)) fxgmInput.value = String(st.fxgm ?? 100);
     const fxgmLabel = el.querySelector('.fxgm b.m');
     if (fxgmLabel) fxgmLabel.textContent = pct(st.fxgm ?? 100);
 
     const gmInput = el.querySelector('.gm:not(.fxgm) input[type=range]');
     const gmLabel = el.querySelector('.gm:not(.fxgm) b.m');
-    if (gmInput && document.activeElement !== gmInput) gmInput.value = String(st.gm ?? 100);
+    if (gmInput && !faderHeld(gmInput, `gm:${sid}`)) gmInput.value = String(st.gm ?? 100);
     if (gmLabel) gmLabel.textContent = pct(st.gm ?? 100);
 
     el.classList.toggle('blackout', !!st.blackout);
@@ -457,6 +455,7 @@
         'aria-current': onProgram ? 'true' : null,
         'aria-pressed': String(isQueued),
         'data-shot': id,
+        'data-row': `look:${sid}:${id}`,
         'data-run': onProgram ? `fade:${sid}` : null,
         onclick: () => queue(id),
         ...(id ? { ondblclick: () => take(id), ...Q.contextMenu(() => lookMenu(id)) } : {}),
@@ -490,7 +489,7 @@
       ovs.length ? h('div', { class: 'sub layer-pane overlay-controls', 'data-layer': 'ov' },
         h('div', { class: 'layer-grid' }, ovs.map(([id, O]) => {
           const on = st.overlays?.find(o => o.overlay === id);
-          return h('button', { class: `run-layer${on ? ' on' : ''}${O.hit ? ' hit' : ''}`, title: O.hit ? 'Hit: runs in, holds, releases itself' : O.exclusive ? `Exclusive: ${O.exclusive}` : 'Overlay in / out', 'data-run': `ov:${sid}:${id}`,
+          return h('button', { class: `run-layer${on ? ' on' : ''}${O.hit ? ' hit' : ''}`, 'data-row': `ov:${sid}:${id}`, title: O.hit ? 'Hit: runs in, holds, releases itself' : O.exclusive ? `Exclusive: ${O.exclusive}` : 'Overlay in / out', 'data-run': `ov:${sid}:${id}`,
             onclick: () => send({ op: 'overlay', overlay: id, on: !!O.hit || !ovUp(id) }),
             ...Q.contextMenu(() => libMenu('overlay', id, [{ label: O.hit ? 'FIRE' : ovUp(id) ? 'OUT' : 'IN', run: () => send({ op: 'overlay', overlay: id, on: !!O.hit || !ovUp(id) }) }])) },
             h('span', { class: 'fx-name' }, O.name.toUpperCase()), lv(on && pct(on.level), '100%'));
@@ -501,7 +500,7 @@
           const on = st.fx?.find(o => o.fx === id);
           const hz = Number(on?.hz);
           const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
-          return h('span', { class: 'fxb' },
+          return h('span', { class: 'fxb', 'data-row': `fx:${sid}:${id}` },
             h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}: tap to fire, tap again to fade out`, 'data-run': `fx:${sid}:${id}`,
               onclick: () => send({ op: 'fx', fx: id, on: X.oneShot || !fxUp(id) }),
               ...Q.contextMenu(() => libMenu('fx', id, [
@@ -524,7 +523,7 @@
       recs.length ? h('div', { class: 'sub layer-pane rec-controls', 'data-layer': 'rec', title: 'A recording replaces the levels of the universes it was recorded on, in this space' },
         h('div', { class: 'layer-grid' }, recs.map(([id, R]) => {
           const on = st.rec && st.rec.rec === id ? st.rec : null;
-          return h('span', { class: 'fxb' },
+          return h('span', { class: 'fxb', 'data-row': `rec:${sid}:${id}` },
             h('button', { class: on && !on.out ? 'run-layer on' : 'run-layer', title: `${R.loop ? 'Loops' : 'Plays once'}: tap to play, tap again to fade out`, 'data-run': `rec:${sid}:${id}`,
               onclick: () => send({ op: 'rec', rec: id, on: !recUp(id) }),
               ...Q.contextMenu(() => [{ label: recUp(id) ? 'FADE OUT' : 'PLAY', run: () => send({ op: 'rec', rec: id, on: !recUp(id) }) },
@@ -582,8 +581,13 @@
   }
   // A fader drag sends at most every 80 ms, and the last value always. op: 'gm' or 'fxgm' (effects master).
   const gmT = {};
+  // A fader is the operator's while it is pressed, and for a moment after each move (arrow keys, the state on its way
+  // back). Focus alone is not a hold: it stays on the fader long after the move.
+  const movedAt = {}, FADER_HOLD_MS = 700;
+  const faderHeld = (input, key) => boardPressed === input || performance.now() - (movedAt[key] ?? -Infinity) < FADER_HOLD_MS;
   function gm(space, level, last = false, op = 'gm') {
     const key = `${op}:${space}`;
+    movedAt[key] = performance.now();
     const previous = gmT[key];
     clearTimeout(previous?.t);
     if (last && previous?.level === level) {
@@ -608,11 +612,11 @@
     if (!boards?.contains(event.target)) return;
     if (!event.target.closest?.('button, input[type=range]')) return;
     clearTimeout(boardReleaseTimer);
-    boardPointer = event.pointerId;
+    boardPointer = event.pointerId; boardPressed = event.target;
   };
   const finishBoardPress = () => {
     clearTimeout(boardReleaseTimer);
-    boardPointer = null;
+    boardPointer = boardPressed = null;
     if (redrawAfterPress) { redrawAfterPress = false; Q.render(); }
   };
   const endBoardPress = event => {
@@ -621,8 +625,36 @@
     if (event.type === 'pointerup') boardReleaseTimer = setTimeout(finishBoardPress, 0);
     else finishBoardPress();
   };
+  // FIND narrows the buttons on RUN (number, name, ID or tag). What is on program, queued or running never hides.
+  let find = null;
+  function applyFind() {
+    const box = $('#boards'), count = $('#pfindn'); if (!box || !count) return;
+    const q = (find?.value || '').trim().toLowerCase();
+    const hit = (sect, id) => {
+      const o = Q.show[sect]?.[id];
+      return !q || (!!o && (String(o.number ?? '').startsWith(q) || String(o.name).toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q))));
+    };
+    const found = { LOOKS: 0, OVERLAYS: 0, FX: 0, RECORDINGS: 0 };
+    const show = (el, kind, match, live) => { el.hidden = !(match || live); if (q && match) found[kind]++; };
+    for (const b of box.querySelectorAll('.lk button[data-shot]')) {
+      const id = b.dataset.shot; if (!id) continue;
+      show(b, 'LOOKS', hit('looks', id), b.classList.contains('cur') || b.classList.contains('nx'));
+    }
+    for (const b of box.querySelectorAll('.overlay-controls button[data-run^="ov:"]')) show(b, 'OVERLAYS', hit('overlays', b.dataset.run.split(':')[2]), b.classList.contains('on'));
+    for (const [sel, kind, sect, prefix] of [['.fx-controls', 'FX', 'fx', 'fx:'], ['.rec-controls', 'RECORDINGS', 'recordings', 'rec:']]) {
+      for (const w of box.querySelectorAll(`${sel} .fxb`)) {
+        const b = w.querySelector(`button[data-run^="${prefix}"]`);
+        if (b) show(w, kind, hit(sect, b.dataset.run.split(':')[2]), b.classList.contains('on'));
+      }
+    }
+    const parts = Object.entries(found).filter(([, n]) => n).map(([k, n]) => `${n} ${n === 1 ? k.replace(/S$/, '') : k}`);
+    count.textContent = q ? parts.join(' · ') || 'NO MATCH' : '';
+  }
   Q.addPage('playback', {
     mount(root) {
+      find = Q.findBox('pfind', 'FIND: NUMBER, NAME OR TAG', applyFind);
+      find.setAttribute('aria-label', 'Find a look, overlay or effect');
+      find.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); find.value = ''; applyFind(); find.blur(); } });
       root.append(h('div', { class: 'pad playpage' }, h('div', { class: 'row tabs', id: 'pfilter' }), h('div', { class: 'boards', id: 'boards' })));
       clearInterval(timer); timer = setInterval(() => { if (Object.keys(next).length) refreshPreviews(); }, 500);
       addEventListener('resize', onResize);
@@ -635,16 +667,21 @@
       removeEventListener('resize', onResize);
       removeEventListener('pointerdown', beginBoardPress, true);
       for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, endBoardPress, true);
-      boardPointer = null; redrawAfterPress = false;
+      boardPointer = boardPressed = null; redrawAfterPress = false;
     },
     render() {
+      this.draw();
+      applyFind();
+    },
+    draw() {
       // One space: no ALL SPACES button, the board is that space.
       const single = Q.show.spaces.length === 1;
       if (single) filter = Q.show.spaces[0].id;
       if (!Q.show.spaces.some(space => space.id === filter)) filter = 'all';
       const spaces = Q.show.spaces.filter(S => filter === 'all' || S.id === filter);
       Q.wantLevels(spaces.map(S => S.id));
-      $('#pfilter').replaceChildren(...[
+      const barKey = JSON.stringify([filter, Q.show.spaces.map(S => [S.id, S.name]), !!Q.state?.output?.kill, Q.full, Q.phone, Q.full && [Q.connected, Q.clockText()]]);
+      Q.region($('#pfilter'), barKey, () => [
         h('span', { class: 'hd' }, 'PLAYBACK'),
         ...[...(single ? [] : [['all', 'ALL SPACES']]), ...Q.show.spaces.map(S => [S.id, S.name.toUpperCase()])].map(([id, l]) =>
           h('button', { class: filter === id ? 'sel' : '', onclick: () => {
@@ -653,6 +690,7 @@
             if (id !== 'all') Q.setSpace(id, true, false); else Q.render();
             if (changed) Q.feedback(`PLAYBACK VIEW · ${l}`);
           } }, l)),
+        find, h('span', { class: 'count m', id: 'pfindn', role: 'status' }),
         h('span', { class: 'sp1' }),
         killButton(),
         Q.full ? h('span', { class: 'fullstat m' },
@@ -665,25 +703,25 @@
       const n = spaces.length, cols = Math.max(1, Math.min(n, Math.floor((innerWidth - 24) / 560) || 1));
       box.style.gridTemplateColumns = Q.full ? `repeat(${cols}, minmax(0, 1fr))` : '';
       box.style.gridTemplateRows = Q.full && n ? `repeat(${Math.ceil(n / cols)}, minmax(0, 1fr))` : '';
-      // Don't rebuild under a finger on the GM fader.
-      if (box.contains(document.activeElement) && document.activeElement.type === 'range') {
+      const sameSpaces = n === box.childElementCount && spaces.every((S, i) => box.children[i].dataset.space === S.id);
+      const stale = (S, i) => box.children[i].dataset.structure !== boardStructure(S);
+      if (sameSpaces && !spaces.some(stale)) {
+        for (const [i, S] of spaces.entries()) paintBoard(box.children[i], S);
+        return;
+      }
+      // Replacing a control between pointerdown and click can swallow the press, or take the fader out of the hand.
+      if (boardPointer !== null) {
+        redrawAfterPress = true;
         for (const S of spaces) {
           const el = box.querySelector(`.board[data-space="${CSS.escape(S.id)}"]`);
           if (el && el.dataset.structure === boardStructure(S)) paintBoard(el, S);
         }
         return;
       }
-      const canPaint = spaces.length === box.childElementCount && spaces.every((S, i) => {
-        const el = box.children[i];
-        return el?.dataset.space === S.id && el.dataset.structure === boardStructure(S);
+      Q.keepPlace(box, () => {
+        if (!sameSpaces) return box.replaceChildren(...spaces.map(board));
+        for (const [i, S] of spaces.entries()) if (stale(S, i)) box.children[i].replaceWith(board(S)); else paintBoard(box.children[i], S);
       });
-      if (canPaint) {
-        for (const [i, S] of spaces.entries()) paintBoard(box.children[i], S);
-        return;
-      }
-      // Replacing a control between pointerdown and click can swallow the press.
-      if (boardPointer !== null) { redrawAfterPress = true; return; }
-      box.replaceChildren(...spaces.map(board));
     },
     onLevels() {
       for (const space of Q.show.spaces) updateChannelPreview(space);

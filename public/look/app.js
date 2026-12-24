@@ -8,7 +8,7 @@
 //
 // RUN: operating the show only: PLAYBACK and STAGE. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only
 //   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
-// EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
+// EDIT: PROGRAMMER, LOOKS (looks and overlays), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
 // SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
 // DECKS) and SYSTEM (this machine: SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
@@ -311,7 +311,7 @@
     // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX'], ['recordings', 'RECORDINGS']],
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'LOOKS'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX'], ['recordings', 'RECORDINGS']],
     // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays. SHOW INFO has no tab:
     // it is edited with the save (SAVE AS, EDIT INFO… on the SHOW FILE overview and the show chip).
     setup: [['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
@@ -481,6 +481,8 @@
     if (sentSpace && Q.space && sentSpace !== Q.space && r.bar.space === sentSpace) return;
     Q.bar = r.bar;
   };
+  // A line (or an answer) that opened a look, overlay or effect: its page follows.
+  const itemOpened = r => { if (r.opened && r.bar?.space === Q.space) for (const p of Object.values(Q.pages)) p.onOpen?.(r.opened); };
   Q.line = async (line, extra = {}, { quiet = false, shouldSend } = {}) => {
     const fileOp = await Q.files?.line(line);
     if (fileOp) { if (fileOp.ok === false) Q.showResult(fileOp.echo, fileOp); return fileOp; }
@@ -497,7 +499,7 @@
     if (!quiet || r.ok === false) Q.showResult(r.echo ?? line, r.help ? { ...r, message: 'HELP' } : r);
     renderQuestion(r.ask);
     if (Q.space === space && r.bar?.space && r.bar.space !== space) Q.setSpace(r.bar.space, false);
-    if (r.opened && r.bar?.space === Q.space) Q.pages.library?.onOpen(r.opened);
+    itemOpened(r);
     // A run clears the "space changed" highlight — null op until the select moves again.
     Q.spaceCommitted = Q.space;
     Q.render();
@@ -672,6 +674,36 @@
   // Q.findBox: a search box made once in a page's mount, so live redraws never wipe what is typed.
   Q.findBox = (id, placeholder, onInput = () => Q.render()) => h('input', { type: 'search', class: 'm findbox', id, placeholder, autocomplete: 'off', oninput: onInput });
   Q.findText = id => ($(`#${id}`)?.value || '').trim().toLowerCase();
+  // Q.region: draws build() into el, and again only when key changes. key: a string of everything build() shows or its
+  // handlers hold, so a state tick or another station's edit elsewhere in the show leaves the list alone.
+  // Q.keepPlace: runs a redraw of el and puts focus, caret and scroll back. A list row names itself with data-row, so
+  // focus follows the row to its new place; a row that is gone gives its focus to nothing else.
+  const drawnKey = new WeakMap();
+  const controlsIn = el => [...el.querySelectorAll('button, input, select, textarea, summary, [tabindex]')];
+  Q.keepPlace = (el, draw) => {
+    const was = document.activeElement, inside = was !== el && el.contains(was), caret = inside ? [was.selectionStart, was.selectionEnd] : [];
+    const rowId = inside ? was.closest('[data-row]')?.dataset.row : undefined;
+    const peers = () => {
+      if (rowId === undefined) return controlsIn(el).filter(x => !x.closest('[data-row]'));
+      const row = [...el.querySelectorAll('[data-row]')].find(x => x.dataset.row === rowId);
+      return row ? [row, ...controlsIn(row)] : [];
+    };
+    const before = inside ? peers() : [], at = before.indexOf(was);
+    const scrolled = []; for (let n = el; n; n = n.parentElement) if (n.scrollTop) scrolled.push([n, n.scrollTop]);
+    draw();
+    for (const [n, top] of scrolled) n.scrollTop = top;
+    if (!inside || document.activeElement === was) return;
+    const after = peers(), same = after[at];
+    const to = el.contains(was) ? was : same?.tagName === was.tagName && (after.length === before.length || same.textContent === was.textContent) ? same : null;
+    to?.focus({ preventScroll: true });
+    if (to && caret[0] != null) try { to.setSelectionRange(...caret); } catch { /* a type with no caret */ }
+  };
+  Q.region = (el, key, build) => {
+    if (!el || drawnKey.get(el) === key) return false;
+    Q.keepPlace(el, () => el.replaceChildren(...[build()].flat()));
+    drawnKey.set(el, key);
+    return true;
+  };
   // A list page's one toolbar row, built once in mount: TITLE · [tabs] · find · count ······ action. One type style;
   // how-to text lives in the action's tooltip, not on the bar. Render fills the title and count by id.
   Q.toolbar = (titleId, find, countId, action, tabs = null) => h('div', { class: 'toolbar' },
@@ -894,6 +926,8 @@
 
   // ---------- live feed ----------
   let ws, wantLevels = null, levelKey = '';
+  // Whether Q.levels carries the programmer (STAGE's PROG view), not what goes out.
+  Q.levelsHaveProgrammer = () => wantLevels?.stage === true;
   const resetLevels = () => { Q.levels = {}; Q.priorLevels = {}; Q.programmerLevels = null; };
   resetLevels();
   Q.wantLevels = (spaces, stage = false, programmer = false) => {
@@ -955,7 +989,7 @@
       else if (m.type === 'levels' && receiveLevels(m)) Q.pages[Q.page]?.onLevels?.();
       else if (m.type === 'programmerLevels' && m.seq === Q.show?.seq && wantLevels?.programmer) {
         Q.programmerLevels = m;
-        if (Q.page === 'programmer') Q.pages.programmer?.onLevels?.();
+        Q.pages[Q.page]?.onLevels?.();
       }
     };
     ws.onclose = lost;
@@ -1033,6 +1067,9 @@
       if (!prevPage) { Q.feedback('NO PREVIOUS PAGE', true); return false; }
       t = prevPage;
     }
+    // PAGE POSITIONS is a view of EDIT > TALENT, not a page of its own.
+    if (t.id === 'talent') Q.talentView = 'people';
+    if (t.id === 'positions') { Q.talentView = 'positions'; t = { ...t, id: 'talent' }; }
     // One jump is one step back, even when it crosses a mode (the landing page of the new mode is not a stop).
     const before = { mode: Q.mode, id: Q.page };
     if (t.mode && Q.mode !== t.mode && !await Q.setMode(t.mode)) return false;
@@ -1693,6 +1730,12 @@
   addEventListener('pointercancel', endPress, true);
   addEventListener('blur', e => { if (e.target === window) endPress(); });
   let pending = false, force = false;
+  // A screen keeps its place: the scroll of each list is put back when the operator comes back to it.
+  const places = new Map();
+  const keepScroll = () => {
+    const root = $('#page'); if (!root?.dataset.p) return;
+    places.set(`${root.dataset.p}|${Q.space}`, [root, ...root.querySelectorAll('[id]')].filter(e => e.scrollTop > 0).map(e => [e.id, e.scrollTop]));
+  };
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
   function render(f) {
     if (!Q.show || failed) return;
@@ -1700,6 +1743,7 @@
     if (!SIDE.includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
     if (!built || document.body.classList.contains('phone') !== Q.phone || document.body.classList.contains('phone-edit') !== phoneEdit) {
+      keepScroll();
       Q.pages[$('#page')?.dataset.p]?.leave?.();
       build();
     }
@@ -1717,7 +1761,10 @@
     const pg = sx && !(Q.needsPin(Q.page) && !Q.setupOk) ? sectionPage(sx) : SIDE.includes(Q.page) ? (Q.needsPin(Q.page) && !Q.setupOk ? unlockPage : Q.pages[Q.page])
       : Q.phone && Q.pages.phone ? Q.pages.phone : Q.needsPin(Q.page) && !Q.setupOk ? unlockPage : Q.pages[Q.page];
     if (!pg) { root.replaceChildren(h('div', { class: 'pad dim m' }, `NO PAGE ${Q.page}`)); return; }
+    let back = null;
     if (f || root.dataset.p !== pg.id) {
+      keepScroll();
+      back = places.get(`${pg.id}|${Q.space}`);
       Q.pages[root.dataset.p]?.leave?.();
       if (root.dataset.p !== pg.id) Q.wantLevels(null);
       root.dataset.p = pg.id; root.replaceChildren();
@@ -1729,6 +1776,7 @@
     else if (!pg.keepsSelects && document.activeElement?.tagName === 'SELECT' && root.contains(document.activeElement)) { renderStat(); renderBar(); return; }
     pg.render?.(root, Q);
     renderStat(); renderBar(); decorate();
+    for (const [id, top] of back || []) { const el = id === 'page' ? root : document.getElementById(id); if (el) el.scrollTop = top; }
   }
 
   // ---------- SETUP rail ----------
@@ -1840,13 +1888,28 @@
     return ids;
   };
   Q.selCount = () => Q.selIds().length;
-  // Eos stores the channel number as the fixture id. A fixture without one shows its address.
+  // Eos stores the channel number as the fixture id. A fixture without a numeric ID shows its DMX address. Where that address repeats in the space (another universe),
+  // it shows U/A, which the command line also takes.
+  const shared = new WeakMap();
+  const repeats = show => {
+    if (!shared.has(show)) {
+      const seen = new Map();
+      for (const F of Object.values(show.fixtures)) seen.set(`${F.space}/${F.address}`, (seen.get(`${F.space}/${F.address}`) || 0) + 1);
+      shared.set(show, new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k)));
+    }
+    return shared.get(show);
+  };
   Q.chNo = id => {
     const s = String(id ?? '');
     if (/^\d+(\.\d+)?$/.test(s)) return s;
-    const a = Q.show?.fixtures?.[id]?.address;
-    return a != null ? String(a) : s;
+    const F = Q.show?.fixtures?.[id];
+    if (F?.address == null) return s;
+    return repeats(Q.show).has(`${F.space}/${F.address}`) ? `${F.universe}/${F.address}` : String(F.address);
   };
+  // The fixtures a U/A target names (a selection typed as 9/1).
+  Q.atAddress = ref => { const [u, a] = ref.split('/').map(Number); return Object.entries(Q.show.fixtures).filter(([, F]) => F.universe === u && F.address === a).map(([id]) => id); };
+  // Sorting by that number: U/A sorts by address, then universe.
+  Q.chKey = id => { const [a, b] = Q.chNo(id).split('/'); return b === undefined ? Number(a) : Number(b) + Number(a) / 1e5; };
   Q.clearSelection = async () => {
     const hadSelection = !!Q.bar?.targets?.length;
     const r = await Q.syncBar({ clear: 'selection' });
@@ -2073,7 +2136,7 @@
       // Remove synchronously so a double tap cannot answer the next question.
       ask.replaceChildren();
       const r = await barRequest({ answer: n }); if (r.bar) Q.bar = r.bar;
-      Q.showResult(r.echo ?? a.line, r); renderQuestion(r.ask); Q.render();
+      Q.showResult(r.echo ?? a.line, r); renderQuestion(r.ask); itemOpened(r); Q.render();
       } }, a.label.toUpperCase())));
   }
 

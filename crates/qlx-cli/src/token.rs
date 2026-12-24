@@ -7,7 +7,7 @@ pub struct Tokens { pub tokens: Vec<String>, pub force: bool, pub bangs: usize, 
 /// Index of a char position in UTF-16 units, to match what the browser's string indexes mean.
 fn u16len(s: &str) -> usize { s.encode_utf16().count() }
 
-const NAME_BEFORE: [&str; 10] = ["LOOK", "OVERLAY", "FX", "PALETTE", "PRESET", "TO", "TAG", "SPACE", "CHANNEL", "TALENT"];
+const NAME_BEFORE: [&str; 12] = ["POSITION", "FROM", "LOOK", "OVERLAY", "FX", "PALETTE", "PRESET", "TO", "TAG", "SPACE", "CHANNEL", "TALENT"];
 
 fn is_label_word(w: &str) -> bool { w.eq_ignore_ascii_case("LABEL") || w.eq_ignore_ascii_case("L") }
 

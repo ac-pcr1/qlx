@@ -186,8 +186,6 @@ pub fn check_edit(show: &Value, cmd: &Value) -> Option<String> {
             if kind == "preset" && !cmd["palette"].is_null() && !["intensity", "color", "all"].contains(&s_of(&cmd["palette"])) { return Some("palette must be intensity, color or all".into()); }
             if !cmd["number"].is_null() && !number_ok(cmd) { return Some("invalid number: use a positive number (whole for palettes)".into()); }
             if !cmd["name"].is_null() && !cmd["name"].as_str().map_or(false, |n| !n.trim().is_empty()) { return Some("a label must be text".into()); }
-            if let Some(b) = cmd["base"].as_str() { if show["looks"][b].is_null() && show["overlays"][b].is_null() { return Some(format!("no look or overlay \"{b}\"")); } }
-            else if !cmd["base"].is_null() { return Some(format!("no look or overlay \"{}\"", js_str(&cmd["base"]))); }
             if !cmd["presets"].is_null() && !["preset", "look"].contains(&s_of(&cmd["presets"])) { return Some("presets must be \"preset\" or \"look\"".into()); }
             if !cmd["type"].is_null() && (kind != "fx" || !["wave", "chase", "random"].contains(&s_of(&cmd["type"]))) { return Some("type must be wave, chase or random (FX only)".into()); }
             if !cmd["param"].is_null() && (kind != "fx" || !PARAMS.contains(&s_of(&cmd["param"]))) { return Some(format!("no parameter \"{}\"", js_str(&cmd["param"]))); }
@@ -597,12 +595,13 @@ fn record_object(c: &RecordCtx, cmd: &Value) -> Out {
         }
         if map.is_empty() { return fail("STAGE IS AT HOME"); }
     } else {
-        let from_id = if mode == "update" { cmd["id"].clone() } else { cmd["base"].clone() };
+        // RECORD stores the programmer alone; UPDATE writes it over what the item already holds.
+        let from_id = if mode == "update" { cmd["id"].clone() } else { Value::Null };
         let from = if truthy(&from_id) { let f = &show["looks"][s_of(&from_id)]; if f.is_null() { &show["overlays"][s_of(&from_id)] } else { f } } else { &Value::Null };
         if truthy(&from_id) && from["space"] != sp { return fail(format!("{} IS IN {}", ust(&from_id), ust(&from["space"]))); }
         for e in from["entries"].as_array().into_iter().flatten() { map.insert(key(s_of(&e["f"]), s_of(&e["p"])), e["v"].clone()); }
         let list = programmer_for(show, sp, c.programmer, &cmd["targets"]).or_else(|e| fail(e))?;
-        if list.is_empty() && (mode == "update" || from.is_null()) { return fail("NOTHING SELECTED"); }
+        if list.is_empty() { return fail(if mode == "update" { "NOTHING SELECTED" } else { "PROGRAMMER IS EMPTY" }); }
         // Programmer values over palette references: ask once which one changes.
         let clash: Vec<&Value> = list.iter().filter(|e| e["v"].is_number() && !map.get(&key(s_of(&e["f"]), s_of(&e["p"]))).map_or(Value::Null, |v| v["preset"].clone()).is_null()).collect();
         let mut pals: Vec<String> = vec![];

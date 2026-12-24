@@ -116,12 +116,18 @@ fn members_of(show: &Show, r: &str) -> Vec<String> {
     out
 }
 
-fn trim_of(person: &Talent, role: &str, pos: &str) -> f64 {
+pub fn trim_of(person: &Talent, role: &str, pos: &str) -> f64 {
     person.overrides.get(pos).and_then(|o| o.get(role)).copied().unwrap_or_else(|| person.trims.get(role).copied().unwrap_or(0.0))
 }
 
 fn in_space(show: &Show, space: &Space, f: &str) -> bool {
     space.fixtures.iter().any(|x| x == f) || show.fixtures.get(f).map_or(false, |x| x.space == space.id)
+}
+
+/// A position's fixtures in this space, role by role.
+pub fn position_fixtures(show: &Show, space: &Space, pos: &TalentPos) -> Vec<(&'static str, String)> {
+    ROLES.iter().enumerate().filter_map(|(i, role)| Some((*role, pos.roles[i].as_ref()?)))
+        .flat_map(|(role, group)| members_of(show, group).into_iter().filter(|f| in_space(show, space, f)).map(move |f| (role, f))).collect()
 }
 
 /// Absolute intensities (and CCT) for an assignment, given the state under talent.

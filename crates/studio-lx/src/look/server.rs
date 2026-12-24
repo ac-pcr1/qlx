@@ -1045,8 +1045,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         if seq != last_seq || now - last_state_at >= 500.0 {
             last_seq = seq;
             last_state_at = now;
-            let look = api_look(sh);
-            sh.hub.broadcast_all(&json!({ "type": "state", "state": look["state"] }));
+            sh.hub.broadcast_all(&json!({ "type": "state", "state": look_state(sh) }));
         }
         // trigger log entries since last pass
         {
@@ -2203,7 +2202,9 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let kind = q.get("kind").map(|s| s.as_str()).unwrap_or("");
             let id = q.get("id").map(|s| s.as_str()).unwrap_or("");
             let seq = *show_seq.lock().unwrap();
-            (200, api_library(engine, kind, id, seq))
+            let mut item = api_library(engine, kind, id, seq);
+            item["revision"] = json!(show_revision(sh, seq));   // what a re-record of these channels must match
+            (200, item)
         }
         "GET /api/log" => {
             let n = q
@@ -2286,6 +2287,10 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "GET /api/preview" => {
             let sp = q.get("space").map(|s| s.as_str()).unwrap_or("");
             let look = q.get("look").map(|s| s.as_str()).filter(|s| !s.is_empty());
+            if let Some(pos) = q.get("position") {
+                let person = q.get("person").map_or("", |s| s.as_str());
+                return (200, super::readapi::api_talent_preview(&engine.lock().unwrap(), sp, pos, person));
+            }
             (200, super::readapi::api_preview(&engine.lock().unwrap(), sp, look))
         }
         "GET /api/player" => (200, { let mut v = sh.player.status(); v["ok"] = json!(true); v }),
@@ -2518,7 +2523,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let echo = cmds.iter().map(|c| print_line(&view, c, space, mode)).collect::<Vec<_>>().join(" ; ");
             if let Some(batch) = cmds.iter().find(|c| c["op"] == "lookchannel" && !c["changes"].is_null()) {
                 if cmds.len() != 1 { return (200, json!({ "ok": false, "message": "RE-RECORD MUST BE A SINGLE BATCH", "echo": echo })); }
-                let rev = format!("{}:{}", sh.instance, *sh.show_seq.lock().unwrap());
+                let rev = show_revision(sh, *sh.show_seq.lock().unwrap());
                 if batch["revision"] != rev.as_str() { return (200, json!({ "ok": false, "conflict": "revision", "message": "SHOW CHANGED · REVIEW DRAFT AGAINST CURRENT VALUES", "echo": echo })); }
                 let sp = batch["space"].as_str().unwrap_or("");
                 let id = batch["id"].as_str().unwrap_or("");
@@ -2680,6 +2685,15 @@ fn outputs_view_json(sh: &Shared, show_kind: &str) -> Value {
     v
 }
 
+/// `state` of `/api/look` alone, for the push twice a second: the show summary takes far longer to build, and the output
+/// waits for the engine meanwhile.
+fn look_state(sh: &Shared) -> Value {
+    let out = out_info(sh); // before the engine lock: out_info locks the engine too
+    let eng = sh.engine.lock().unwrap();
+    let seq = *sh.show_seq.lock().unwrap();
+    super::summary::runtime_state(&eng, seq, &sh.files.save_info(), &out)
+}
+
 fn api_look(sh: &Shared) -> Value {
     let first = first_start(sh);
     // out_info takes the engine lock itself (control_info): build it before this function holds the engine.
@@ -2696,6 +2710,9 @@ fn api_look(sh: &Shared) -> Value {
         "version": VERSION,
     })
 }
+
+/// The show a channel draft was read from: this server run and its show number.
+fn show_revision(sh: &Shared, seq: u64) -> String { format!("{}:{seq}", sh.instance) }
 
 fn api_library(engine: &Arc<Mutex<LookEngine>>, kind: &str, id: &str, seq: u64) -> Value {
     let eng = engine.lock().unwrap();
@@ -3012,7 +3029,7 @@ fn api_cmd(sh: &Shared, b: &Value, setup: bool) -> Value {
 }
 
 /// The show-file edits: record, update, delete, copy, move, label, fields, convert, lookchannel(s), palvalue, home, and UNDO / REDO.
-const EDIT_OPS: [&str; 16] = ["recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
+const EDIT_OPS: [&str; 18] = ["position", "positionimport", "recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
 
 fn up_(s: &str) -> String { s.to_uppercase() }
 
@@ -3176,6 +3193,22 @@ fn run_edit(
         "home" => program::home_edit(&current, cmd),
         "palvalue" => program::palette_value(&view, &current, cmd),
         "config" => program::config_edit(&current, cmd),
+        "position" => {
+            // Someone trimmed at this seat on RUN: deleting it would move the lights under them.
+            let at = cmd["position"].as_str().filter(|_| cmd["remove"] == true).and_then(|p| eng.rt_ref(&sp).and_then(|r| r.talent_assign.get(p)));
+            match at.and_then(|who| eng.show.talent.get(who)) {
+                Some(who) => Err(program::Stop { message: format!("{} IS ON IT \u{b7} CLEAR IT ON TALENT FIRST", up_(&who.name)), ask: None }),
+                None => super::positions::edit(&current, cmd),
+            }
+        }
+        // `from`: a show of the shows folder, by name. `show`: the parts of a show file the panel read.
+        "positionimport" => match cmd["from"].as_str() {
+            Some(name) => match files.lib_pick(name).and_then(|(p, _)| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                Some(src) => super::positions::import(&current, &src, cmd),
+                None => Err(program::Stop { message: format!("NO SHOW {} IN THE SHOWS FOLDER", up_(name)), ask: None }),
+            },
+            None => super::positions::import(&current, &cmd["show"], cmd),
+        },
         "lookchannel" | "lookchannels" => program::look_channel(&view, &current, cmd),
         _ => program::housekeeping(&view, &current, cmd),
     };

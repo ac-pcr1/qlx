@@ -279,6 +279,26 @@ fn websocket_hello_levels_state_and_events() {
     s.close();
 }
 
+/// The state push builds the state only, not the show summary beside it (which reads the show document and holds the
+/// engine the output needs), and sends the same as `/api/look` has under `state`.
+#[test]
+fn a_state_push_leaves_the_show_alone() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "fire", "look": "day", "fade": 0 } })));
+    let mut ws = Ws::open(s.port);
+    ws.until("state");
+    std::thread::sleep(Duration::from_millis(1200)); // the state file and the pushes settle
+    let look = s.request("GET", "/api/look", None).1["state"].clone();
+    let held = s.doc.lock().unwrap();
+    let t = Instant::now();
+    let mut last = serde_json::Value::Null;
+    while t.elapsed() < Duration::from_millis(1500) { last = ws.until("state")["state"].clone(); }
+    drop(held);
+    assert_eq!(last, look);
+    s.close();
+}
+
 #[test]
 fn setup_pin_and_tablet_defaults() {
     let show = sample_copy();
@@ -637,6 +657,60 @@ fn command_bar_keeps_selection_asks_and_answers() {
     assert_eq!(r["message"], "NO CLIENT");
     let r = s.request("POST", "/api/cmd", Some(json!({ "client": "t2", "space": "nowhere" }))).1;
     assert_eq!(r["message"], "NO SPACE NOWHERE");
+}
+
+#[test]
+fn library_revision_lets_a_channel_edit_save_and_refuses_a_stale_one() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let read = || s.request("GET", "/api/library?kind=look&id=day", None).1;
+    let save = |revision: &serde_json::Value, level: i64| s.request("POST", "/api/command", Some(json!({ "mode": "edit", "cmd": { "op": "lookchannel", "kind": "look", "id": "day",
+        "space": "interview", "revision": revision, "confirmedOnAir": false, "changes": [{ "fixture": "fill", "level": level }] } }))).1;
+    let first = read()["revision"].clone();
+    let r = save(&first, 41);
+    assert_eq!(r["ok"], true, "a channel edit against what was just read: {r}");
+    let fill = || s.request("GET", "/api/show", None).1["looks"]["day"]["set"]["fill"]["intensity"].clone();
+    assert_eq!(fill(), 41);
+    let r = save(&first, 42);
+    assert_eq!((r["ok"].as_bool(), r["conflict"].as_str()), (Some(false), Some("revision")), "{r}");
+    assert_eq!(fill(), 41, "a stale edit was stored");
+    assert_eq!(save(&read()["revision"], 43)["ok"], true);
+}
+
+#[test]
+fn record_leaves_what_it_recorded_open_for_update() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let line = |l: &str| s.request("POST", "/api/cmd", Some(json!({ "client": "t1", "line": l }))).1;
+    let set = |id: &str| s.request("GET", "/api/show", None).1["looks"][id]["set"].clone();
+    line("LOOK day");
+    let (day, night) = (set("day"), set("night"));
+    line("FIX fill AT 11");
+    let r = line("RECORD LOOK shot1");
+    assert_eq!(r["bar"]["open"], json!({ "kind": "look", "id": "shot1" }), "{r}");
+    assert_eq!(r["opened"]["id"], "shot1", "{r}");
+    line("FIX fill AT 22");
+    line("UPDATE");
+    assert_eq!(set("shot1")["fill"]["intensity"], 22);
+    assert_eq!((set("day"), set("night")), (day, night), "UPDATE went to the look recorded before it");
+    // RECORD stores the programmer alone: nothing is copied from DAY (opened) or SHOT1 (on the bar).
+    line("CLEAR PROGRAMMER");
+    for kind in ["LOOK", "OVERLAY"] {
+        let r = line(&format!("RECORD {kind} empty1"));
+        assert_eq!((r["ok"].clone(), r["message"].clone()), (json!(false), json!("PROGRAMMER IS EMPTY")), "{r}");
+    }
+    line("FIX work AT 33");
+    line("RECORD LOOK shot2");
+    assert_eq!(set("shot2"), json!({ "work": { "intensity": 33 } }));
+    // Taking the RECORD back leaves DAY open again; deleting DAY elsewhere leaves nothing.
+    assert_eq!(line("UNDO")["bar"]["open"]["id"], "day");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": "night" } })));
+    line("LOOK shot1");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": "shot1" } })));
+    assert_eq!(line("UPDATE")["message"], "UPDATE WHAT");
+    // An effect stays open through other lines too.
+    line("FX bg-wipe");
+    assert_eq!(line("TAKE FX bg-wipe")["bar"]["open"], json!({ "kind": "fx", "id": "bg-wipe" }));
 }
 
 #[test]

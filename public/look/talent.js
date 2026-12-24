@@ -5,7 +5,6 @@
   const ROLES = ['key', 'fill', 'back', 'side'];
   const FILTERS = [['all', 'ALL'], ['morning', 'MORNING'], ['evening', 'EVENING'], ['weekend', 'WEEKEND'], ['archived', 'ARCHIVED']];
   const up = s => String(s ?? '').toUpperCase();
-  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const fmtTrim = n => {
     const v = Number(n) || 0;
     if (v === 0) return '0';
@@ -17,6 +16,9 @@
   // (the next letters went to the command line) and the trim slider out of the hand (the trim was never saved).
   let drawn = '', sliding = false;
   let filter = 'all', find = '', selected = null, menuId = null, openChip = null, chipFind = '';
+  // EDIT > TALENT has two views: the people, and the positions they are assigned to (PAGE POSITIONS).
+  let seat = null, made = null; // made: the name of a position just added, selected when the show brings it
+  Q.talentView = 'people';
 
   const people = () => Object.entries(Q.show?.talent || {}).filter(([id]) => !String(id).startsWith('_'));
   const spaceOf = () => Q.spaceOf?.() || Q.show?.spaces?.find?.(s => s.id === Q.space) || Q.show?.spaces?.[0];
@@ -67,51 +69,142 @@
     return `CH ${id}`;
   };
 
-  const membersOf = ref => {
-    if (!ref) return [];
-    if (Q.show.fixtures?.[ref]) return [ref];
-    const g = Q.show.groups?.[ref];
-    if (!g) return [];
-    const out = [];
-    for (const m of g.members || []) out.push(...membersOf(m));
-    return [...new Set(out)];
+  // Levels come from the engine, with nobody at the position (from) and with this person there (to). The live levels
+  // already hold the trim of whoever is assigned, so adding a trim to them counted it twice.
+  let trimmed = null, asking = false, asked = '', askedAt = 0;
+  const loadTrimmed = async (person, pos) => {
+    const space = Q.space, what = JSON.stringify([space, pos?.id, person]);
+    if (asking || !person || !pos || (what === asked && Date.now() - askedAt < 400)) return;
+    asking = true; asked = what; askedAt = Date.now();
+    const r = await Q.call('GET', `/api/preview?${new URLSearchParams({ space, position: pos.id, person })}`).catch(() => null);
+    asking = false;
+    const next = r?.ok ? r : null;
+    if (JSON.stringify(next) === JSON.stringify(trimmed)) return;
+    trimmed = next;
+    Q.render();
   };
+  const trimmedFor = (person, pos) => (trimmed?.space === Q.space && trimmed.position === pos.id && trimmed.person === person ? trimmed.fixtures : null);
 
-  const roleFixtures = pos => {
-    const rows = [];
-    for (const role of ROLES) {
-      const group = pos[role] || pos.roles?.[role];
-      if (!group) continue;
-      for (const f of membersOf(group)) rows.push({ role, id: f, label: Q.show.fixtures?.[f]?.label || f });
-    }
-    return rows;
-  };
-
-  const liveLevel = id => {
-    return Q.levels?.[Q.space]?.i?.[spaceOf()?.fixtures.indexOf(id)] ?? null; // in the order of the space's fixtures
-  };
-
-  const deltaFor = (person, pos) => {
+  const deltaFor = (id, person, pos) => {
     const look = Q.state?.spaces?.[Q.space]?.look;
     const lookName = look ? (Q.show.looks?.[look]?.name || look) : '';
     const rows = ROLES.map(role => {
-      const group = pos[role] || pos.roles?.[role];
       const trim = Number(person.overrides?.[pos.id]?.[role] ?? person.trims?.[role] ?? 0);
-      if (!group) return { role: up(role), from: null, to: null, trim };
-      const fx = membersOf(group);
-      let from = 0, to = 0, n = 0;
-      for (const f of fx) {
-        const base = liveLevel(f);
-        if (base == null) continue;
-        from += base; to += clamp(base + trim, 0, 100); n++;
-      }
-      return { role: up(role), from: n ? Math.round(from / n) : null, to: n ? Math.round(to / n) : null, trim };
+      const fx = (trimmedFor(id, pos) || []).filter(f => f.role === role && f.from != null && f.to != null);
+      const mean = k => (fx.length ? Math.round(fx.reduce((sum, f) => sum + f[k], 0) / fx.length) : null);
+      return { role: up(role), from: mean('from'), to: mean('to'), trim };
     });
     return { title: `${up(pos.name)}${lookName ? ` · ${up(lookName)}` : ''} + ${up(person.name)}`, rows };
   };
 
   // A press on the slider that changes nothing sends no change event.
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { if (sliding) setTimeout(() => { sliding = false; Q.render(); }, 0); }, true);
+
+  // ---- positions: a space's seats, and the group behind each role ----
+  const rawRole = (p, role) => p?.[role] || p?.roles?.[role] || '';
+  const inSpace = (id, seen = new Set()) => {
+    if (Q.show.fixtures?.[id]) return Q.show.fixtures[id].space === Q.space ? [id] : [];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return (Q.show.groups?.[id]?.members || []).flatMap(m => inSpace(m, seen));
+  };
+  const groupName = id => up(Q.show.groups?.[id]?.name || Q.show.fixtures?.[id]?.label || id);
+  const usableGroups = () => Object.keys(Q.show.groups || {}).filter(id => inSpace(id).length)
+    .sort((a, b) => groupName(a).localeCompare(groupName(b), undefined, { numeric: true }));
+
+  const sendSeat = async cmd => {
+    const r = await Q.send({ space: Q.space, ...cmd });
+    drawn = ''; Q.render();
+    return r;
+  };
+  const newSeat = async () => {
+    const name = await Q.prompt('New position name'); if (!name) return;
+    made = name.split(/\s+/).join(' ').toUpperCase();
+    const r = await sendSeat({ op: 'position', name });
+    if (!r.ok) made = null;
+  };
+  const renameSeat = async (p, typed) => {
+    const name = typed ?? await Q.prompt('Name', p.name);
+    if (name && name !== p.name) await sendSeat({ op: 'position', position: p.id, name });
+    else { drawn = ''; Q.render(); }
+  };
+  const deleteSeat = async p => {
+    if (await Q.confirm(`DELETE POSITION ${up(p.name)}?`, 'DELETE', true)) await sendSeat({ op: 'position', position: p.id, remove: true });
+  };
+
+  // IMPORT POSITIONS: a show of the shows folder, or a show file from this computer. The engine asks what to do with
+  // names already here, and which space when the other show has several.
+  const runImport = async cmd => {
+    let r = await sendSeat({ op: 'positionimport', ...cmd });
+    while (!r.ok && r.ask?.options?.length) {
+      const all = r.ask.options;
+      const pick = await Q.choose(r.ask.question, [{ id: 'no', label: 'CANCEL' }, ...all.map((o, i) => ({ id: String(i), label: o.label, cls: i ? '' : 'on' }))]);
+      if (pick === 'no') return;
+      r = await sendSeat(all[Number(pick)].cmd);
+    }
+    if (r.message) Q.toast(r.message, !r.ok);
+  };
+  const fromFile = async file => {
+    let d;
+    try { d = JSON.parse(await file.text()); } catch { return Q.toast('NOT A QLX SHOW FILE (.QLX.JSON)', true); }
+    // Only what the import reads is sent: the positions and the names of the groups behind them.
+    const pickOf = (o, keys) => Object.fromEntries(Object.entries(o || {}).map(([id, v]) => [id, Object.fromEntries(keys.map(k => [k, v?.[k]]))]));
+    return runImport({ show: { spaces: pickOf(d.spaces, ['name', 'talentPositions']), groups: pickOf(d.groups, ['name']) } });
+  };
+  const importSeats = async () => {
+    const lib = await Q.call('GET', '/api/show/library');
+    const chooser = h('input', { type: 'file', accept: '.json', 'aria-label': 'Show file', style: { display: 'none' } });
+    const d = h('dialog', { class: 'seatimport' }, h('div', { class: 'hd' }, 'IMPORT POSITIONS'),
+      h('div', { class: 'k' }, 'SHOWS FOLDER'),
+      h('div', { class: 'seatshows' }, (lib.items || []).map(x => h('button', { type: 'button', onclick: () => { d.close(); runImport({ from: x.name }); } }, up(x.name))),
+        (lib.items || []).length ? [] : [h('div', { class: 'dim m' }, 'NO OTHER SHOWS SAVED')]),
+      h('menu', {}, chooser,
+        h('button', { type: 'button', onclick: () => chooser.click() }, 'SHOW FILE…'),
+        h('button', { onclick: () => d.close() }, 'CANCEL')));
+    chooser.addEventListener('change', () => { const f = chooser.files?.[0]; d.close(); if (f) fromFile(f); });
+    d.onclose = () => d.remove();
+    document.body.append(d); d.showModal();
+  };
+
+  const viewSwitch = () => h('div', { class: 'seg talviews', role: 'group', 'aria-label': 'Talent view' },
+    [['people', 'PEOPLE'], ['positions', 'POSITIONS']].map(([id, label]) => h('button', { type: 'button', 'data-view': id,
+      class: Q.talentView === id ? 'sel' : '', 'aria-pressed': String(Q.talentView === id), onclick: () => { Q.talentView = id; menuId = null; openChip = null; Q.feedback(`TALENT · ${label}`); Q.render(); } }, label)));
+
+  const seatViews = () => {
+    const list = positions();
+    const added = made && list.find(p => up(p.name) === made);
+    if (added) { seat = added.id; made = null; }
+    if (!list.some(p => p.id === seat)) seat = list[0]?.id || null;
+    const at = list.find(p => p.id === seat);
+    const menu = p => [{ label: 'RENAME…', run: () => renameSeat(p) }, { label: 'DELETE…', danger: true, run: () => deleteSeat(p) }];
+    const left = h('aside', { class: 'tallib' }, viewSwitch(),
+      h('div', { class: 'tallist', id: 'seatlist' },
+        ...list.map(p => h('button', { type: 'button', class: 'seatrow' + (p.id === seat ? ' sel' : ''), 'data-seat': p.id, ...Q.contextMenu(() => menu(p)),
+          onclick: () => { seat = p.id; Q.feedback(`POSITION · ${up(p.name)}`); Q.render(); } },
+          h('span', {}, up(p.name)),
+          h('span', { class: 'dim' }, ROLES.filter(r => rawRole(p, r)).map(r => up(r)).join(' · ') || 'NO GROUPS'))),
+        ...(list.length ? [] : [h('div', { class: 'dim m' }, 'NO TALENT POSITIONS ON THIS SPACE')])),
+      h('button', { type: 'button', class: 'talnew', 'data-action': 'new-position', onclick: newSeat }, '+ NEW POSITION'),
+      h('button', { type: 'button', class: 'talnew', 'data-action': 'import-positions', onclick: importSeats }, 'IMPORT…'));
+    const groups = usableGroups();
+    const main = h('main', { class: 'talmain' }, at
+      ? h('div', { class: 'talinspect' },
+        h('div', { class: 'talhead' },
+          h('input', { class: 'm seatname', value: at.name, 'aria-label': 'Position name', onchange: e => renameSeat(at, e.target.value.trim()) }),
+          h('button', { type: 'button', 'data-action': 'delete-position', onclick: () => deleteSeat(at) }, 'DELETE…')),
+        h('div', { class: 'seatroles' }, ROLES.map(role => {
+          const value = rawRole(at, role);
+          const fixtures = value ? inSpace(value) : [];
+          return h('div', { class: 'seatrole' },
+            h('span', { class: 'lab' }, up(role)),
+            h('select', { class: 'm', 'aria-label': `${role} group`, onchange: e => sendSeat({ op: 'position', position: at.id, [role]: e.target.value || null }) },
+              h('option', { value: '', selected: !value }, '— NONE'),
+              (value && !groups.includes(value) ? [value, ...groups] : groups).map(id => h('option', { value: id, selected: id === value }, groupName(id)))),
+            h('span', { class: 'dim' }, fixtures.length ? fixtures.map(id => (Q.show.fixtures[id].number != null ? Q.chLabel(id) : up(Q.show.fixtures[id].label || id))).join(' · ') : value ? 'NO FIXTURES IN THIS SPACE' : ''));
+        })))
+      : h('div', { class: 'dim m pad' }, 'ADD A POSITION, OR IMPORT THEM FROM ANOTHER SHOW'));
+    return [left, main];
+  };
 
   Q.addPage('talent', {
     mount(root) {
@@ -121,13 +214,13 @@
         const first = filtered()[0]?.[0];
         selected = first || null;
       }
-      Q.wantLevels?.([Q.space], false);
     },
     leave() { menuId = null; openChip = null; },
     render() {
       const box = $('#talentpage'); if (!box || sliding) return;
-      Q.wantLevels?.([Q.space], false);
-      const want = JSON.stringify([Q.show.seq, Q.show.talent, Q.space, filter, find, selected, menuId, openChip, chipFind, assign(), recent(), Q.spaceState(Q.space).look, Q.levels?.[Q.space]?.i]);
+      const at = positions();
+      loadTrimmed(selected, at.find(p => assign()[p.id] === selected) || at[0]);
+      const want = JSON.stringify([Q.talentView, seat, Q.show.seq, Q.show.talent, Q.space, filter, find, selected, menuId, openChip, chipFind, assign(), recent(), Q.spaceState(Q.space).look, trimmed]);
       if (want === drawn) return;
       drawn = want;
       const list = filtered();
@@ -137,7 +230,7 @@
       const a = assign();
       const primaryPos = posList.find(p => a[p.id] === selected) || posList[0];
 
-      const roster = h('aside', { class: 'tallib' },
+      const roster = h('aside', { class: 'tallib' }, viewSwitch(),
         h('div', { class: 'talfind' },
           h('input', { type: 'search', class: 'm', value: find, placeholder: 'FIND', 'aria-label': 'Find talent',
             oninput: e => { find = e.target.value; Q.render(); } }),
@@ -224,7 +317,7 @@
       })() : null;
 
       const delta = person && primaryPos ? (() => {
-        const d = deltaFor(person, primaryPos);
+        const d = deltaFor(selected, person, primaryPos);
         return h('div', { class: 'taldelta' },
           h('div', { class: 'k' }, d.title),
           h('div', { class: 'taldeltagrid' }, d.rows.map(r =>
@@ -236,10 +329,9 @@
       })() : null;
 
       const channels = person && primaryPos ? h('div', { class: 'talchgrid' },
-        roleFixtures(primaryPos).map(({ role, id, label }) => {
-          const trim = Number(person.trims?.[role] ?? 0);
-          const base = liveLevel(id);
-          const shown = base == null ? '—' : `${Math.round(clamp(base + trim, 0, 100))}%`;
+        (trimmedFor(selected, primaryPos) || []).map(({ role, trim, to, fixture: id }) => {
+          const label = Q.show.fixtures?.[id]?.label || id;
+          const shown = to == null ? '—' : `${Math.round(to)}%`;
           return h('div', { class: 'talch' },
             h('span', { class: 'id' }, Q.chLabel(id)),
             h('span', { class: 'val' }, shown),
@@ -290,8 +382,11 @@
         ...(posList.length ? [] : [h('div', { class: 'dim m' }, 'NO TALENT POSITIONS ON THIS SPACE')]));
 
       const f = document.activeElement, label = f && box.contains(f) ? f.getAttribute('aria-label') : null, caret = f?.selectionStart;
-      box.replaceChildren(h('div', { class: 'talentlayout' }, roster, center, chips));
-      const again = label && box.querySelector(`input[aria-label="${label}"]`);
+      // Positions take the whole page: who stands on each is RUN's business and the people view's.
+      box.replaceChildren(Q.talentView === 'positions'
+        ? h('div', { class: 'talentlayout seats' }, ...seatViews())
+        : h('div', { class: 'talentlayout' }, roster, center, chips));
+      const again = label && box.querySelector(`[aria-label="${label}"]`);
       if (again) { again.focus({ preventScroll: true }); if (again.type === 'search' && caret != null) again.setSelectionRange(caret, caret); }
     },
   });

@@ -120,6 +120,23 @@ pub fn print_command(show: &Value, cmd: &Value, ctx: &PCtx) -> String {
             let pn = pos["name"].as_str().filter(|x| !x.is_empty()).unwrap_or(s(&cmd["position"]));
             format!("{pre}TALENT {} {who}", cli(pn))
         }
+        "position" => {
+            let id = s(&cmd["position"]);
+            let known = show["spaces"][sp]["talentPositions"][id]["name"].as_str().filter(|x| !x.is_empty()).unwrap_or(id);
+            if cmd["remove"] == true { return format!("{pre}DELETE POSITION {}", known.to_uppercase()); }
+            let name = if id.is_empty() { s(&cmd["name"]) } else { known };
+            let roles: String = ["key", "fill", "back", "side"].iter().filter_map(|r| cmd.get(*r).map(|v| {
+                let g = v.as_str().filter(|g| !g.is_empty());
+                let text = g.map_or("NONE".to_string(), |g| show["groups"][g]["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(g).to_uppercase());
+                format!(" {} {text}", r.to_uppercase())
+            })).collect();
+            match cmd["name"].as_str() {
+                Some(new) if !id.is_empty() => format!("{pre}LABEL POSITION {} {new}", name.to_uppercase()),
+                _ => format!("{pre}POSITION {}{roles}", name.to_uppercase()),
+            }
+        }
+        "positionimport" => format!("{pre}IMPORT POSITIONS FROM {}{}", cmd["from"].as_str().map_or("FILE".to_string(), |f| f.to_uppercase()),
+            cmd["fromSpace"].as_str().filter(|x| !x.is_empty()).map_or(String::new(), |x| format!(" SPACE {}", x.to_uppercase()))),
         "set" => {
             let targets = strs(&cmd["targets"]);
             let mut parts = vec![print_targets(show, &targets)];
