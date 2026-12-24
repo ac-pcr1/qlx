@@ -3609,7 +3609,10 @@ impl super::peer::Env for ServerEnv {
             (format!("{} {peer_node}", e.show.output.source_name).chars().take(63).collect(),
              e.show.spaces.values().flat_map(|sp| sp.universes.iter().map(|(u, m)| (*u, m.priority))).collect())
         };
-        unis.iter().any(|(u, pr)| mon.live_foreign(*u).iter().any(|(_, p, n)| *n == name && p.map_or(false, |p| p as i64 >= *pr)))
+        // A target's own priority (OUTPUTS, the same on both machines) replaces the show's, so a standby is that less the offset.
+        let own: Vec<(Option<i64>, Option<Vec<u16>>)> = self.sh.outputs.lock().unwrap().cfg.targets.iter().filter(|t| t.enabled && t.protocol == "sacn").map(|t| (t.priority, t.universes.clone())).collect();
+        let lead = |u: u16, show: i64| own.iter().filter(|t| t.1.as_ref().map_or(true, |l| l.contains(&u))).map(|t| t.0.unwrap_or(show)).max().unwrap_or(show);
+        unis.iter().map(|(u, pr)| (u, lead(*u, *pr))).any(|(u, pr)| mon.live_foreign(*u).iter().any(|(_, p, n)| *n == name && p.map_or(false, |p| p as i64 >= pr)))
     }
     fn on_self(&self) {
         let sh = self.sh.clone();

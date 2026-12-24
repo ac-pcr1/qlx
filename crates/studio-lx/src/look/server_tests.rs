@@ -1589,3 +1589,66 @@ fn output_commands_on_the_standby_act_on_the_standby() {
     a.close();
     b.close();
 }
+
+/// A copy paired through its pair file (so SETUP can change it), sending sACN to `sacn` on loopback.
+fn pair_copy(node: &str, port: u16, peer: u16, sacn: u16, monitor: Option<u16>) -> super::server::LookServer {
+    let show = sample_copy();
+    let cfg = json!({ "enabled": true, "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 500, "pollMs": 50 });
+    fs::write(show.with_file_name("show.pair.json"), cfg.to_string()).unwrap();
+    let mut o = LookServerOpts::for_tests(show);
+    o.port = port;
+    o.setup_pin = Some("1234".into());
+    o.sacn = Some(super::sacn::SacnConfig { unicast: super::sacn::parse_unicast("127.0.0.1").unwrap(), iface: None, port: Some(sacn), art_port: Some(9) });
+    o.sacn_monitor = Some(monitor.is_some());
+    o.monitor_port = monitor;
+    start_look_server(o).expect("start")
+}
+
+/// A TCP relay to `to` that can be cut: the control link between two copies.
+fn relay(to: u16, cut: std::sync::Arc<std::sync::atomic::AtomicBool>) -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || for c in l.incoming() {
+        let Ok(mut c) = c else { continue };
+        if cut.load(std::sync::atomic::Ordering::SeqCst) { continue; }
+        let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", to)) else { continue };
+        let (mut c2, mut s2) = (c.try_clone().unwrap(), s.try_clone().unwrap());
+        std::thread::spawn(move || { let _ = std::io::copy(&mut c2, &mut s2); });
+        std::thread::spawn(move || { let _ = std::io::copy(&mut s, &mut c); let _ = c.shutdown(std::net::Shutdown::Both); });
+    });
+    port
+}
+
+/// A link cut with B leading and both copies' OUTPUTS target at `priority`: nothing may change while both are on the wire.
+fn cut_link_with_target_priority(priority: i64) {
+    let udp = || std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (pa, pb, ma, mb) = (free_port(), free_port(), udp(), udp());
+    let cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let a = pair_copy("A", pa, relay(pb, cut.clone()), mb, Some(ma));
+    let b = pair_copy("B", pb, relay(pa, cut.clone()), ma, Some(mb));
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    let ctx = |s: &super::server::LookServer| super::server::ReqCtx { setup: Some(s.unlock_setup("1234").unwrap()), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    wait_for("A leads, B follows", || role(&a) == "leader" && role(&b) == "follower");
+    for s in [&a, &b] {
+        let (_, r) = s.request_as("POST", "/api/outputs", Some(json!({ "set": { "id": "t_route", "set": { "priority": priority } } })), ctx(s));
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    assert_eq!(a.request_as("POST", "/api/pair/handover", Some(json!({})), ctx(&a)).1["ok"], true);
+    wait_for("B leads", || role(&b) == "leader" && role(&a) == "follower");
+    std::thread::sleep(std::time::Duration::from_millis(3500)); // B's startup grace, and the old streams time out
+    cut.store(true, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!((role(&a), role(&b)), ("follower".into(), "leader".into()), "the link is cut, both are on the wire");
+    }
+    a.close();
+    b.close();
+}
+
+/// The standby, 10 below the target's priority, is still above the show's: it is not a leader.
+#[test]
+fn a_cut_link_keeps_the_leader_with_a_target_priority_above_the_show() { cut_link_with_target_priority(190); }
+
+/// The leader sends below the show's priority: it is still the leader.
+#[test]
+fn a_cut_link_keeps_the_leader_with_a_target_priority_below_the_show() { cut_link_with_target_priority(40); }
