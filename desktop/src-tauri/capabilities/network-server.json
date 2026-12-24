@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "network-server",
-  "description": "The panel of a QLX on the network may read and change which server this app opens (SETUP > SERVER). Those commands only.",
+  "description": "The panel of a QLX on the network may read and change which server this app opens (SETUP > SERVER). Those commands only (and KIOSK, window full screen).",
   "windows": ["main"],
   "remote": {
     "urls": ["http://*:*", "https://*:*"]
@@ -10,6 +10,8 @@
     "allow-server-info",
     "allow-connect-server",
     "allow-test-server",
-    "allow-choose-server"
+    "allow-choose-server",
+    "allow-kiosk-state",
+    "allow-set-kiosk"
   ]
 }

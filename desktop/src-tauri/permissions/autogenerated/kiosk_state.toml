@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kiosk-state"
+description = "Enables the kiosk_state command without any pre-configured scope."
+commands.allow = ["kiosk_state"]
+
+[[permission]]
+identifier = "deny-kiosk-state"
+description = "Denies the kiosk_state command without any pre-configured scope."
+commands.deny = ["kiosk_state"]
