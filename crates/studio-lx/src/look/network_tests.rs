@@ -183,3 +183,11 @@ fn a_page_on_another_site_cannot_run_commands() {
     assert_eq!(get("").0, 200);
     s.close();
 }
+
+#[test]
+fn a_name_with_accents_in_a_link_is_read_as_utf8() {
+    let s = start(|_| {});
+    let (_, r) = raw(s.port, "GET /api/deck/press?do=look&id=caf%C3%A9 HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert_eq!(r["message"], "NO LOOK CAF\u{c9} ON THIS SERVER");
+    s.close();
+}

@@ -1487,23 +1487,19 @@ fn query_map(path: &str) -> (String, HashMap<String, String>) {
 }
 
 fn urlencoding_decode(s: &str) -> String {
-    let mut out = String::new();
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '+' => out.push(' '),
-            '%' => {
-                let h1 = chars.next().unwrap_or('0');
-                let h2 = chars.next().unwrap_or('0');
-                let hex = format!("{h1}{h2}");
-                if let Ok(b) = u8::from_str_radix(&hex, 16) {
-                    out.push(b as char);
-                }
-            }
-            _ => out.push(c),
+    let b = s.as_bytes();
+    let hex = |c: Option<&u8>| c.and_then(|c| (*c as char).to_digit(16)).map(|d| d as u8);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(b.get(i + 1)), hex(b.get(i + 2))) {
+            (b'%', Some(h), Some(l)) => { out.push(h << 4 | l); i += 3; continue; }
+            (b'+', ..) => out.push(b' '),
+            (c, ..) => out.push(c),
         }
+        i += 1;
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn header_text(raw: &str, name: &str, max: usize) -> Option<String> {
