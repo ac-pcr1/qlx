@@ -1,7 +1,7 @@
 {
   "name": "qlx-desktop",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "QLX native desktop shell (path B) — webview around the local look server (studio-lx)",
   "type": "module",
   "scripts": {

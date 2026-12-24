@@ -1,6 +1,6 @@
 [package]
 name = "qlx-desktop"
-version = "0.7.0"
+version = "0.7.1"
 description = "QLX desktop shell"
 authors = ["QLX"]
 edition = "2021"

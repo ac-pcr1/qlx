@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.1 (2026-12-24)
+
 ### sACN
 - Universe discovery (E1.31-2018) is sent every 10 s on each sACN adapter.
 - The sender ID (CID) stays the same across restarts (`sacn-cid.json` in the data folder, per machine).
