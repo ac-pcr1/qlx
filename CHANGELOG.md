@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### EDIT layout (design pass)
+- PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.
+- PALETTES: PREVIEW TO STAGE, UPDATE, LABEL and DELETE are on the palette's detail panel.
+- PLAYBACK editor: RE-RECORD and DISCARD under the channels. FX editor: TEST, DUPLICATE, DELETE, SAVE stay in view.
+- Long names no longer push TAKE or a row menu out of reach. Muted text has readable contrast.
+
 ### Safety and output (review fixes)
 - **SAFE now stops every effect** while it is on (a fixture with no work-look value could keep pulsing). Effects resume on release.
 - SAFE applies over the LABS player; recordings cannot strobe while strobe is locked.
