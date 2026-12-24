@@ -12,6 +12,10 @@
 - ALSO field edits a fixture's extra addresses.
 - Tick several fixtures (box, Ctrl/Shift click, ALL) to reassign profile and mode together: preview of WAS / NOW / MOVED, one all-or-nothing save.
 
+### Effects
+- Built-in effect templates in every show: colour roll, rainbow, colour wave, colour punch, pulses, chases, fire, flicker, lightning, TV. Read only, not stored in the show file.
+- FX page, TEMPLATES list: pick one to open a copy in the current space, set targets, SAVE.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
