@@ -159,3 +159,27 @@ fn opening_a_kiosk_never_deadlocks_with_an_edit() {
     std::thread::spawn(move || { for i in 0..400 { s2.request("POST", "/api/command", Some(json!({ "cmd": { "op": "place", "positions": { "key-l": { "x": i % 100, "y": 50 } } } }))); } tx.send(()).ok(); });
     for _ in 0..2 { rx.recv_timeout(Duration::from_secs(60)).expect("deadlock: the show and engine locks were taken in opposite orders"); }
 }
+
+#[test]
+fn a_page_on_another_site_cannot_run_commands() {
+    let s = start(|_| {});
+    let body = r#"{"cmd":{"op":"fire","look":"day","fade":0}}"#;
+    let host = format!("127.0.0.1:{}", s.port);
+    let post = |extra: &str| raw(s.port, &format!("POST /api/command HTTP/1.1\r\nHost: {host}\r\n{extra}Content-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+    let get = |extra: &str| raw(s.port, &format!("GET /api/deck/press?do=look&id=day HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n"));
+    // over plain http to an address browsers leave Sec-Fetch-Site out: Origin is all there is
+    for e in ["Origin: http://evil.example\r\n", "Origin: null\r\n", "Origin: http://127.0.0.1:1\r\n", "Sec-Fetch-Site: cross-site\r\n"] {
+        assert_eq!(post(e).0, 403, "POST {e}");
+        assert_eq!(get(e).0, 403, "GET {e}");
+    }
+    assert_eq!(get("Referer: http://evil.example/x\r\n").0, 403);
+    assert_ne!(look_up(&s), "day");
+    // the panel itself, a proxy that keeps the public name in x-forwarded-host, Companion and curl
+    assert_eq!(post(&format!("Origin: http://{host}\r\n")).0, 200);
+    assert_eq!(post("Sec-Fetch-Site: same-origin\r\nOrigin: https://qlx.example\r\n").0, 200);
+    assert_eq!(post("Origin: https://qlx.example\r\nX-Forwarded-For: 10.0.0.1\r\nX-Forwarded-Host: qlx.example\r\n").0, 200);
+    assert_eq!(post("Origin: https://qlx.example\r\nX-Forwarded-For: 10.0.0.1\r\n").0, 200);
+    assert_eq!(post("").0, 200);
+    assert_eq!(get("").0, 200);
+    s.close();
+}

@@ -570,15 +570,10 @@ fn handle_connection(stream: &mut TcpStream, sh: &Shared) -> Result<(), String> 
         stream.write_all(resp.as_bytes()).map_err(|e| e.to_string())?;
         return serve_socket(stream, sh);
     }
-    // Cross-site write guard: refuse state-changing requests with Sec-Fetch-Site
-    // other than same-origin or none (header absent is allowed).
-    if method != "GET" && method != "HEAD" {
-        if let Some(site) = header_value(&raw, "sec-fetch-site") {
-            if site != "same-origin" && site != "none" {
-                write_response(stream, 403, &json!({"ok": false, "message": "CROSS SITE"}))?;
-                return Ok(());
-            }
-        }
+    // Cross-site write guard. The two deck calls are GETs that fire (Companion's keys), so they count as writes.
+    let fires = matches!(path.split('?').next(), Some("/api/deck/press" | "/api/deck/dial"));
+    if (fires || (method != "GET" && method != "HEAD")) && cross_site(&raw) {
+        return write_response(stream, 403, &json!({"ok": false, "message": "CROSS SITE"}));
     }
     // Panel files (public/), embedded in the binary. GET only; everything else is the JSON API.
     if method == "GET" || method == "HEAD" {
@@ -1405,6 +1400,21 @@ fn header_value<'a>(raw: &'a str, name: &str) -> Option<&'a str> {
         }
     }
     None
+}
+
+/// Was this request made by a page from somewhere else? Sec-Fetch-Site says so where the browser sends it: over https
+/// and on localhost. Over plain http to another machine it doesn't, so there the page's own address (Origin, or Referer
+/// on a plain GET) must be the one it called. Companion, curl and the peer send none of these and pass.
+fn cross_site(raw: &str) -> bool {
+    if let Some(site) = header_value(raw, "sec-fetch-site") { return site != "same-origin" && site != "none"; }
+    let Some(from) = header_value(raw, "origin").or_else(|| header_value(raw, "referer")).filter(|v| !v.is_empty()) else { return false };
+    let bare = |h: &str| { let h = h.trim().to_ascii_lowercase(); h.strip_suffix(":80").or_else(|| h.strip_suffix(":443")).unwrap_or(&h).to_string() };
+    let from = from.split_once("://").map_or("", |(_, r)| r.split(['/', '?', '#']).next().unwrap_or(""));
+    // A proxy may call by an inner name: the public one is in x-forwarded-host. If it says nothing, there is nothing to compare.
+    let public = header_value(raw, "x-forwarded-host").and_then(|h| h.split(',').next());
+    let proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| header_value(raw, h).is_some());
+    if proxied && public.is_none() { return false; }
+    ![header_value(raw, "host"), public].into_iter().flatten().any(|h| bare(h) == bare(from))
 }
 
 fn parse_http(raw: &str) -> Result<(String, String, Value), String> {
