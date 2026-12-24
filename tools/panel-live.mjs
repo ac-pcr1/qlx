@@ -323,6 +323,50 @@ test('PLAYBACK: a channel edit re-records, and a stale one does not', async T =>
   must(/SHOW CHANGED/.test($('.lib-draft-status').innerText) && !rerecord().disabled, 'the draft is gone, or does not say why it was not stored');
 });
 
+test('FX has one home: RUN > EDIT, the list and a typed line open the same effect on EDIT > FX', async T => {
+  const open = () => QLX.bar.open?.id, title = () => $('#bushead b')?.innerText, menu = l => press(button(l, $('.rowmenu')));
+  await T.open('edit', 'library');
+  must(!button('FX', $('#libtabs')), 'PLAYBACK still has an FX tab');
+  await QLX.setMode('run'); await sleep(300);
+  await QLX.openLibrary('fx', 'back-pulse'); await sleep(800);
+  must(QLX.page === 'bus' && title() === 'BACK PULSE' && open() === 'back-pulse', `EDIT opened ${QLX.page} on ${title()}, the bar has ${open()}`);
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(500);
+  must(title() === 'BG WIPE' && open() === 'bg-wipe', `the page has ${title()}, the bar ${open()}`);
+  await QLX.go('library'); await QLX.line('FX back-pulse'); await sleep(800);
+  must(QLX.page === 'bus' && title() === 'BACK PULSE', 'FX n on PLAYBACK does not go to the FX page');
+  // What the old tab did: TAKE / RELEASE, FIND, rename, copy to a number, fields, delete.
+  const up = async () => (await T.state()).spaces.interview.fx.map(x => x.fx).join();
+  await press(button('TAKE', $('#bushead'))); await sleep(700); must(await up() === 'back-pulse', `up: ${await up()}`);
+  await press(button('RELEASE', $('#bushead'))); await sleep(1800); must(await up() === '', `still up: ${await up()}`);
+  fill($('#busq'), 'wipe'); await sleep(200);
+  must($$('#buslist .busitem').filter(b => !b.hidden).length === 1, 'FIND does not narrow the list'); fill($('#busq'), ''); await sleep(100);
+  await press($('#bushead .more')); await menu('LABEL…'); fill($('dialog[open] input'), 'Pulse two'); await key('Enter'); await sleep(900);
+  must(title() === 'PULSE TWO', `renamed, the page reads ${title()}`);
+  await press($('#bushead .more')); await menu('COPY…'); fill($('dialog[open] input'), '70'); await key('Enter'); await sleep(900);
+  must(Object.values((await T.doc()).effects).some(e => e.number === 70), 'not copied to 70');
+  fill($('.busfoot input'), 'SIZE 35'); await press(button('SET FIELDS', $('.busfoot'))); $('.busfoot form').onsubmit?.(new Event('submit')); await sleep(900);
+  must((await T.doc()).effects['back-pulse'].settings.size === 35, 'SET FIELDS did nothing');
+  must(Number($('.busgrid input[aria-label="SIZE"]')?.value) === 35, 'SIZE is not shown');
+  document.activeElement.blur?.(); await key('Delete'); await sleep(100); await answer('DELETE'); await sleep(900);
+  must(!(await T.doc()).effects['back-pulse'] && !QLX.openItem(), 'the Delete key did not delete the open effect');
+}, { edit: d => { d.triggers = {}; } });
+test('effect editor: a typed FX line asks about unsaved edits, and the page and the bar stay together', async T => {
+  const title = () => $('#bushead b')?.innerText, barOpen = () => QLX.bar.open?.id;
+  await T.open('edit', 'bus');
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(400);
+  fill($('.busgrid input[aria-label="name"]'), 'Half done');
+  await QLX.line('FX back-pulse'); await sleep(300); must(dialog(), 'no question');
+  await answer('KEEP'); await sleep(500);
+  must(title() === 'HALF DONE' && barOpen() === 'bg-wipe', `KEEP: the page has ${title()}, the bar ${barOpen()}`);
+  await QLX.line('FX back-pulse'); await sleep(300); await answer('SAVE'); await sleep(900);
+  must((await T.doc()).effects['bg-wipe'].name === 'Half done', 'SAVE did not save');
+  must(barOpen() === 'back-pulse' && title() === 'BACK PULSE', `SAVE: the page has ${title()}, the bar ${barOpen()}`);
+  await press($('[data-action="new-effect"]')); await sleep(200);
+  fill($('.busgrid input[aria-label="name"]'), 'Fresh'); fill($('#fxtargets'), 'bg'); $('#fxtargets').dispatchEvent(new Event('change'));
+  await press($('[data-action="save-effect"]')); await sleep(900);
+  must(barOpen() === 'fresh' && title() === 'FRESH', `a new effect: the page has ${title()}, the bar ${barOpen()}`);
+});
+
 // ---------- SETUP ----------
 test('patch: NEW with a used ID does not replace the channel', async T => {
   await T.open('setup', 'patch'); must(await until(() => $('#pform input')), 'no form');

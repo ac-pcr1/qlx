@@ -1,7 +1,7 @@
 // QLX web UI: EDIT pages. Everything here is a typed line on this tab's command line (the bar shows it and the
 // trigger log records it), so a button teaches the line and the line does what the button does.
 //   PROGRAMMER: select groups and fixtures, set levels, colour and palettes, record and update looks and overlays.
-//   EDIT PLAYBACK: stored looks, overlays and FX, with a staged channel draft for the selected look or overlay.
+//   EDIT PLAYBACK: stored looks and overlays, with a staged channel draft for the open one (effects: recipes.js).
 //   GROUPS and PALETTES: select or apply, record from the selection, label, delete. No Setup PIN (AC, Dec 6).
 (() => {
   const Q = window.QLX, { h, $ } = Q;
@@ -328,26 +328,7 @@
     },
   });
 
-  // A stored value as a person would say it: INT 100%, CCT 5600K, or the palette it points at.
-  const PARAM_SAY = { intensity: 'INT', cct: 'CCT', tint: 'TINT', hue: 'HUE', sat: 'SAT', red: 'RED', green: 'GREEN', blue: 'BLUE', white: 'WHITE', amber: 'AMBER', lime: 'LIME', strobe: 'STROBE', x: 'X', y: 'Y' };
-  const PARAM_UNIT = { intensity: '%', sat: '%', cct: 'K', hue: '°' };
   const sayNum = n => String(Math.round(n * 10) / 10);
-  const sayVal = v => {
-    if (v && typeof v === 'object' && v.preset) return palLabel(v.preset);
-    if (typeof v === 'number') return sayNum(v);
-    return v == null ? '' : U(v);
-  };
-  const sayParams = obj => {
-    if (obj == null) return '';
-    if (typeof obj === 'number') return `INT ${sayNum(obj)}%`;
-    if (typeof obj !== 'object') return U(obj);
-    if (obj.preset && Object.keys(obj).every(k => k === 'preset' || k === 'weight' || k === 'fade')) return palLabel(obj.preset);
-    return Object.entries(obj).filter(([k]) => k !== 'weight' && k !== 'fade').map(([p, v]) => {
-      if (p === 'preset') return palLabel(v);
-      const n = typeof v === 'number' ? `${sayNum(v)}${PARAM_UNIT[p] || ''}` : sayVal(v);
-      return `${PARAM_SAY[p] || U(p)} ${n}`;
-    }).join(' · ');
-  };
   const sayTime = t => {
     if (t == null) return null;
     if (typeof t === 'number') return `${sayNum(t)}s`;
@@ -362,72 +343,43 @@
     if (t.delay) bits.push(`DELAY ${sayNum(t.delay)}s`);
     return bits.join(' · ') || 'SHOW DEFAULT';
   };
-  const targetName = tid => {
-    const F = Q.show.fixtures[tid], G = Q.show.groups[tid];
-    if (F) return U(F.label || tid);
-    if (G) return `GROUP ${U(G.name || tid)}`;
-    return U(tid);
-  };
   const factRows = pairs => {
     const rows = pairs.filter(([, v]) => v != null && v !== '');
     return h('div', { class: 'libfacts', tabindex: rows.length ? '0' : null, 'aria-label': 'Stored settings', role: 'region' },
       ...rows.flatMap(([k, v]) => [h('span', { class: 'k' }, k), h('span', { title: v }, v)]));
   };
   // Show stored settings alongside the fixture-level channel editor.
-  // The file keeps an effect's own settings under `settings`; the facts below read them beside the rest.
-  const flatEffect = e => e && { ...e, ...e.settings, type: String(e.generator || '').replace(/_/g, ' ') };
-
   function libraryFacts(kind, raw) {
     if (!raw) return factRows([]);
-    const rate = raw.bpm != null ? `${sayNum(raw.bpm)} BPM` : raw.period != null ? `${sayNum(raw.period)}s` : raw.rate != null ? `${sayNum(raw.rate)} HZ` : null;
-    return kind === 'fx'
-      ? factRows([
-        ['TYPE', U(raw.type || 'pulse')],
-        ['ON', (raw.targets || []).map(targetName).join(' · ')],
-        ['PARAMETER', raw.param ? (PARAM_SAY[raw.param] || U(raw.param)) : null],
-        ['SHAPE', raw.shape ? U(raw.shape) : null],
-        ['SIZE', raw.size != null ? sayNum(raw.size) : null],
-        ['RANGE', raw.low != null || raw.high != null ? `${raw.low ?? '—'} – ${raw.high ?? '—'}` : null],
-        ['RATE', rate],
-        ['SPREAD', raw.spread != null ? `${sayNum(raw.spread)}%` : null],
-        ['ORDER', raw.order ? U(raw.order) : null],
-        ['DIRECTION', raw.direction ? U(raw.direction) : null],
-        ['FADE', raw.fade != null ? `${sayNum(raw.fade)}%` : null],
-        ['IN', raw.in != null ? `${sayNum(raw.in)}s` : null],
-        ['OUT', raw.out != null ? `${sayNum(raw.out)}s` : null],
-        ['RUNS', raw.duration != null ? `${sayNum(raw.duration)}s` : 'LOOPS'],
-        ['EXCLUSIVE', raw.exclusive ? U(raw.exclusive) : null],
-        ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
-      ])
-      : factRows([
-        ['TIME', sayTiming(raw.timing)],
-        ['TAGS', (raw.tags || []).map(U).join(' · ')],
-        ['PLAYBACK', kind === 'look' && raw.archived ? 'ARCHIVED' : null],
-        ['NUMBER', raw.number != null ? String(raw.number) : null],
-        ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
-        ['MERGE', raw.merge ? U(raw.merge) : null],
-        ['IN', raw.in != null ? `${sayNum(raw.in)}s` : null],
-        ['OUT', raw.out != null ? `${sayNum(raw.out)}s` : null],
-        ['EXCLUSIVE', raw.exclusive ? U(raw.exclusive) : null],
-        ['LOOK CHANGE', raw.survive ? 'SURVIVES' : null],
-        ['HIT', raw.hit ? `${raw.hit.hold != null ? `${sayNum(raw.hit.hold)}s HOLD` : 'HIT'}${raw.hit.retrigger ? ` · ${U(raw.hit.retrigger)}` : ''}` : null],
-      ]);
+    return factRows([
+      ['TIME', sayTiming(raw.timing)],
+      ['TAGS', (raw.tags || []).map(U).join(' · ')],
+      ['PLAYBACK', kind === 'look' && raw.archived ? 'ARCHIVED' : null],
+      ['NUMBER', raw.number != null ? String(raw.number) : null],
+      ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
+      ['MERGE', raw.merge ? U(raw.merge) : null],
+      ['IN', raw.in != null ? `${sayNum(raw.in)}s` : null],
+      ['OUT', raw.out != null ? `${sayNum(raw.out)}s` : null],
+      ['EXCLUSIVE', raw.exclusive ? U(raw.exclusive) : null],
+      ['LOOK CHANGE', raw.survive ? 'SURVIVES' : null],
+      ['HIT', raw.hit ? `${raw.hit.hold != null ? `${sayNum(raw.hit.hold)}s HOLD` : 'HIT'}${raw.hit.retrigger ? ` · ${U(raw.hit.retrigger)}` : ''}` : null],
+    ]);
   }
 
-  // ---------- LIBRARY: looks, overlays, FX ----------
+  // ---------- LIBRARY: looks and overlays ----------
   // `tab` is only which list is shown. The item in the editor is the command bar's open one (Q.openItem).
-  let tab = Q.store.get('qlx.lib.tab') || 'look';
+  let tab = Q.store.get('qlx.lib.tab') === 'overlay' ? 'overlay' : 'look';
   const showTab = kind => { tab = kind; Q.store.set('qlx.lib.tab', kind); };
   const openHere = () => { const o = Q.openItem(); return o && KIND[o.kind] ? o : null; };
   const isOpen = (kind, id) => { const o = openHere(); return o?.kind === kind && o.id === id; };
   // ARCHIVED looks (AC, Dec 13): kept in the show, off PLAYBACK buttons. The list hides them until SHOW ARCHIVED.
   let showArchived = Q.store.get('qlx.lib.archived') === 'on';
-  // EDIT from a PLAYBACK menu: this page, on that look / overlay / FX, open in its space.
+  // EDIT from a PLAYBACK menu: that look / overlay on this page, or that effect on the FX page, open in its space.
   Q.openLibrary = async (kind, id) => {
-    const o = Q.show[KIND[kind]?.[0]]?.[id]; if (!o) return;
+    const o = Q.show[ITEM_SECTION[kind]]?.[id]; if (!o) return;
     if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
     if (Q.space !== o.space) { await Q.setSpace(o.space); if (Q.space !== o.space) return; }
-    if ((await Q.line(itemRef(kind, id)))?.ok) Q.go('library');
+    if ((await Q.line(itemRef(kind, id)))?.ok) Q.go(kind === 'fx' ? 'bus' : 'library');
   };
   Q.openLook = id => Q.openLibrary('look', id);
   // LOOK n AS OVERLAY / OVERLAY n AS LOOK (AC, Dec 13): same id, name and levels; EDIT follows it to its new tab.
@@ -439,11 +391,10 @@
     return r;
   };
   const ARCHIVED_TIP = 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.';
-  const KIND = { look: ['looks', 'LOOK'], overlay: ['overlays', 'OVERLAY'], fx: ['fx', 'FX'] };
+  const KIND = { look: ['looks', 'LOOK'], overlay: ['overlays', 'OVERLAY'] };
   const FIELD_HINT = {
     look: 'TIME 3/5 · DELAY 1 · TAG day 2shot · LABEL Day two shot',
     overlay: 'PRIORITY 3 · LTP | HTP · IN 0.5 · OUT 1 · EXCLUSIVE bg · HIT 2 · RETRIGGER RESTART|IGNORE|STACK · LABEL …',
-    fx: 'SHAPE SINE · SIZE 20 · BPM 90 · SPREAD 50 · ORDER OUT · DURATION 10 · LOOP · ONTAKE STOP · STEPS CP 3 FULL OUT · LABEL …',
   };
   const libSort = Q.sorter('library', { num: Q.byNum(([, o]) => o.number), name: Q.byText(([, o]) => o.name), id: Q.byText(([id]) => id) }, { key: 'num', dir: 1 });
   const libNumber = n => n.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 17 });
@@ -544,38 +495,12 @@
     return gridArea;
   }
 
-  function libraryEffect(detail, raw) {
-    if (detail.steps) {
-      const step = h('select', { 'aria-label': 'Chase step' }, detail.steps.map((_, i) => h('option', { value: i }, `Step ${i + 1}`)));
-      const channels = h('div');
-      const renderStep = () => {
-        const index = Number(step.value), stored = raw?.steps?.[index];
-        const settings = stored && [sayParams(stored), stored.weight != null && stored.weight !== 1 ? `WEIGHT ${sayNum(stored.weight)}` : null,
-          stored.fade != null ? `FADE ${sayNum(stored.fade)}%` : null].filter(Boolean).join(' · ');
-        const grid = Q.channelGrid({ title: 'CHASE STEP CHANNELS', note: 'Read only · stored step' });
-        grid.set({ key: index, tiles: (detail.steps[index] || []).map(({ fixture, params }) => asTile(fixture, storedParams(params))) });
-        channels.replaceChildren(grid.root);
-        if (settings) channels.prepend(h('p', { class: 'dim m' }, settings));
-      };
-      renderStep();
-      step.addEventListener('change', renderStep);
-      return h('section', {}, h('label', { class: 'lib-step m' }, 'CHASE STEP', step), channels);
-    }
-    return h('section', { class: 'lib-channels' },
-      h('div', { class: 'lib-section-head' }, h('h3', {}, 'EFFECT TARGETS'), h('span', { class: 'dim m' }, `${detail.targets.length} CHANNELS`)),
-      h('p', { class: 'dim m' }, `${U(detail.param)} · ${detail.size != null ? `SIZE ${detail.size}` : `${detail.low}–${detail.high}`}`),
-      h('ul', { class: 'lib-targets m' }, detail.targets.map(fixture => h('li', {}, h('strong', {}, fixture), ` · ${channelTitle(fixture)}`))));
-  }
-
   Q.addPage('library', {
-    // A command line that opens a look, overlay or effect (LOOK 5) opens it here too.
-    onOpen({ kind }) { if (KIND[kind]) showTab(kind); },
-    // The open look or overlay in this space, which DELETE CHANNEL edits (effects have no channels).
-    channelTarget() {
-      const o = openHere();
-      return o && o.kind !== 'fx' ? o.id : null;
-    },
-    // Delete key: the open look, overlay or effect (asks first).
+    // A command line that opens a look or overlay (LOOK 5) opens it here too; an effect has its own page.
+    onOpen({ kind }) { if (KIND[kind]) showTab(kind); else if (kind === 'fx' && Q.page === 'library') Q.go('bus'); },
+    // The open look or overlay in this space, which DELETE CHANNEL edits.
+    channelTarget() { return openHere()?.id ?? null; },
+    // Delete key: the open look or overlay (asks first).
     async del() {
       const o = openHere();
       if (!o) return false;
@@ -584,7 +509,7 @@
     },
     mount(root) {
       if (openHere()) showTab(openHere().kind);
-      const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { showTab(k); Q.render(); } }, `${w}S`.replace('FXS', 'FX'))));
+      const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { showTab(k); Q.render(); } }, `${w}S`)));
       root.append(h('div', { class: 'pad' },
         h('div', { class: 'pstrips lib-strips', id: 'libstrips' }),
         Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount', [
@@ -609,10 +534,10 @@
         arch.setAttribute('aria-pressed', String(showArchived));
         arch.textContent = archivedCount ? `SHOW ARCHIVED · ${archivedCount}` : 'SHOW ARCHIVED';
       }
-      const live = (id, state = st, kind = tab) => kind === 'look' ? state.look === id : kind === 'overlay' ? state.overlays?.some(o => o.overlay === id) : state.fx?.some(o => o.fx === id);
+      const live = (id, state = st, kind = tab) => kind === 'look' ? state.look === id : !!state.overlays?.some(o => o.overlay === id);
       const q = Q.findText('libq');
       const items = libSort.apply(all.filter(([id, o]) => !q || String(o.number ?? '').startsWith(q) || o.name.toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q)) || (o.archived && 'archived'.startsWith(q))));
-      $('#libqcount').textContent = (q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 || word === 'FX' ? '' : 'S'}`)
+      $('#libqcount').textContent = (q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 ? '' : 'S'}`)
         + (archivedCount && !showArchived ? ` · ${archivedCount} ARCHIVED` : '');
       const select = (id, kind = tab) => Q.line(itemRef(kind, id));
       const archiveLine = (id, o) => `${itemRef('look', id)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
@@ -621,7 +546,7 @@
         { label: 'OPEN', run: () => select(id, kind) },
         { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref}`) },
         ...(kind === 'look' ? [{ label: o.archived ? 'UNARCHIVE' : 'ARCHIVE', run: () => Q.line(archiveLine(id, o)) }] : []),
-        ...(kind === 'look' || kind === 'overlay' ? [{ label: kind === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(kind, id) }] : []),
+        { label: kind === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(kind, id) },
         { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref} TO ${v}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${ref}:`, v => `LABEL ${ref} ${v}`, o.name) },
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref} · ${U(o.name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind, id }); } },
@@ -639,13 +564,13 @@
             h('td', {}, h('button', { class: 'lib-item', 'aria-current': isOpen(tab, id) ? 'true' : null,
               onclick: e => { e.stopPropagation(); select(id); } },
             h('span', { class: 'rowname' }, U(o.name)),
-            live(id) ? h('span', { class: 'tag ' + (tab === 'fx' ? 'hit' : tab === 'look' ? 'air' : 'live') }, tab === 'look' ? 'PROGRAM' : 'UP') : null,
+            live(id) ? h('span', { class: 'tag ' + (tab === 'look' ? 'air' : 'live') }, tab === 'look' ? 'PROGRAM' : 'UP') : null,
             o.archived ? h('span', { class: 'tag arch', title: ARCHIVED_TIP }, 'ARCHIVED') : null,
-            h('small', { class: 'dim' }, id + (o.type ? ` · ${o.type}` : '') + (o.hit ? ' · hit' : '') + (o.tags?.length ? ` · ${o.tags.join(' ')}` : '')))),
+            h('small', { class: 'dim' }, id + (o.hit ? ' · hit' : '') + (o.tags?.length ? ` · ${o.tags.join(' ')}` : '')))),
             h('td', { class: 'acts', onclick: e => e.stopPropagation() },
               h('button', { class: 'take', onclick: () => Q.line(`${live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'} ${itemRef(tab, id)}`) }, live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'),
               Q.more(o.name, () => menu(id, o))))),
-          items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
+          items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word}S IN ${U(S.name)}`))));
       }
       const box = $('#libobj');
       // The editor stays on the open item while another list is looked at.
@@ -680,7 +605,7 @@
         return;
       }
       if (detail.seq !== seq) return; // the show event will refresh the editor with the matching revision
-      const ref = opened.ref, actions = menu(id, o, kind).slice(1), raw = kind === 'fx' ? flatEffect(doc?.effects?.[id]) : doc?.[KIND[kind][0]]?.[id];
+      const ref = opened.ref, actions = menu(id, o, kind).slice(1), raw = doc?.[KIND[kind][0]]?.[id];
       const fields = h('input', { class: 'm', 'aria-label': 'Additional item fields', placeholder: FIELD_HINT[kind] });
       const number = channelNumber('Item number', o.number, { min: 0, max: Number.MAX_SAFE_INTEGER });
       const message = h('p', { class: 'lib-message m', role: 'status' });
@@ -718,13 +643,13 @@
             onclick: () => Q.line(archiveLine(id, o)) }, 'ARCHIVED') : null,
           kind === 'overlay' ? h('button', { type: 'button', class: 'lib-arch' + (o.survive ? ' sel' : ''), 'aria-pressed': String(!!o.survive), title: 'A look change releases overlays. SURVIVE keeps this one up.',
             onclick: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) }, 'SURVIVE LOOK CHANGE') : null,
-          kind === 'look' || kind === 'overlay' ? h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
+          h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
             ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
-              onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))) : null,
+              onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))),
           Q.more(o.name, actions)),
         h('p', { class: 'lib-live m', hidden: !live(id, st, kind) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
         libraryFacts(kind, raw),
-        kind === 'fx' ? libraryEffect(detail, raw) : storedChannels(detail, S, { kind, id, name: o.name, reference: ref }, isCurrent, onAir, reload),
+        storedChannels(detail, S, { kind, id, name: o.name, reference: ref }, isCurrent, onAir, reload),
         message,
         h('details', { class: 'lib-fields' }, h('summary', { class: 'm dim' }, 'MORE FIELDS'),
           h('form', { class: 'row', onsubmit: e => { e.preventDefault(); if (fields.value.trim()) { Q.line(`${ref} ${fields.value}`); fields.value = ''; } } },

@@ -72,6 +72,11 @@ pub struct EnterOpts {
 fn big_key(cmd: &Value) -> Option<String> {
     (cmd["op"] == "set").then(|| json!([cmd["layer"], cmd["targets"]]).to_string())
 }
+/// { kind, id } in the show as the parser reads it (effects are "fx" there).
+fn item_of<'a>(view: &'a Value, o: &Value) -> &'a Value {
+    let kind = o["kind"].as_str().unwrap_or("");
+    &view[if kind == "fx" { "fx" } else { super::program::section_of(kind) }][o["id"].as_str().unwrap_or("")]
+}
 fn up(s: &str) -> String { s.to_uppercase() }
 fn strings(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() }
 
@@ -96,7 +101,7 @@ impl Bar {
     }
     /// An item deleted, undone or converted from under the bar is no longer open: back to the one it was recorded from.
     fn drop_missing(&mut self, view: &Value) {
-        let gone = |o: &Option<Value>| o.as_ref().is_some_and(|o| view[super::program::section_of(o["kind"].as_str().unwrap_or(""))][o["id"].as_str().unwrap_or("")].is_null());
+        let gone = |o: &Option<Value>| o.as_ref().is_some_and(|o| item_of(view, o).is_null());
         if gone(&self.base) { self.base = None; }
         if gone(&self.open) { self.set_open(self.base.clone()); }
     }
@@ -188,8 +193,7 @@ impl Bar {
         o.remove("base");
         let look = |k: &Value| k == "look" || k == "overlay";
         let Some(b) = self.base.as_ref().filter(|b| look(&b["kind"]) && look(&o["kind"]) && o.get("stage").is_none() && b["id"] != o["id"]) else { return };
-        let item = &view[super::program::section_of(b["kind"].as_str().unwrap_or(""))][b["id"].as_str().unwrap_or("")];
-        if item["space"] == o["space"] { o.insert("base".into(), b["id"].clone()); }
+        if item_of(view, b)["space"] == o["space"] { o.insert("base".into(), b["id"].clone()); }
     }
 
     fn library_context(&self, host: &dyn BarHost, kind: &str, id: &str, space: &str, expected_open: Option<u64>, show_matches: bool) -> bool {

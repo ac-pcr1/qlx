@@ -684,6 +684,9 @@ fn record_leaves_what_it_recorded_open_for_update() {
     line("LOOK shot1");
     s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": "shot1" } })));
     assert_eq!(line("UPDATE")["message"], "UPDATE WHAT");
+    // An effect stays open through other lines too.
+    line("FX bg-wipe");
+    assert_eq!(line("TAKE FX bg-wipe")["bar"]["open"], json!({ "kind": "fx", "id": "bg-wipe" }));
 }
 
 #[test]

@@ -27,6 +27,7 @@
   let lastDoc = null;    // the page goes on with this while a changed show is fetched, so nothing being typed is taken down
   let copiedFrom = null; // the show document the draft was copied from
   let timer = null, asked = 0;
+  let find = null;       // the FIND box: one per mount, so a rebuilt list keeps what is typed
   let templates = null; // built-in templates from the server, read only
 
   const spaceId = () => Q.spaceOf()?.id;
@@ -45,6 +46,10 @@
   };
   const remount = () => { sig = ''; Q.render(); };
   const pick = id => { selected = id; draft = null; dirty = false; message = null; remount(); };
+  // The effect in the editor is the command bar's open item (FX 3), so a typed line and a tap here are one thing. An
+  // unsaved draft stays until it is saved or discarded.
+  const barEffect = () => { const o = Q.bar?.open; return o?.kind === 'fx' && saved()[o.id]?.space === spaceId() ? o.id : null; };
+  const openEffect = id => Q.line(`FX ${id}`);
   const touch = () => { dirty = true; paintHead(); schedulePreview(); };
   const change = fn => { fn(); dirty = true; remount(); };
 
@@ -129,7 +134,7 @@
       const del = h('button', { type: 'button', class: 'mini danger', disabled: list.length <= 1, title: 'Remove', onclick: () => change(() => list.splice(i, 1)) }, '✕');
       // Palette, per-fixture and rest steps keep what they hold; only plain colour steps are edited here.
       if (st.preset || st.set || st.under) {
-        return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), h('span', { class: 'tag' }, st.under ? 'REST' : st.preset ? `PALETTE ${up(st.preset)}` : 'SET'), del);
+        return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), h('span', { class: 'tag' }, st.under ? 'REST' : st.preset ? `PALETTE ${up(st.preset)}${st.intensity != null ? ` · ${st.intensity}%` : ''}` : 'SET'), del);
       }
       const colour = h('input', { type: 'color', class: 'buspick', value: toHex(st), 'aria-label': `step ${i + 1} colour` });
       colour.addEventListener('input', () => { Object.assign(st, fromHex(colour.value)); touch(); });
@@ -161,7 +166,8 @@
       [s.low, s.high] = s.param === 'hue' ? [0, 360] : s.param === 'cct' ? [3200, 5600] : [0, 100];
     }) }, PARAMS.map(v => h('option', { value: v, selected: (s.param ?? 'intensity') === v }, up(v)))));
     const top = s.param === 'hue' ? 360 : s.param === 'cct' ? 10000 : 100;
-    const range = () => [setting('low', 'LOW', 0, { min: 0, max: top }), setting('high', 'HIGH', top, { min: 0, max: top })];
+    // A saved SIZE (FX n SIZE 20) swings around the look; LOW and HIGH do nothing then.
+    const range = () => s.size != null ? [setting('size', 'SIZE', 0, { min: 0, max: top })] : [setting('low', 'LOW', 0, { min: 0, max: top }), setting('high', 'HIGH', top, { min: 0, max: top })];
     if (draft.generator === 'pulse') {
       return [speedField(), paramField(), ...range(),
         word('shape', 'SHAPE', [['sine', 'SINE'], ['triangle', 'TRIANGLE'], ['square', 'SQUARE'], ['ramp', 'RAMP'], ['saw', 'SAW']])];
@@ -233,8 +239,8 @@
   }
   async function save() {
     if (!draft || !selected) return { ok: false };
-    const r = await send('SAVE EFFECT', selected, draft);
-    if (r.ok) { dirty = false; await loadDoc(); pick(selected); } else remount();
+    const added = !saved()[selected], r = await send('SAVE EFFECT', selected, draft);
+    if (r.ok) { await loadDoc(); if (added || !barEffect()) await openEffect(selected); pick(selected); } else remount();
     return r;
   }
   const freeId = base => {
@@ -269,18 +275,29 @@
     if (!saved()[selected]) return;
     const id = freeId(`${selected}-copy`);
     const r = await send('DUPLICATE EFFECT', id, { ...structuredClone(saved()[selected]), name: `${saved()[selected].name || selected} copy` });
-    if (r.ok) { await loadDoc(); pick(id); } else remount();
+    if (r.ok) { await loadDoc(); await openEffect(id); } else remount();
   }
-  async function remove() {
-    if (!saved()[selected]) { pick(null); return; }
-    if (!await Q.confirm(`Delete effect ${up(saved()[selected].name || selected)}? (UNDO brings it back)`, 'DELETE', true)) return;
-    const r = await send('DELETE EFFECT', selected, null);
-    if (r.ok) { await loadDoc(); pick(null); } else remount();
+  async function remove(id = selected) {
+    if (!saved()[id]) { pick(null); return; }
+    if (!await Q.confirm(`Delete effect ${up(saved()[id].name || id)}? (UNDO brings it back)`, 'DELETE', true)) return;
+    const r = await send('DELETE EFFECT', id, null);
+    if (r.ok) { await loadDoc(); if (id === selected) pick(null); } else remount();
   }
-  async function run(on) {
-    const r = await Q.send({ op: 'fx', space: spaceId(), fx: selected, on });
-    Q.actionResult('FX TEST', r);
-  }
+  const run = (id, on) => Q.line(`${on ? 'TAKE' : 'RELEASE'} FX ${id}`);
+  // Right-click on a row, and the ⋯ in the editor's head.
+  const effectMenu = id => {
+    const name = saved()[id]?.name || id, live = liveOf(id);
+    const line = async (text, make, value) => { const v = await Q.prompt(text, value); if (v) Q.line(make(v)); };
+    // LABEL changes the saved effect, so an unsaved draft of it is settled first.
+    const settled = fn => () => (id === selected ? Q.leaving(fn) : fn());
+    return [
+      ...(id === selected ? [] : [{ label: 'OPEN', run: () => Q.leaving(() => openEffect(id)) }]),
+      { label: live ? 'RELEASE' : 'TAKE', run: () => run(id, !live) },
+      { label: 'COPY…', run: () => line('Copy to (new ID or number):', v => `COPY FX ${id} TO ${v}`) },
+      { label: 'LABEL…', run: settled(() => line(`Label for ${up(name)}:`, v => `LABEL FX ${id} ${v}`, name)) },
+      { label: 'DELETE…', danger: true, run: () => remove(id) },
+    ];
+  };
 
   // The id is made from the name the first time, so TAKE FX and the lists read well.
   function rename(name) {
@@ -288,6 +305,8 @@
     if (!saved()[selected]) selected = freeId(name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-effect');
     touch();
   }
+
+  const numberOf = id => Q.show.fx?.[id]?.number ?? saved()[id]?.number ?? '';
 
   function paintHead() {
     const box = $('#bushead');
@@ -299,16 +318,29 @@
     const punch = draft?.generator === 'colour_punch' && draft.settings.hits !== 0;
     box.replaceChildren(...[
       h('b', {}, up(E.name || selected)),
+      stored ? h('span', { class: 'tag' }, `FX ${numberOf(selected)}`) : null,
       h('span', { class: 'tag' }, up(GENERATORS.find(g => g[0] === draft.generator)?.[1])),
       live ? h('span', { class: 'tag hit' }, `LIVE ${live.level}%`) : null,
       dirty ? h('span', { class: 'tag live' }, 'UNSAVED') : null,
       h('span', { class: 'sp1' }),
-      h('button', { type: 'button', class: 'mini', disabled: !stored, title: dirty ? 'Runs the saved version' : 'Run it over the look', onclick: () => run(punch || !live) }, live && !punch ? 'STOP TEST' : 'TEST'),
-      punch && live ? h('button', { type: 'button', class: 'mini', onclick: () => run(false) }, 'STOP') : null,
+      h('button', { type: 'button', class: 'mini', disabled: !stored, title: dirty ? 'Runs the saved version' : 'Run it over the look', onclick: () => run(selected, punch || !live) }, live && !punch ? 'RELEASE' : 'TAKE'),
+      punch && live ? h('button', { type: 'button', class: 'mini', onclick: () => run(selected, false) }, 'RELEASE') : null,
       h('button', { type: 'button', class: 'mini', disabled: !saved()[selected], onclick: duplicate }, 'DUPLICATE'),
-      h('button', { type: 'button', class: 'mini danger', onclick: remove }, saved()[selected] ? 'DELETE' : 'DISCARD'),
+      h('button', { type: 'button', class: 'mini danger', onclick: () => remove() }, saved()[selected] ? 'DELETE' : 'DISCARD'),
       h('button', { type: 'button', class: 'act', 'data-action': 'save-effect', disabled: !dirty, onclick: save }, 'SAVE'),
+      stored ? Q.more(E.name || selected, () => effectMenu(selected)) : null,
     ].filter(Boolean));
+  }
+
+  // Fields with no control above (SIZE, SEED, ONTAKE, palette STEPS), typed as on the command line.
+  function moreFields(id) {
+    const fields = h('input', { class: 'm', 'aria-label': 'Additional effect fields', placeholder: 'SHAPE SINE · SIZE 20 · BPM 90 · SEED 4 · LOOP · ONTAKE STOP · STEPS CP 3 FULL OUT' });
+    return h('details', { class: 'lib-fields' }, h('summary', { class: 'm dim' }, 'MORE FIELDS'),
+      h('form', { class: 'row', onsubmit: e => {
+        e.preventDefault();
+        const text = fields.value.trim(); if (!text) return;
+        Q.leaving(async () => { if ((await Q.line(`FX ${id} ${text}`))?.ok) fields.value = ''; });
+      } }, fields, h('button', { type: 'submit' }, 'SET FIELDS')));
   }
 
   function editor() {
@@ -359,7 +391,7 @@
         field('NUMBER', number('number', '—'), 'library number'),
         field('STOP AFTER s', number('duration', '—'), 'blank runs until released'),
         field('EXCLUSIVE', text('exclusive', '—'), 'one effect per name runs at a time')),
-      h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
+      h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`), saved()[selected] ? moreFields(selected) : null));
     Q.watchForm({ id: 'busrecipe', label: `EFFECT ${up(draft.name || selected)}`, scope: section, bar: head, compact: true, perSpace: true,
       save, dirty: () => dirty, discard: () => { dirty = false; message = null; draft = null; if (!saved()[selected]) selected = null; sig = ''; } });
     return section;
@@ -367,11 +399,12 @@
 
   function library() {
     const row = ([id, E], tag) => h('button', { type: 'button', class: 'busitem' + (id === selected ? ' sel' : ''), 'data-effect': id,
-      onclick: () => { if (id !== selected) Q.leaving(() => pick(id)); } },
-      h('span', { class: 'name' }, up(E.name || id)), h('span', { class: 'tag' }, tag), h('span', { class: 'live' }, ''));
+      onclick: () => { if (id !== selected) Q.leaving(() => openEffect(id)); }, ...Q.contextMenu(() => effectMenu(id)) },
+      h('span', { class: 'name' }, h('span', { class: 'dim' }, `${numberOf(id)} `), up(E.name || id)), h('span', { class: 'tag' }, tag), h('span', { class: 'live' }, ''));
     const mine = inSpace(saved());
     return h('aside', { class: 'buslib' },
-      h('div', { class: 'k' }, `EFFECTS · ${up(Q.spaceOf()?.name)}`),
+      h('div', { class: 'k' }, `EFFECTS · ${up(Q.spaceOf()?.name)} · `, h('span', { id: 'busqcount' })),
+      find,
       h('div', { class: 'buslist', id: 'buslist' },
         ...mine.map(e => row(e, up(String(e[1].generator || '').replace('colour_', '')))),
         ...(mine.length ? [] : [h('div', { class: 'dim m' }, 'NONE YET')])),
@@ -385,7 +418,14 @@
   }
 
   function paintLive() {
-    for (const b of document.querySelectorAll('#buslist .busitem')) {
+    const q = Q.findText('busq'), rows = [...document.querySelectorAll('#buslist .busitem')];
+    for (const b of rows) {
+      const id = b.dataset.effect;
+      b.hidden = !!q && !(String(numberOf(id)).startsWith(q) || id.toLowerCase().includes(q) || String(saved()[id]?.name || '').toLowerCase().includes(q));
+    }
+    const shown = rows.filter(b => !b.hidden).length, count = $('#busqcount');
+    if (count) count.textContent = q ? `${shown} OF ${rows.length}` : String(rows.length);
+    for (const b of rows) {
       const live = liveOf(b.dataset.effect);
       const tag = b.querySelector('.live');
       tag.textContent = live ? `LIVE ${live.level}%` : '';
@@ -395,7 +435,15 @@
   }
 
   Q.addPage('bus', {
+    // FX 3 on the command line, or EDIT from RUN: the page follows the bar (render). With unsaved edits it asks first.
+    onOpen({ kind, id }) {
+      if (Q.page !== 'bus' || kind !== 'fx' || !dirty || id === selected) return;
+      Q.resolveUnsaved().then(ok => { const want = ok ? id : selected; if (saved()[want] && barEffect() !== want) openEffect(want); else Q.render(); });
+    },
+    // Delete key: the open effect (asks first).
+    async del() { if (!draft) return false; await remove(); return true; },
     mount(root) {
+      find = Q.findBox('busq', 'FIND: NUMBER, NAME OR ID');
       root.append(h('div', { class: 'buspage', id: 'buspage' }));
       sig = ''; if (!Q.doc) loadDoc();
       if (!templates) loadTemplates();
@@ -404,7 +452,7 @@
     render() {
       const box = $('#buspage'); if (!box) return;
       if (!Q.doc) { if (!loading) loadDoc(); if (!box.childElementCount) box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
-      if (selected && !dirty && !saved()[selected]) { selected = null; draft = null; }
+      if (!dirty && selected !== barEffect()) { selected = barEffect(); draft = null; message = null; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
       // UNDO or another station changed the show: with nothing unsaved, show what is saved now.
       if (selected && !dirty && draft && copiedFrom !== Q.doc && saved()[selected]) { draft = null; sig = ''; }
@@ -417,9 +465,9 @@
         const page = document.getElementById('page'), top = page?.scrollTop ?? 0;
         sig = want;
         // A rebuild keeps the control in use (a unit select, a slider) focused.
-        const f = document.activeElement, fk = f && box.contains(f) ? (f.id ? `#${f.id}` : f.getAttribute?.('aria-label') ? `[aria-label="${f.getAttribute('aria-label')}"]` : null) : null;
+        const f = document.activeElement, fk = f && box.contains(f) ? (f.id ? `#${f.id}` : f.getAttribute?.('aria-label') ? `.busedit [aria-label="${f.getAttribute('aria-label')}"]` : null) : null;
         box.replaceChildren(library(), editor());
-        if (fk) box.querySelector(`.busedit ${fk}`)?.focus({ preventScroll: true });
+        if (fk) box.querySelector(fk)?.focus({ preventScroll: true });
         if (page) page.scrollTop = top;
         preview();
       }

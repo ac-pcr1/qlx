@@ -373,7 +373,9 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .busitem{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;min-height:36px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;cursor:pointer}
 .busitem .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 12px var(--mono)}
 .busitem.sel{border-color:var(--layer-color);background:color-mix(in srgb,var(--layer-color) 12%,transparent)}
-.busitem .live:empty{display:none}
+.busitem .live:empty,.busitem[hidden]{display:none}
+.buslib .findbox{width:100%;margin-bottom:8px}
+.busfoot .lib-fields{flex:1}
 .bushead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:6px;border:1px solid transparent;border-radius:6px;position:sticky;top:-10px;z-index:3;background:var(--p1)}
 .bushead b{font:700 16px var(--mono)}
 .bushead.unsaved{border-color:#f0b429}
@@ -898,7 +900,7 @@ td.acts button.more:hover{color:var(--tx)}
 .lib-item .rowname{min-width:0;overflow-wrap:anywhere}
 #gtab td{overflow-wrap:anywhere}
 .pdhead > div{min-width:0;overflow-wrap:anywhere}
-.lib-head,.lib-chrome,.lib-status,.lib-section-head,.lib-add,.lib-level,.lib-number,.lib-step{display:flex;align-items:center;gap:8px}
+.lib-head,.lib-chrome,.lib-status,.lib-add,.lib-level,.lib-number{display:flex;align-items:center;gap:8px}
 .lib-head{flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--ln)}
 .lib-head > div:first-child{flex:1;min-width:160px;overflow-wrap:anywhere}
 .lib-head h2{margin:4px 0 0;font:700 20px var(--sans)}
@@ -908,11 +910,7 @@ td.acts button.more:hover{color:var(--tx)}
 .lib .tag.arch{color:var(--dim)}
 .lib tr.archived .rowname{color:var(--dim)}
 .board .lk button{-webkit-touch-callout:none}
-.lib-step{margin-top:12px;align-items:center}
 .lib-channels{margin-top:14px}
-.lib-section-head{flex-wrap:wrap;margin-bottom:8px}
-.lib-section-head h3{margin:0;font:700 12px var(--mono)}
-.lib-section-head > span:last-child{margin-left:auto}
 .lib-layout{display:flex;gap:4px}
 .lib-layout button[aria-pressed="true"]{border-color:var(--sel);color:var(--sel);background:var(--p1)}
 .lib-layout button:focus-visible,.lib-channel-tile:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
@@ -971,8 +969,6 @@ td.acts button.more:hover{color:var(--tx)}
 .lib-live[hidden]{visibility:hidden}
 .lib-message:empty{display:none}
 .lib-message,.lib-empty{font-size:12px}
-.lib-targets{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0}
-.lib-targets li{border:1px solid var(--ln);border-radius:4px;padding:5px 8px}
 @media(pointer:coarse){.lib button:not(.more,.lib-item),.lib input,.lib select{min-height:44px}}
 @media(max-width:900px){#liblist{max-height:min(30vh,250px)}}
 td.acts{white-space:nowrap;text-align:right}
