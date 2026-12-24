@@ -132,6 +132,14 @@ test('no link: a button and a typed line say so', async T => {
   fill($('#cmdline'), 'TAKE LOOK NIGHT'); await key('Enter'); await sleep(300);
   must(/NO LINK/.test($('#cmdres').innerText), 'the typed line gave no answer');
 });
+test('a feed that goes silent reads NO LINK', async T => {
+  await T.open();
+  T.signal('SIGSTOP'); await sleep(7000);
+  const shown = QLX.connected;
+  T.signal('SIGCONT');
+  must(!shown, 'the engine is frozen and the panel still reads as linked');
+  must(await until(() => QLX.connected), 'does not link again');
+});
 
 test('HELP opens again after a mode change', async T => {
   await T.open();

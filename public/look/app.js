@@ -919,10 +919,21 @@
     const i = typeof $ === 'function' ? $('#cmdline') : null;
     if (i && typeof document !== 'undefined' && document.activeElement === i) i.dispatchEvent(new Event('input'));
   }
+  // The engine sends state at least twice a second. A socket that stays open with nothing on it (network gone, engine
+  // hung) is a lost link: say so and connect again.
+  const SILENT_MS = 5000;
+  let heard = 0;
+  const lost = () => { Q.connected = false; resetLevels(); Q.render(); setTimeout(connect, 1500); };
+  setInterval(() => {
+    if (!Q.connected || performance.now() - heard < SILENT_MS) return;
+    ws.onmessage = ws.onclose = null; ws.close();
+    lost();
+  }, 1000);
   const connect = () => {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { Q.connected = true; sendLevelSubscription(); load(); };
+    ws.onopen = () => { Q.connected = true; heard = performance.now(); sendLevelSubscription(); load(); };
     ws.onmessage = e => {
+      heard = performance.now();
       const m = JSON.parse(e.data);
       if (m.type === 'state') { Q.state = m.state; Q.trackRuns(m.state); if (Q.show && m.state.showSeq !== Q.show.seq) load(); else Q.render(); }
       else if (m.type === 'show') { setShow(m.show); Q.doc = null; remount(); }
@@ -936,7 +947,7 @@
         if (Q.page === 'programmer') Q.pages.programmer?.onLevels?.();
       }
     };
-    ws.onclose = () => { Q.connected = false; resetLevels(); Q.render(); setTimeout(connect, 1500); };
+    ws.onclose = lost;
   };
   Q.refreshLook = async () => {
     const r = await Q.call('GET', '/api/look');
