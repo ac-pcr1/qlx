@@ -450,10 +450,13 @@ impl SacnOut {
     /// The session is over: the output worker takes the port back and sends the current frame at once.
     pub fn rdm_give(&mut self, id: &str, kind: usbdmx::Kind, port: &str, link: Box<dyn usbdmx::SerialLink>) {
         self.rdm_hold.remove(id);
+        let standby = self.offset();
         let Some(o) = self.outs.iter_mut().find(|o| o.t.id == id && o.t.serial.as_deref() == Some(port)) else { return };
         match UsbOut::from_link(port, kind, link) {
             Ok(u) => {
-                if let Some(f) = self.last.values().find_map(|fr| o.t.universes.as_ref().and_then(|s| s.iter().find_map(|u| fr.get(u)))) { u.push(f); }
+                // Killed or on standby the line stays dark, as it does for every other frame.
+                let live = !self.hold && !self.killed && standby == 0;
+                if let Some(f) = self.last.values().find_map(|fr| o.t.universes.as_ref().and_then(|s| s.iter().find_map(|u| fr.get(u)))).filter(|_| live) { u.push(f); }
                 o.usb = Some(u); o.st.ready = true; o.st.last_error = None;
             }
             Err(e) => { o.st.last_error = Some(e); }

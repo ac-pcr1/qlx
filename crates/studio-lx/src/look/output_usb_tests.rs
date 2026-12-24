@@ -133,6 +133,27 @@ fn a_port_is_closed_before_another_row_or_protocol_opens_it() {
     }
 }
 
+#[test]
+fn closing_rdm_leaves_a_killed_or_standby_line_dark() {
+    for (killed, backup) in [(true, false), (false, true)] {
+        let e = eng();
+        let frames = e.frames();
+        let u = *frames.values().flat_map(|f| f.keys()).min().unwrap();
+        let (log, fail) = (fake::Log::default(), Arc::new(Mutex::new(false)));
+        let mut out = SacnOut::new(SacnConfig { unicast: None, iface: None, port: Some(1), art_port: Some(1) }).unwrap();
+        out.usb_opener = fake::opener(&log, &fail, &[]);
+        out.set_targets(vec![usb("u1", "COM7", "usbpro", u)]);
+        out.killed = killed;
+        out.backup = backup;
+        out.tick(&e.show, &frames);
+        let (kind, port, link) = out.rdm_take("u1").unwrap();
+        let n = log.writes().len();
+        out.rdm_give("u1", kind, &port, link);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(log.writes().len(), n, "killed {killed}, backup {backup}: nothing goes out");
+    }
+}
+
 fn wait<F: Fn() -> bool>(f: F) -> bool {
     for _ in 0..300 { if f() { return true; } std::thread::sleep(Duration::from_millis(10)); }
     false
