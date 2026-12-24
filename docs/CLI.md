@@ -149,7 +149,7 @@ Overlay fields: PRIORITY n, LTP, HTP, IN t, OUT t, EXCLUSIVE [name], HIT [hold],
 
 ### Effects
 
-`RECORD FX` makes a PULSE (WAVE), CHASE or RANDOM. COLOUR WAVE, COLOUR PUNCH, FIRE, FLICKER, LIGHTNING and TV are made on the BUS page; from the line they take the common fields only (SPREAD, ORDER, IN, OUT, PRIORITY, DURATION, ONTAKE, EXCLUSIVE, speed, LABEL).
+`RECORD FX` makes a PULSE (WAVE), CHASE or RANDOM. COLOUR WAVE, COLOUR PUNCH, FIRE, FLICKER, LIGHTNING and TV are made on the BUS page; from the line they take the common fields only (SPREAD, ORDER, IN, OUT, PRIORITY, DURATION, EXCLUSIVE, speed, LABEL).
 
 ```
 TAKE FX name
@@ -192,6 +192,7 @@ name   (a whole page name alone: FAILOVER, GROUPS; TALENT and FX need PAGE)
 | `PAGE FAIL` | FAILOVER (a start of the name is enough) |
 | `PAGE SETTINGS SYSTEM SETUP` | the full path |
 | `GROUPS` | EDIT > GROUPS |
+| `SACN` | DIAGNOSTICS > sACN (`PAGE DIAGNOSTICS LOG`, `PAGE LOG`: the trigger log) |
 
 Numbers: 1 RUN (11 PLAYBACK, 12 STAGE), 2 EDIT (21 PROGRAMMER, 22 PLAYBACK, 23 STAGE, 24 TALENT, 25 GROUPS, 26 PALETTES, 27 FX), 3 SHOW (31-37: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS, DECKS), 4 SYSTEM (41 SETUP, 42 OUTPUTS, 43 FAILOVER, 44 STORAGE, 45 PATHS), 5 USER (51 PREFERENCES). While TAB or PAGE is on the line, each page it could mean is a chip with its number: Tab or Up / Down highlight one, Enter puts it on the line, Enter again jumps. A start of a name that fits more than one page lists them when Enter is pressed too: pick with TAB n. A page name in the mode you are in wins. A page jump keeps the selection and the open look. BACK is the cue command; the last page is TAB alone.
 
@@ -379,6 +380,6 @@ A channel number finds that fixture in any space. The space menu is the home for
 | Ctrl+Shift+S | SAVE AS |
 | `SAVE`, `SAVE AS`, `EXPORT`, `OPEN SHOW`, `IMPORT` | the same as the SHOW FILE buttons (panel-side; EXPORT, OPEN SHOW and IMPORT need the Setup PIN). Not in the parser, HELP or autocomplete yet. |
 
-## Not built yet
+## Lines from other boxes
 
-`TEST FAILOVER` and `SIMULATE FAILOVER` parse but the server answers `NOT BUILT YET IN THIS COPY`.
+RossTalk `CMD <line>` and OSC `/qlx/cmd` run a line in RUN. Each sender type has one bar: its space and selection stay from line to line, so name both (`SPACE interview GROUP keys AT 50`). A line that fails is in the trigger log. See [OSC.md](OSC.md).

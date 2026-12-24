@@ -49,7 +49,7 @@ const USAGE: &str = "qlx-soak: soak test for a Q-LX A/B pair
  --failover-every  0 = never. Alternates hard kill and graceful stop. --failover-ms=1500 must match the pair setting.
  --unicast / --iface  passed to spawned copies (default: --unicast=127.0.0.1). The receiver joins multicast on --iface.
  --inputs=off   no simulated input. --space/--look-a/--look-b/--rosstalk-a/--rosstalk-b/--closure  match the show
-                (defaults fit examples/sample-show: interview, day/night, GPI 1/GPI 2, closure 1).
+                (defaults fit test/fixtures/sample-show.qlx.json: interview, day/night, GPI 1/GPI 2, closure 1).
  --expect-hz=40 --rate-lo=0.9 --rate-hi=1.1 --max-loss-pct=0.1 --takeover-ms=3000 --rejoin-s=15
  --sacn-port=5568 --rosstalk-port=7788 --closure-port=7789 --osc-port=8000 (attach mode)
 Report: <report>.md and <report>.json. Exit 0 = all checks passed.";

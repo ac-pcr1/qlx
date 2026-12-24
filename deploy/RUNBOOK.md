@@ -134,7 +134,7 @@ Always work on the follower. Never stop the leader cold during a show.
 1. Find the leader (`/api/pair`). Say it's A.
 2. Upgrade or reboot B (the follower). Install with `install.sh` (no letter) or `install-service.ps1` (no `-Node`).
    Wait until B shows `follower` and `peer.ok: true` again.
-3. Hand over to B from the panel, or `POST /api/peer/handover`. The lights don't change. B now leads.
+3. Hand over to B from the panel, or `POST /api/pair/handover` (needs a Setup key: unlock with `POST /api/setup/unlock`, send it as `x-qlx-setup`). The lights don't change. B now leads.
 4. Upgrade or reboot A. It comes back as follower.
 5. Leave it that way. There's no need to hand back. Either copy leading is normal.
 

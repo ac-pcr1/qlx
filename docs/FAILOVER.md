@@ -171,4 +171,4 @@ Long-run and timing check on real machines: `qlx-soak` ([SOAK.md](SOAK.md)) kill
 
 ## Status in this repo
 
-Ported from `qlx-dev` (`docs/PAIR.md`). The pair code is in `crates/studio-lx/src/look/pair.rs` and `peer.rs`; pair, hand-over and sync routes are ported (`/api/pair`, `/api/pair/handover`, `/api/peer/*`). `TEST FAILOVER` and `SIMULATE FAILOVER` are on the FAILOVER page. The procedures above have not been run on two machines with this Rust build.
+Ported from `qlx-dev` (`docs/PAIR.md`). The pair code is in `crates/studio-lx/src/look/pair.rs` and `peer.rs`; pair, hand-over and sync routes are ported (`/api/pair`, `/api/pair/handover`, `/api/peer/*`). `TEST FAILOVER [seconds]` (`/api/pair/failtest`: the other copy leads with real output, then hands back; refused while on air) and SIMULATE FAILOVER (`/api/pair/simulate`: in memory, no output) are built, tested in code only. The procedures above have not been run on two machines with this Rust build.
