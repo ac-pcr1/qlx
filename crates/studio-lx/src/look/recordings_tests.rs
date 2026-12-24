@@ -205,3 +205,22 @@ fn level_data_is_saved_and_read_back() {
     assert_eq!((snap.duration_ms, snap.at(5000.0)[&6][0]), (0.0, 9));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn the_stage_swatches_follow_a_playing_recording() {
+    let (rig, mut e, u) = rig(json!({ "intro": rec(json!({ "loop": true })) }));
+    let space = vec!["interview".to_string()];
+    let before = super::server::levels_spaces(&e, &space, false);
+    play(&mut e, "intro");
+    rig.at(11_500.0);
+    let after = super::server::levels_spaces(&e, &space, false);
+    assert_ne!(before, after, "stage still shows the look under the recording");
+    // Every lit slot of the first fixture's frame shows on its swatch.
+    let f = &e.show.fixtures[&e.show.spaces["interview"].fixtures[0]];
+    assert!(out(&e, f.universe)[(f.address - 1) as usize] > 0 && u == f.universe);
+    let i = &after["interview"]["i"];
+    assert!(i.as_array().unwrap().iter().any(|v| v.as_i64().unwrap_or(0) > 0), "{after}");
+    // Released: back to the look.
+    e.exec(&json!({ "op": "rec", "rec": "intro", "on": false, "cut": true }));
+    assert_eq!(super::server::levels_spaces(&e, &space, false), before);
+}

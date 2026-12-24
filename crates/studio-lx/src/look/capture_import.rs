@@ -99,6 +99,12 @@ fn decode_fixture(m: &Mode, data: &[u8], address: u16) -> Result<Decoded, &'stat
     Ok(Some((set, intensity)))
 }
 
+/// One fixture as its slice of a DMX frame shows it, for drawing: a dark or undecodable fixture is `None`.
+pub fn frame_state(m: &Mode, data: &[u8], address: u16) -> Option<std::collections::HashMap<String, f64>> {
+    let (set, _) = decode_fixture(m, data, address).ok()??;
+    Some(set.into_iter().filter_map(|(k, v)| Some((k, v.as_f64()?))).collect())
+}
+
 /// Looks and a preview from one capture. `cue`: only that cue number; None: every cue (one look per cue and space).
 pub fn plan(doc: &Value, cap: &Value, unit: Unit, cue: Option<usize>, only_space: Option<&str>) -> Result<Plan, String> {
     if cap["mode"] == "timeline" { return Err("TIMELINE: IMPORT A SNAPSHOT OR STEP CAPTURE".into()); }

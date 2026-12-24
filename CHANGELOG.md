@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Recordings
+- STAGE and VIEWER show a playing recording. They drew the look under it; the DMX output was right.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
