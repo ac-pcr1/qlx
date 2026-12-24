@@ -181,3 +181,30 @@ fn a_show_copied_into_the_shows_folder_opens_under_any_name() {
     }
 }
 
+#[test]
+fn save_on_a_copy_that_took_the_leaders_show_leaves_its_own_named_show_alone() {
+    let port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (pa, pb) = (port(), port());
+    let mk = |node: &str, port: u16, peer: u16, name: &str| {
+        let d = tmp(&format!("pair-{node}"));
+        fs::write(d.join("show.qlx.json"), other(name).to_string()).unwrap();
+        let mut o = LookServerOpts::for_tests(d.join("show.qlx.json"));
+        o.port = port;
+        // each copy has saved its own show as MINE
+        fs::create_dir_all(d.join("shows")).unwrap();
+        fs::write(d.join("shows/mine.qlx.json"), other(name).to_string()).unwrap();
+        fs::write(d.join("show.rev.json"), json!({ "rev": 3, "saved": 3, "name": "mine" }).to_string()).unwrap();
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 500, "pollMs": 100 });
+        (start_look_server(o).expect("start"), d)
+    };
+    let (a, _) = mk("A", pa, pb, "Leader show");
+    let (b, db) = mk("B", pb, pa, "Follower show");
+    let t0 = std::time::Instant::now();
+    while read(db.join("show.qlx.json"))["name"] != "Leader show" { assert!(t0.elapsed().as_secs() < 12, "no copy"); std::thread::sleep(std::time::Duration::from_millis(100)); }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(b.request("POST", "/api/show/save", None).1["ok"], true);
+    assert_eq!(read(db.join("shows/mine.qlx.json"))["name"], "Follower show");
+    assert_eq!(a.request("GET", "/api/show/saved", None).1["savedAs"], "mine", "the leader keeps its name");
+    b.close();
+    a.close();
+}

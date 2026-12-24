@@ -3583,6 +3583,8 @@ impl super::peer::Env for ServerEnv {
                 // Not under the pair lock: the log below takes the engine, and TEST FAILOVER holds the engine and takes the pair.
                 let pair = sh.pair.lock().unwrap().clone();
                 if r["ok"] == true {
+                    // Another show than this copy had: SAVE here must not write it over the one named before.
+                    if before["name"] != looks["name"] { sh.files.forget_saved_as(); }
                     let seq = *sh.show_seq.lock().unwrap();
                     *sh.doc_tag.lock().unwrap() = (seq, tag.to_string());
                     if let Some(p) = &pair { *p.copy_error.lock().unwrap() = None; }
