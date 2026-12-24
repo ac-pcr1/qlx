@@ -633,7 +633,7 @@
       const drawn = () => editor?.box === box && editor.item === item;
       if (box.dataset.key !== key) {
         box.dataset.key = key; fresh = null;
-        if (!selected) { editor = null; Q.region(box, 'none', () => h('p', { class: 'dim m lib-empty' }, 'SELECT AN ITEM TO EDIT')); return; }
+        if (!selected) { editor = null; Q.region(box, 'none', () => h('p', { class: 'dim m lib-empty lib-none' }, 'SELECT AN ITEM TO EDIT')); return; }
         const seq = Q.show.seq;
         if (!drawn()) { editor = null; Q.region(box, `loading ${item}`, () => h('p', { class: 'dim m lib-empty', role: 'status' }, 'LOADING CHANNELS…')); }
         const query = new URLSearchParams({ kind, id });
