@@ -7,6 +7,7 @@ Development only. Image of the panel, app state and a typed note, written to a f
 | Switch | Where | Effect |
 |---|---|---|
 | Cargo feature `dev-tools` | `cargo build -p studio-lx --features dev-tools` | Server code in. Without it: `NOTE` answers `DEV NOTES NOT IN THIS BUILD`, the panel shows nothing. Off in CI release and installer builds. |
+| Docker build arg `CARGO_FEATURES` | `docker build --build-arg CARGO_FEATURES=dev-tools .` | Same feature in the image. Default empty (off). Launch: set the build arg in the deploy config. |
 | NOTE BUTTON | TOOLS > LABS > DEV NOTES (this browser) | Shows the NOTE button in the status bar. Off by default. |
 
 Remove: delete `public/look/devnotes.js`, its `<script>` in `index.html`, `Q.devNotesPanel` and `Q.labsRedraw` in `settings.js`, `look/devnotes.rs`, the feature, and the `devnote` branches in `server.rs`.

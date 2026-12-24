@@ -303,15 +303,16 @@
 
   // ---- CAPTURE: record the merged levels, import into the show (docs/design/capture.md). Universe: the selected one, else every live one. ----
   const rec = { st: null, imp: null };
+  let saved = ''; // the last SAVE AS RECORDING answer, kept over the 2 s poll
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, message: 'NO ANSWER' }));
-  async function recPost(body) { const r = await post('/api/capture', body); rec.st = r; recDraw(r.message); }
+  async function recPost(body) { saved = ''; const r = await post('/api/capture', body); rec.st = r; recDraw(r.message); }
   const recUs = () => (sel ? { universes: [sel] } : {});
   function recDraw(msg) {
     const st = rec.st; if (!st) return;
     const run = st.recording;
     $('#recbtn').hidden = !!run; $('#recrun').hidden = !run;
     $('#radd').hidden = !run || run.mode !== 'step';
-    $('#recmsg').textContent = msg || (run ? `RECORDING ${run.mode.toUpperCase()}` : st.monitor === false ? 'SACN MONITOR OFF' : `LIVE ${(st.live || []).join(', ') || 'NONE'}`);
+    $('#recmsg').textContent = msg || saved || (run ? `RECORDING ${run.mode.toUpperCase()}` : st.monitor === false ? 'SACN MONITOR OFF' : `LIVE ${(st.live || []).join(', ') || 'NONE'}`);
     const list = st.captures || [];
     const box = $('#reclist'); const key = JSON.stringify(list);
     if (box.dataset.k === key) return;
@@ -319,7 +320,7 @@
     box.innerHTML = list.length ? `<table class="t"><thead><tr><th>NAME</th><th>MODE</th><th>UNIV</th><th class="num">SIZE</th><th></th></tr></thead><tbody>` + list.map(c =>
       `<tr><td>${esc(c.name)}${c.open ? ' <span class="warn">REC</span>' : ''}</td><td>${esc(c.mode.toUpperCase())}</td><td>${(c.universes || []).join(',')}</td>` +
       `<td class="num">${c.mode === 'timeline' ? `${c.events} EV ${(c.durationMs / 1000).toFixed(1)} S` : `${c.cues} CUE`}</td>` +
-      `<td class="acts">${c.mode === 'timeline' || c.open ? '' : `<a href="#" data-imp="${esc(c.id)}">IMPORT</a> `}<a href="/api/capture?id=${esc(c.id)}" download="${esc(c.name)}.json">JSON</a> <a href="#" data-del="${esc(c.id)}">DEL</a></td></tr>`).join('') + '</tbody></table>' : '';
+      `<td class="acts">${c.mode === 'timeline' || c.open ? '' : `<a href="#" data-imp="${esc(c.id)}">IMPORT</a> `}${c.open || c.mode === 'step' ? '' : `<a href="#" data-save="${esc(c.id)}">SAVE AS RECORDING</a> `}<a href="/api/capture?id=${esc(c.id)}" download="${esc(c.name)}.json">JSON</a> <a href="#" data-del="${esc(c.id)}">DEL</a></td></tr>`).join('') + '</tbody></table>' : '';
   }
   // IMPORT: preview first (nothing written), then IMPORT writes one look per cue.
   async function impPreview(msg) {
@@ -360,7 +361,18 @@
     const t = e.target.dataset || {};
     if (t.del) { e.preventDefault(); recPost({ op: 'delete', id: t.del }); }
     if (t.imp) { e.preventDefault(); rec.imp = { id: t.imp, unit: 'pct', cue: 0 }; impPreview(); }
+    if (t.save) {
+      e.preventDefault();
+      const was = (rec.st?.captures || []).find(c => c.id === t.save);
+      const name = window.prompt('Name for the recording:', was?.name || '');
+      if (name === null) return;
+      post('/api/capture', { op: 'save', id: t.save, name, space: $('#recspace').value }).then(r => { saved = r.message; recDraw(r.message); });
+    }
   };
+  // SAVE AS RECORDING: into the space picked above the list; the look engine can then TAKE it (EDIT > RECORDINGS).
+  fetch('/api/show').then(r => r.json()).then(show => {
+    $('#recspace').innerHTML = Object.entries(show.spaces || {}).map(([id, s]) => `<option value="${esc(id)}">${esc(s.name || id)}</option>`).join('');
+  }).catch(() => {});
   async function recPoll() { const r = await fetch('/api/capture').then(x => x.json()).catch(() => null); if (r) { rec.st = r; recDraw(); } }
   recPoll(); setInterval(recPoll, 2000);
 })();

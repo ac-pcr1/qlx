@@ -310,7 +310,7 @@
     // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX'], ['recordings', 'RECORDINGS']],
     // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays. SHOW INFO has no tab:
     // it is edited with the save (SAVE AS, EDIT INFO… on the SHOW FILE overview and the show chip).
     setup: [['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
@@ -363,6 +363,9 @@
   Q.clock24 = () => store.get('qlx.clock') === '24';
   Q.setClock24 = on => { store.set('qlx.clock', on ? '24' : null); Q.feedback(`CLOCK · ${on ? '24H' : '12H'}`); Q.render(); };
   Q.clockText = (d = new Date()) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: Q.clock24() ? 'h23' : 'h12' }).replace(/^0(?=\d)/, '');
+  // Rail (AC, Dec 21): FULL or SHORT for every setup page, per browser. SHORT = icon + TAB number. No per-page folding.
+  Q.railShort = () => store.get('qlx.rail') === 'short';
+  Q.setRailShort = on => { store.set('qlx.rail', on ? 'short' : null); Q.feedback(`RAIL · ${on ? 'SHORT' : 'FULL'}`); Q.render(true); };
   Q.operator = () => store.get('qlx.operator') || '';
   Q.setOperator = name => {
     const clean = String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
@@ -750,6 +753,11 @@
   // dirty? () => bool for an editor whose draft is not in its inputs (by default: any input, select or textarea in
   // scope, except file and search inputs and anything inside [data-nosave], differs from when it was drawn).
   // Wire the editor's SAVE button to the returned guard's save(), so a good save counts as the new baseline.
+  // Where the last click or key went: picking an option inside the form (a select's list, a button that redraws it)
+  // is not leaving it.
+  let lastDown = null;
+  addEventListener('pointerdown', e => { lastDown = e.target; }, true);
+  addEventListener('keydown', () => { lastDown = null; }, true);
   Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null }) => {
     const status = bar && !compact ? h('span', { class: 'savestate m' }) : null;
     if (bar) bar.classList.add('guarded');
@@ -777,6 +785,7 @@
     let asking = false;
     scope.addEventListener('focusout', () => setTimeout(async () => {
       if (asking || !g.dirty() || !document.hasFocus()) return;
+      if (lastDown && (scope.contains(lastDown) || bar?.contains(lastDown))) return;
       const to = document.activeElement;
       if (to && (scope.contains(to) || bar?.contains(to) || to.closest?.('#cmd, #top, dialog, .rowmenu'))) return;
       if (document.querySelector('dialog[open], .rowmenu')) return;
@@ -849,7 +858,7 @@
     d.onclose = () => d.remove();
     document.body.append(d); d.showModal();
   };
-  Q.name = (kind, id) => (id == null ? 'HOME' : ({ look: Q.show.looks, overlay: Q.show.overlays, fx: Q.show.fx, group: Q.show.groups, preset: Q.show.presets }[kind]?.[id]?.name || id));
+  Q.name = (kind, id) => (id == null ? 'HOME' : ({ look: Q.show.looks, overlay: Q.show.overlays, fx: Q.show.fx, rec: Q.show.recordings, group: Q.show.groups, preset: Q.show.presets }[kind]?.[id]?.name || id));
   Q.spaceState = id => Q.state?.spaces[id] || {};
 
   // Swatches may fall back to emitter brightness on fixtures without an intensity parameter.
@@ -1650,19 +1659,34 @@
   }
 
   // ---------- SETUP rail ----------
-  // The page for a rail section: rail on the left, the section's pages stacked on the right. PATCH folds the rail to
-  // short labels so the grid gets the width. Member pages mount into their own pane and draw as before.
+  // The page for a rail section: rail on the left, the section's pages stacked on the right. SHORT rail (pref, all pages) keeps the width fixed. Member pages mount into their own pane and draw as before.
+  // SHORT rail icons: fixed 24px line glyphs (static markup, no user text).
+  const RAIL_ICON = {
+    file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+    spaces: '<rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="18" height="6"/>',
+    patch: '<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z"/>',
+    triggers: '<path d="M13 2 5 14h6l-1 8 8-12h-6z"/>',
+    devices: '<rect x="3" y="5" width="18" height="12" rx="1"/><path d="M8 21h8M12 17v4"/>',
+    server: '<rect x="4" y="3" width="16" height="7"/><rect x="4" y="14" width="16" height="7"/><path d="M8 6.5h.01M8 17.5h.01"/>',
+    outputs: '<path d="M3 12h12M11 7l5 5-5 5M20 4v16"/>',
+    failover: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+    storage: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    prefs: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    tools: '<path d="M14 6a4 4 0 0 0 5 5l-9 9-3-3 9-9a4 4 0 0 0-2-2z"/>',
+  };
+  const railIcon = id => { const el = h('span', { class: 'ri', 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${RAIL_ICON[id] || ''}</svg>`; return el; };
   const sectionPages = {};
   const sectionPage = ({ scope, sec }) => {
     const [sid, , ids] = sec;
     return sectionPages[sid] ||= {
       id: `section:${sid}`,
       mount(root) {
-        const rail = h('nav', { class: `setrail${sid === 'patch' ? ' min' : ''}`, 'aria-label': 'Setup sections' }, Q.SETUP_SECTIONS[scope].map(([id, label, pids]) =>
+        const rail = h('nav', { class: `setrail${Q.railShort() ? ' min' : ''}`, 'aria-label': 'Setup sections' }, [...Q.SETUP_SECTIONS[scope].map(([id, label, pids]) =>
           h('button', { class: id === sid ? 'sel' : '', 'data-s': id, title: label, onclick: () => Q.go(pids[0]) },
-            h('span', { class: 'rl' }, label), h('span', { class: 'rs' }, label.slice(0, 2)),
-            h('span', { class: 'tabno', 'aria-hidden': 'true' }, Q.pageNumber(pids[0]) || ''))));
-        for (const b of rail.children) b.style.setProperty('--eh', SECTION_HUE[b.dataset.s]);
+            h('span', { class: 'rl' }, label), railIcon(id),
+            h('span', { class: 'tabno', 'aria-hidden': 'true' }, Q.pageNumber(pids[0]) || ''))),
+          h('button', { class: 'railtog', title: Q.railShort() ? 'FULL RAIL' : 'SHORT RAIL', 'aria-label': 'Rail size', onclick: () => Q.setRailShort(!Q.railShort()) }, Q.railShort() ? '»' : '« SHORT')]);
+        for (const b of rail.querySelectorAll('[data-s]')) b.style.setProperty('--eh', SECTION_HUE[b.dataset.s]);
         const panes = ids.map(pid => h('div', { class: 'setpane', 'data-pane': pid }));
         root.append(h('div', { class: 'setshell' }, rail, h('div', { class: 'setbody' }, panes)));
         root.firstChild.style.setProperty('--eh', SECTION_HUE[sid]);

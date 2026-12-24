@@ -58,13 +58,11 @@ fn near(a: f64, b: f64, eps: f64) {
 }
 
 #[test]
-fn effects_bus_recipes_compile() {
+fn sample_bus_effects_compile() {
     let show = load_sample();
-    assert_eq!(show.effects_bus.recipes["cyc-pulse"].kind, "pulse");
-    assert_eq!(show.effects_bus.recipes["cyc-pulse"].fx.type_, "wave");
-    assert_eq!(show.effects_bus.recipes["bg-wash"].kind, "wash");
-    assert_eq!(show.effects_bus.recipes["win-bus"].kind, "chase");
-    assert_eq!(show.effects_bus.recipes["win-bus"].fx.type_, "chase");
+    for (id, kind) in [("cyc-pulse", "pulse"), ("bg-wash", "pulse"), ("win-bus", "chase")] {
+        assert_eq!(show.effects.get(id).map(|e| e.kind()), Some(kind), "{id}");
+    }
 }
 
 #[test]
@@ -124,16 +122,18 @@ fn bus_off_releases_look_stays() {
 }
 
 #[test]
-fn bus_and_show_fx_separate_lanes() {
+fn fx_and_bus_words_share_one_list_under_the_effects_master() {
     let (clock, mut e) = day_rig();
     e.exec(&json!({ "op": "fx", "fx": "back-pulse", "on": true }));
     e.exec(&json!({ "op": "bus", "recipe": "cyc-pulse", "on": true }));
     clock.at(11_000.0);
     let st = e.status(None);
-    assert_eq!(st["interview"]["fx"][0]["fx"], "back-pulse");
-    assert_eq!(st["interview"]["bus"][0]["recipe"], "cyc-pulse");
+    for id in ["back-pulse", "cyc-pulse"] {
+        assert!(st["interview"]["fx"].as_array().unwrap().iter().any(|f| f["fx"] == id), "{id} under fx");
+        assert!(st["interview"]["bus"].as_array().unwrap().iter().any(|f| f["recipe"] == id), "{id} under bus");
+    }
     e.exec(&json!({ "op": "fxgm", "space": "interview", "level": 0 }));
-    near(val(&e, "back-l", "intensity"), 90.0, 1.0);
+    near(val(&e, "back-l", "intensity"), 70.0, 0.01);
 }
 
 #[test]
@@ -192,19 +192,10 @@ fn osc_bus_and_fxgm() {
 }
 
 #[test]
-fn bad_bus_recipe_refused() {
+fn bad_effect_refused() {
     let text = std::fs::read_to_string(sample_path()).unwrap();
     let mut raw: serde_json::Value = serde_json::from_str(&text).unwrap();
-    raw["effectsBus"] = json!({
-        "recipes": { "x": { "space": "interview", "kind": "spin", "targets": ["bg"] } }
-    });
+    raw["effects"] = json!({ "x": { "space": "interview", "generator": "spin", "targets": ["bg"] } });
     let loaded = load_show(raw);
-    assert!(
-        loaded
-            .errors
-            .iter()
-            .any(|e| e.contains("Bus recipe x: kind")),
-        "{:?}",
-        loaded.errors
-    );
+    assert!(loaded.errors.iter().any(|e| e.contains("Effect x:")), "{:?}", loaded.errors);
 }

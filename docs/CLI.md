@@ -107,6 +107,7 @@ RECORD SAFE [REPLACE] | UPDATE SAFE
 | `UPDATE` | the open look from the programmer |
 | `UPDATE!` | over a palette: change the palette without asking |
 | `RECORD FX pulse WAVE` | an intensity wave on the selection |
+| `TAKE REC 5`, `TAKE REC intro` | play a recording; `RELEASE REC [name]` lets it go (`!!` cuts) |
 | `RECORD SAFE` | the programmer as this space's work lights (WORK LIGHTS button) |
 | `UPDATE SAFE` | add the programmer to the work lights |
 
@@ -128,7 +129,7 @@ RELEASE [ALL]   (back to HOME)
 | `BACK` | undo the last TAKE |
 | `RELEASE` | release to HOME |
 
-A TAKE clears MANUAL unless the space keeps it. Effects keep running unless set ONTAKE STOP.
+A TAKE clears MANUAL unless the space keeps it. TAKE, BACK and RELEASE end every running effect over the look's fade; `!!` (`TAKE 3!!`, `BACK!!`, `RELEASE!!`) cuts them.
 
 ### Overlays and hits
 
@@ -147,6 +148,8 @@ OVERLAY name field...
 Overlay fields: PRIORITY n, LTP, HTP, IN t, OUT t, EXCLUSIVE [name], HIT [hold], RETRIGGER RESTART|IGNORE|STACK, LABEL text.
 
 ### Effects
+
+`RECORD FX` makes a PULSE (WAVE), CHASE or RANDOM. COLOUR WAVE, COLOUR PUNCH, FIRE, FLICKER, LIGHTNING and TV are made on the BUS page; from the line they take the common fields only (SPREAD, ORDER, IN, OUT, PRIORITY, DURATION, ONTAKE, EXCLUSIVE, speed, LABEL).
 
 ```
 TAKE FX name
@@ -170,7 +173,7 @@ FX name field...
 | `STOP ALL FX!!` | cut FX in every studio now |
 | `FX pulse SHAPE SQUARE SPREAD 50` | change its shape and spread |
 
-RELEASE FX / STOP FX / STOP ALL FX stop effects in the home space (OUT fade). ! cuts that space immediately (no fade). !! cuts every space. The panel STOP ALL FX button cuts the board’s space. EFFECT/EFFECTS are accepted as FX. FX fields: WAVE CHASE RANDOM, PARAM p, SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW, LOW n, HIGH n, SIZE n, RATE n, BPM n, PERIOD t, SPREAD n, ORDER, DIRECTION, FADE n, SMOOTH n, SEED n, IN t, OUT t, PRIORITY n, DURATION t, LOOP, ONTAKE STOP|KEEP, EXCLUSIVE, STEPS ..., LABEL text.
+RELEASE FX / STOP FX / STOP ALL FX stop effects in the home space (OUT fade). ! cuts that space immediately (no fade). !! cuts every space. The panel STOP ALL FX button cuts the board’s space. EFFECT/EFFECTS are accepted as FX. FX fields: WAVE CHASE RANDOM, PARAM p, SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW, LOW n, HIGH n, SIZE n, RATE n, BPM n, PERIOD t, SPREAD n, ORDER, DIRECTION, FADE n, SMOOTH n, SEED n, IN t, OUT t, PRIORITY n, DURATION t, LOOP, EXCLUSIVE, STEPS ..., LABEL text.
 
 ### Pages: TAB n, PAGE name
 

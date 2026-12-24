@@ -2,13 +2,38 @@
 
 ## Unreleased
 
+### FX editor
+- Typing in the effect name no longer drops focus to the command line.
+- Picking an option inside an edited form (SPEED unit, select lists) no longer asks DISCARD UNSAVED CHANGES.
+
+### Recordings and snapshots
+- SAVE AS RECORDING on the sACN page turns a TIMELINE or SNAPSHOT capture into a recording for one space.
+- Each has a name, number, IN and OUT, loop or play once, fade in and fade out (EDIT > RECORDINGS).
+- Play it from the RECORDINGS tab on RUN, `TAKE REC n` / `RELEASE REC`, or a deck or Companion key. A look change ends it with the look's fade; `!!` cuts it.
+- It replaces the levels of the universes it was recorded on, in its space, over whatever looks and FX are doing there.
+- On a backup pair the other copy fetches the levels and carries a playing recording through failover.
+- SNAPSHOT on RUN records what is on stage as a new look.
+
+### Effects
+- One effects section, `effects`, replaces the show file's `fx` and `effectsBus`. The old sections are ignored with a warning and left in the file.
+- New generators: COLOUR WAVE and COLOUR PUNCH. PULSE, CHASE and RANDOM carry over, and FIRE, FLICKER, LIGHTNING and TV are new; those four shape intensity and keep the fixture's colour. Each is edited on the FX page with a live graph.
+- Every look change (TAKE, BACK, RELEASE) ends every effect; `!!` cuts them. Stop-on-take and `survive` are gone.
+- RUN and the phone show one FX list; FX BUS is gone.
+- Colour waves and punches: a level per colour, and colours from saved palettes.
+- Effect library numbers keep their decimals.
+- FXGM now scales every effect, however it was started.
+- An effect stopped by a look change or RELEASE fades with the look, not over its own OUT time.
+- A counted colour punch fires again on a second key press. A trigger or kiosk key naming an old effect warns and does nothing.
+
 ### Changed
 - sACN feedback table: PRI column only shown where live sources on the universe differ in priority.
 - sACN page: CAPTURE panel moved above the slot card. IMPORT on a snapshot or STEP capture writes looks (one per cue) through the patch; preview first; units 0-255, 0-100, PCT. Unpatched addresses dropped and listed. See docs/design/capture.md.
+- Setup rail: FULL or SHORT on every page (toggle on the rail, SYSTEM > PREFS > RAIL, per browser). PATCH no longer folds it alone; SHORT shows an icon and the TAB number.
 - Setup unlock: password-manager and browser autofill blocked on PIN, name and code fields; NAME field hidden until an account exists.
 
 ### Development
 - DEV NOTES (Cargo feature `dev-tools`, off by default): NOTE button / `NOTE text` saves panel image, state and text to `.dev-notes/inbox`; `/fix-notes` works through them. LABS > DEV NOTES. See docs/DEV-NOTES.md.
+- Dockerfile: build arg `CARGO_FEATURES` (default empty). `CARGO_FEATURES=dev-tools` puts DEV NOTES in the image.
 
 ### Operator
 - Phone: SETTINGS, SHOW FILE and LABS are gone from the TOOLS menu, and setup pages do not open there (links, `PAGE` jumps, bookmarks). A phone has RUN only.

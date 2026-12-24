@@ -14,6 +14,7 @@ pub mod profile;
 pub mod show;
 pub mod fx;
 pub mod bus;
+pub mod effects;
 pub mod resolve;
 pub mod output;
 pub mod engine;
@@ -78,6 +79,7 @@ pub mod persist;
 pub mod talent;
 pub mod kiosk;
 pub mod readapi;
+pub mod demo_mode;
 pub mod demos;
 pub mod room;
 
@@ -85,8 +87,8 @@ pub use params::*;
 pub use colour::{gamut_of, native_xy, xy_for, xy_to_cct, cct_to_xy, hs_to_xy, xy_to_hs};
 pub use profile::{bicolour_split, kelvin_rgb, hsv_rgb, norm_mode, render_fixture, slot_home, Mode, Slot};
 pub use show::{load_show, load_show_file, Show, ShowLoad};
-pub use fx::{apply_fx, compile_fx, shape_at, FxDef, FxInst};
-pub use bus::{apply_bus, compile_recipe, fxgm_level, recipe_edit, BusInst, BusRecipe};
+pub use fx::{compile_fx, shape_at, FxDef, FxInst};
+pub use bus::{apply_bus, compile_recipe, fxgm_level, BusInst, BusRecipe};
 pub use resolve::{resolve, resolve_space, home_state, look_target, base_state};
 pub use output::{all_frames, space_frames};
 pub use engine::LookEngine;
@@ -102,6 +104,11 @@ mod colour_tests;
 mod fx_tests;
 #[cfg(test)]
 mod bus_tests;
+#[cfg(test)]
+mod effects_tests;
+pub mod recordings;
+#[cfg(test)]
+mod recordings_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]
