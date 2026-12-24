@@ -366,7 +366,8 @@ fn control_room_inputs_rosstalk_closure_osc() {
     let p = |k: &str| about["ports"][k].as_u64().unwrap() as u16;
 
     let mut tcp = std::net::TcpStream::connect(("127.0.0.1", p("rosstalk"))).unwrap();
-    tcp.write_all(b"TAKE day\r\nBOGUS 1\nGPI 99\n").unwrap();
+    // The last one is what EDIT > TALENT shows under TRIGGERS (RossTalk).
+    tcp.write_all(b"TAKE day\r\nBOGUS 1\nGPI 99\nCMD SPACE interview TALENT DESK_A JANE\n").unwrap();
     let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     u.send_to(b"CLOSE 77", ("127.0.0.1", p("closures"))).unwrap();
     u.send_to(&encode_osc("/qlx/overlay", &[json!("goal"), json!(1)]), ("127.0.0.1", p("osc"))).unwrap();
@@ -378,7 +379,7 @@ fn control_room_inputs_rosstalk_closure_osc() {
     for _ in 0..50 {
         std::thread::sleep(std::time::Duration::from_millis(50));
         log = s.request("GET", "/api/log", None).1.as_array().unwrap().clone();
-        if log.len() >= 9 { break; }
+        if log.len() >= 10 { break; }
     }
     let by_input = |i: &str| log.iter().find(|e| e["input"] == i).unwrap_or_else(|| panic!("no log entry {i}: {log:?}")).clone();
     assert_eq!(by_input("RossTalk \"TAKE day\"")["ok"], true);
@@ -388,6 +389,7 @@ fn control_room_inputs_rosstalk_closure_osc() {
     assert_eq!(by_input("OSC /qlx/overlay \"goal\" 1")["by"].as_str().unwrap().starts_with("osc "), true);
     assert_eq!(by_input("OSC /qlx/nope")["message"], "UNKNOWN OSC /qlx/nope");
     assert_eq!(by_input("CLI \"TAKE LOOK nope\"")["message"], "NO LOOK NOPE");
+    assert_eq!(by_input("CLI \"TALENT DESKA JANE\"")["ok"], true);
     assert_eq!(by_input("CLI \"SAFE\"")["message"], "NO SPACE NOWHERE");
     let (_, st) = s.request("GET", "/api/state", None);
     assert!(st["spaces"]["interview"]["look"].is_string() || st["spaces"].is_object());

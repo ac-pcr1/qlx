@@ -207,10 +207,10 @@
         return h('div', { class: 'taltriggers' },
           h('div', { class: 'k' }, 'TRIGGERS'),
           h('div', { class: 'taltriggrid' },
-            h('span', { class: 'dim' }, 'RossTalk'), h('span', {}, `TALENT ${pos} ${who}`),
-            h('span', { class: 'dim' }, 'Companion'), h('span', {}, `/talent/${pos.toLowerCase()}/${who.toLowerCase()}`),
+            h('span', { class: 'dim' }, 'RossTalk'), h('span', {}, `CMD SPACE ${Q.space} TALENT ${pos} ${who}`),
+            h('span', { class: 'dim' }, 'OSC'), h('span', {}, `/qlx/cmd "${Q.space}" "TALENT ${pos} ${who}"`),
             h('span', { class: 'dim' }, 'Rundown'), h('span', {}, person.rundown || '—'),
-            h('span', { class: 'dim' }, 'Clear'), h('span', {}, `TALENT ${pos} NONE`)));
+            h('span', { class: 'dim' }, 'Clear'), h('span', {}, `CMD SPACE ${Q.space} TALENT ${pos} NONE`)));
       })() : null;
 
       const delta = person && primaryPos ? (() => {
