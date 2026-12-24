@@ -993,7 +993,8 @@
     // One jump is one step back, even when it crosses a mode (the landing page of the new mode is not a stop).
     const before = { mode: Q.mode, id: Q.page };
     if (t.mode && Q.mode !== t.mode && !await Q.setMode(t.mode)) return false;
-    if (t.id) await Q.go(t.id);
+    if (t.id === 'diagnostics' && t.tab) Q.openDiagnostics(t.tab);
+    else if (t.id) await Q.go(t.id);
     else if (t.scope) Q.goScope(String(t.scope).toLowerCase());
     if (Q.mode !== before.mode || Q.page !== before.id) prevPage = before;
     return true;
