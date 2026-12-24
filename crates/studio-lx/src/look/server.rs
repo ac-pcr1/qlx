@@ -3589,6 +3589,7 @@ impl super::peer::Env for ServerEnv {
     }
     fn looks_tag(&self) -> String { doc_tag_get(&self.sh) }
     fn state_seq(&self) -> i64 { self.sh.engine.lock().unwrap().runtime.seq as i64 }
+    fn show_name(&self) -> String { self.sh.doc.lock().unwrap()["name"].as_str().unwrap_or("").to_string() }
     fn export_state(&self, with_looks: bool) -> Value {
         let tag = doc_tag_get(&self.sh);
         let runtime = self.sh.engine.lock().unwrap().state_json();

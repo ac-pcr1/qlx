@@ -6,7 +6,7 @@
 //! same levels at a lower priority). Both copies receive every RossTalk line and closure; the leader runs it, the
 //! follower holds it as pending until the leader's next answer shows the same input was run, else forwards it, and on
 //! takeover runs anything still pending. Commands sent to the follower are passed to the leader. A copy that starts
-//! never leads while the peer is leading. When both start together the newer state leads, then the lower rank. If both end up leading, the higher term wins, then the lower rank (A). The
+//! never leads while the peer is leading. When both start together the newer state of the same show leads, else the lower rank. If both end up leading, the higher term wins, then the lower rank (A). The
 //! follower takes over when the leader has not answered for `failoverMs`. Nothing hands the lead back automatically.
 //!
 //! Locks: the engine's `exec` hook runs with the engine locked, so it only touches `Queues`, `Pub` and atomics
@@ -38,6 +38,8 @@ pub trait Env: Send + Sync {
     fn on_self(&self);
     /// How new this copy's state is: the engine's change counter, kept in the state file and copied with the state.
     fn state_seq(&self) -> i64 { 0 }
+    /// The show's name. The counters of two different shows say nothing about which is newer.
+    fn show_name(&self) -> String { String::new() }
     /// The second heartbeat: is the other copy (`peer_node`, a letter) seen on the lighting network, sending
     /// sACN at the leader's priority? Lets a copy that lost the control link tell "peer dead" from "link down".
     fn wire_peer_leading(&self, _peer_node: &str) -> bool { false }
@@ -265,7 +267,8 @@ impl PairRun {
                 else if rrole.as_deref() == Some("syncing") {
                     // Both starting: the newer state leads (one copy may have been off for days), the lower letter on a tie.
                     let mine = self.env.state_seq();
-                    let theirs = resp.get("stateSeq").and_then(|s| s.as_i64()).unwrap_or(mine);
+                    let same = resp.get("show").and_then(|s| s.as_str()).map_or(true, |n| n == self.env.show_name());
+                    let theirs = resp.get("stateSeq").and_then(|s| s.as_i64()).filter(|_| same).unwrap_or(mine);
                     if mine > theirs || (mine == theirs && c.rank < peer_rank) { self.lead(c, &format!("both copies starting; {} leads", c.node)); }
                 }
             }
@@ -487,7 +490,7 @@ impl PairRun {
             }
             if body.get("role").and_then(|r| r.as_str()) == Some("leader") { self.resolve_two_leaders(&mut c, body); }
         }
-        let mut out = json!({ "station": c.station, "node": c.node, "rank": c.rank, "term": c.term, "role": role_name(self.role()), "instance": c.instance, "stateSeq": self.env.state_seq() });
+        let mut out = json!({ "station": c.station, "node": c.node, "rank": c.rank, "term": c.term, "role": role_name(self.role()), "instance": c.instance, "stateSeq": self.env.state_seq(), "show": self.env.show_name() });
         if self.role() == ROLE_LEADER {
             let keep = c.s.recent_keep_ms;
             let mut q = self.q.lock().unwrap();
@@ -935,6 +938,14 @@ mod order_tests {
         let b = start("B", false, &t2, L { sync: Box::new(move |_| Ok(a_says.clone())), apply: none(), promote: none() });
         assert!(wait(|| b.role() == ROLE_LEADER, 1000));
         b.close();
+        // another show on B, a spare used for something else: its count means nothing, A leads
+        let t4 = Arc::new(T::default());
+        let mut other = says("B", "syncing", 0);
+        other["stateSeq"] = json!(900);
+        other["show"] = json!("OLD SPARE");
+        let a = start("A", false, &t4, L { sync: Box::new(move |_| Ok(other.clone())), apply: none(), promote: none() });
+        assert!(wait(|| a.role() == ROLE_LEADER, 1000));
+        a.close();
         // the same state on both: A
         let t3 = Arc::new(T::default());
         let a = start("A", false, &t3, L { sync: Box::new(|_| Ok(says("B", "syncing", 0))), apply: none(), promote: none() });

@@ -18,7 +18,7 @@
 
 ### Failover (review fixes)
 - A stalled, slow or one-way-linked standby no longer takes over from a live leader.
-- **Both copies starting together: the newer state leads** (was always A); A on a tie.
+- **Both copies starting together: the newer state leads** (was always A); A on a tie or when the two hold different shows.
 - Commands caught by a takeover are kept, or dropped after 3 s, never run late. Show edits and OUTPUT commands on the standby are no longer lost.
 - A pair with no usable key now warns.
 

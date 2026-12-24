@@ -84,7 +84,7 @@ From the panel: SETTINGS > SYSTEM > FAILOVER > FORCE FAILOVER → A (Setup PIN, 
 1. Fire a look on A. Quit B. Quit A.
 2. Start A only. After 3 s A leads with the same look live (from `<show>.state.json`).
 
-Both started together (a power cut): the copy with the newer saved state leads, A on a tie; the other copies its show and
+Both started together (a power cut): the copy with the newer saved state leads (two copies of the same show, by name), A on a tie or when the shows differ; the other copies its show and
 state.
 
 ## 7. Eos as backup: sACN handover
