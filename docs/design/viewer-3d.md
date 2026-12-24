@@ -1,6 +1,6 @@
 # 3D viewer: scope
 
-Status: proposal. Nothing built beyond what exists today.
+Status: option A built (MODEL button, `POST /api/viewer/model`). B and C not started.
 
 ## What exists
 
@@ -33,6 +33,13 @@ Status: proposal. Nothing built beyond what exists today.
 ## Recommendation
 
 A, then C. A is days not weeks: the loader and pack format are there. C is only worth it once a second app needs 3D; the module boundary is `levels` in, `rig` + `room` in, nothing else. B after A if the studios are modelled in Vectorworks. Not D.
+
+## Option A as built
+
+- MODEL, FT or M, pick a `.glb`. The browser loads it, takes the floor rectangle, and posts the file with `rig.plan`. Server checks GLB header and length, 50 MB cap, Setup PIN. Not available in the demo.
+- Fixtures are placed from the show plan map (x, y %) over `plan`; head height from `plan.trim` or the fixture's `map.trim`. No per-fixture rig positions.
+- One model holding several studios: the rectangle is the whole model. Edit `plan` in `rig.json` per studio, or use `show`/`hide`/`clip`.
+- The old room (`room.json`, box model) is kept in `.prev/`; the room editor link hides.
 
 ## Open
 

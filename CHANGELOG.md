@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Viewer
+- MODEL on the viewer page: pick a studio `.glb` (FT or M, up to 50 MB, Setup PIN) and it becomes the room. Fixtures sit on the show's plan map over the model's floor rectangle; TRIM and AIM edits still save. Replaced files go to `.prev/`.
+- `rig.json` `plan { min [x, z], max [x, z], trim? }` sets that rectangle; edit it by hand when one model holds several studios. `POST /api/viewer/model`.
+
 ### Demo
 - Default demo show is a made-up TV station: Studio A (desk, couch, weather wall, cyc, accents), Studio B1 and B2. 57 fixtures, 4 universes, 18 looks, 17 palettes, 6 overlays, 15 FX, GPI/RossTalk/closure triggers, 3 kiosks, 6 talent.
 - Demo opens with a 3D room for all three studios in the viewer.

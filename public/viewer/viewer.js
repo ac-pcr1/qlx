@@ -115,6 +115,8 @@ const S = { show: null, space: null, pack: null, packOk: false, rig: null, packR
   beams: store.get('qlx.viewer.beams') !== '0', pools: store.get('qlx.viewer.light') !== '0', fps: 0, levelsAt: 0, model: null, sel: null, plan: null };
 
 const usePack = () => !!(S.packOk && S.mode !== 'plain' && S.packRig);
+// A dropped-in model (rig.plan): fixtures stay on the show's plan map, over the model's floor rectangle, so trim/aim edits work.
+const planned = () => usePack() && !!S.packRig?.plan;
 
 function info() {
   const placed = S.fx.size, n = S.order.length;
@@ -160,7 +162,7 @@ function buildRig() {
   setModelVisible(!!usePack() && !!S.model);
   const F = S.show.fixtures, scale = S.rig?.units === 'm' ? 3.28084 : 1, v = a => new THREE.Vector3(a[0] * scale, a[1] * scale, a[2] * scale);
   S.plan = null;
-  if (S.rig) {
+  if (S.rig && !planned()) {
     for (const id of sp.fixtures) {
       const r = S.rig.fixtures?.[id];
       if (!r?.pos) { S.unplaced++; continue; }
@@ -170,19 +172,25 @@ function buildRig() {
     }
   } else {
     // From the show: map {x, y} in % of the plan; optional map.trim (head ft) and map.aim (plan degrees).
-    const n = sp.fixtures.length, W = Math.max(40, Math.sqrt(n) * 9), D = W * 0.75;
-    S.plan = { W, D };
+    const n = sp.fixtures.length;
+    let W = Math.max(40, Math.sqrt(n) * 9), D = W * 0.75, cx = 0, cz = 0, head = TRIM - 1;
+    if (planned()) {   // the model's floor rectangle, in its own units
+      const pl = S.rig.plan, k = scale;
+      W = (pl.max[0] - pl.min[0]) * k; D = (pl.max[1] - pl.min[1]) * k; cx = (pl.max[0] + pl.min[0]) / 2 * k; cz = (pl.max[1] + pl.min[1]) / 2 * k;
+      if (typeof pl.trim === 'number') head = pl.trim * k;
+    }
+    S.plan = { W, D, cx, cz };
     const free = sp.fixtures.filter(id => !F[id]?.map), cols = Math.max(4, Math.ceil(Math.sqrt(free.length * 1.8))), rows = Math.ceil(free.length / cols);
     for (const id of sp.fixtures) {
       let m = F[id]?.map;
       if (!m) { const k = free.indexOf(id); m = { x: 6 + (88 * ((k % cols) + 0.5)) / cols, y: 8 + (84 * (Math.floor(k / cols) + 0.5)) / Math.max(rows, 1) }; }
-      const headY = typeof m.trim === 'number' && Number.isFinite(m.trim) ? m.trim : TRIM - 1;
-      const pos = new THREE.Vector3((m.x / 100 - 0.5) * W, headY, (m.y / 100 - 0.5) * D);
+      const headY = typeof m.trim === 'number' && Number.isFinite(m.trim) ? m.trim : head;
+      const pos = new THREE.Vector3((m.x / 100 - 0.5) * W + cx, headY, (m.y / 100 - 0.5) * D + cz);
       let target;
       if (typeof m.aim === 'number' && Number.isFinite(m.aim)) {
         const a = m.aim * Math.PI / 180;
         target = new THREE.Vector3(pos.x + 8 * Math.cos(a), TALENT, pos.z - 8 * Math.sin(a));
-      } else target = new THREE.Vector3(pos.x * 0.45, TALENT, pos.z * 0.45 + D * 0.08);
+      } else target = new THREE.Vector3(cx + (pos.x - cx) * 0.45, TALENT, cz + (pos.z - cz) * 0.45 + D * 0.08);
       S.fx.set(id, makeFixture(id, { pos, target, kind: kindOf(F[id]?.profile || F[id]?.label), type: F[id]?.profile || '' }));
     }
   }
@@ -351,7 +359,7 @@ addEventListener('keydown', e => {
 
 function syncEdit() {
   const el = $('#edit');
-  const plain = !usePack();
+  const plain = !usePack() || planned();
   if (!plain || !S.sel || !S.fx.has(S.sel)) { el.hidden = true; return; }
   const F = S.show.fixtures[S.sel] || {}, f = S.fx.get(S.sel), m = F.map || {};
   el.hidden = false;
@@ -367,22 +375,49 @@ async function setupKey() {
     if (w.setup) return key;
     session.set('qlx.setup', null); key = null;
   }
-  const pin = prompt('Setup PIN to save map trim/aim');
+  const pin = prompt('SETUP PIN');
   if (pin == null || pin === '') return null;
   const r = await fetch('/api/setup/unlock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }) }).then(x => x.json()).catch(e => ({ ok: false, message: e.message }));
   if (!r.ok) { $('#editsay').textContent = (r.message || 'SETUP').toUpperCase(); return null; }
   session.set('qlx.setup', r.key); return r.key;
 }
+// MODEL: drop in a studio GLB as the room. The browser reads it, takes its floor rectangle, and the server keeps it as the pack.
+let munits = store.get('qlx.viewer.munits') === 'm' ? 'm' : 'ft';
+function munitSeg() { for (const b of document.querySelectorAll('#munits button')) b.classList.toggle('sel', b.dataset.v === munits); }
+for (const b of document.querySelectorAll('#munits button')) b.onclick = () => { munits = b.dataset.v; store.set('qlx.viewer.munits', munits); munitSeg(); };
+munitSeg();
+$('#model').onclick = () => $('#modelfile').click();
+$('#modelfile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  const say = t => { $('#modelsay').textContent = t; };
+  if (file.size > 50 << 20) { say('OVER 50 MB'); return; }
+  say('READING…');
+  const buf = await file.arrayBuffer();
+  if (new TextDecoder().decode(buf.slice(0, 4)) !== 'glTF') { say('NOT A GLB'); return; }
+  let gltf;
+  try { gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); } catch (x) { say(`GLB: ${x.message || x}`.toUpperCase().slice(0, 60)); return; }
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  if (box.isEmpty()) { say('MODEL IS EMPTY'); return; }
+  const k = munits === 'm' ? 3.28084 : 1, r = n => Math.round(n * 100) / 100, h = (box.max.y - box.min.y) * k;
+  const rig = { qlxViewerPack: 1, units: munits, name: file.name.replace(/\.[^.]+$/, ''),
+    plan: { min: [r(box.min.x), r(box.min.z)], max: [r(box.max.x), r(box.max.z)], trim: r(Math.min(15, Math.max(8, h * 0.7)) / k) }, fixtures: {} };
+  const key = await setupKey(); if (!key) { say($('#editsay').textContent || 'SETUP'); return; }
+  say('SENDING…');
+  const glb = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(file); });
+  const res = await fetch('/api/viewer/model', { method: 'POST', headers: { 'content-type': 'application/json', 'x-qlx-setup': key }, body: JSON.stringify({ rig, glb }) })
+    .then(x => x.json()).catch(x => ({ ok: false, message: x.message }));
+  say(res.ok ? 'MODEL SET' : (res.message || 'FAILED').toUpperCase().slice(0, 60));
+};
 $('#savepos').onclick = async () => {
-  if (!S.sel || usePack()) return;
+  if (!S.sel || (usePack() && !planned())) return;
   const F = S.show.fixtures[S.sel]; if (!F) return;
-  const f = S.fx.get(S.sel), plan = S.plan || { W: 40, D: 30 };
+  const f = S.fx.get(S.sel), plan = S.plan || { W: 40, D: 30, cx: 0, cz: 0 };
   const trim = +$('#trim').value, aimRaw = $('#aim').value, aim = aimRaw === '' ? null : +aimRaw;
   if (!(trim > 0 && trim < 200)) { $('#editsay').textContent = 'TRIM FT'; return; }
   if (aim != null && !Number.isFinite(aim)) { $('#editsay').textContent = 'AIM °'; return; }
   const m = F.map || {};
-  const x = typeof m.x === 'number' ? m.x : (f.pos.x / plan.W + 0.5) * 100;
-  const y = typeof m.y === 'number' ? m.y : (f.pos.z / plan.D + 0.5) * 100;
+  const x = typeof m.x === 'number' ? m.x : ((f.pos.x - (plan.cx || 0)) / plan.W + 0.5) * 100;
+  const y = typeof m.y === 'number' ? m.y : ((f.pos.z - (plan.cz || 0)) / plan.D + 0.5) * 100;
   const map = { x, y, trim, ...(aim != null ? { aim } : { aim: null }) };
   const key = await setupKey(); if (!key) return;
   $('#editsay').textContent = '…';
@@ -396,7 +431,7 @@ $('#savepos').onclick = async () => {
 };
 // Live preview of trim/aim without save.
 function previewAim() {
-  if (!S.sel || usePack()) return;
+  if (!S.sel || (usePack() && !planned())) return;
   const f = S.fx.get(S.sel); if (!f) return;
   const trim = +$('#trim').value; if (trim > 0) { f.pos.y = trim; f.g.position.y = trim; }
   const aimRaw = $('#aim').value;
@@ -425,7 +460,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 12}px`; tip.hidden = false;
 });
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || usePack() || FCS.on) return;
+  if (e.button !== 0 || (usePack() && !planned()) || FCS.on) return;
   const id = pickFx(e);
   if (id == null) return;
   S.sel = id; syncEdit();
