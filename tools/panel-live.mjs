@@ -238,6 +238,15 @@ test('effect editor: another space asks about unsaved edits', async T => {
   pickOption($('#cmdspace'), 'flash1'); await sleep(200); await answer('DISCARD'); await sleep(500);
   must(QLX.space === 'flash1', 'DISCARD did not go on');
 });
+for (const [page, pickIt] of [['bus', '.busitem[data-effect="bg-wipe"]'], ['recordings', '[data-recording="r1"]']]) test(`${page} editor: typing goes on through another station's edit`, async T => {
+  await T.open('edit', page);
+  await press($(pickIt)); await sleep(200);
+  const name = () => $('.busgrid input[aria-label="name"]');
+  name().focus(); name().value = ''; await type('Slow ');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  await type('burn');
+  must(name()?.value === 'Slow burn' && !$('#cmdline').value, `NAME holds "${name()?.value}", the command line "${$('#cmdline').value}"`);
+}, { edit: d => { d.recordings = { r1: { name: 'Clip', space: 'interview', number: 1 } }; } });
 test("a half-typed field survives another station's edit", async T => {
   await T.open('edit', 'palettes');
   await press(button('HOME PALETTE', $('#palacts'))); must(await until(() => $('#phome input')), 'no home palette');

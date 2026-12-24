@@ -24,13 +24,14 @@
   };
 
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
+  let lastDoc = null;    // the page goes on with this while a changed show is fetched, so nothing being typed is taken down
   let copiedFrom = null; // the show document the draft was copied from
   let timer = null, asked = 0;
   let templates = null; // built-in templates from the server, read only
 
   const spaceId = () => Q.spaceOf()?.id;
   const bag = o => (o && typeof o === 'object' ? o : {});
-  const saved = () => bag(Q.doc?.effects);
+  const saved = () => bag((Q.doc || lastDoc)?.effects);
   const inSpace = o => Object.entries(o).filter(([id, E]) => !id.startsWith('_') && E?.space === spaceId())
     .sort(([, a], [, b]) => String(a.name || '').localeCompare(String(b.name || '')));
   const liveOf = id => Q.spaceState(spaceId()).bus?.find(o => o.recipe === id && o.run?.dir !== 'out');
@@ -38,7 +39,7 @@
   const loadDoc = async () => {
     if (loading) return;
     loading = true;
-    try { await Q.loadDoc(); } catch { Q.doc = null; } finally { loading = false; }
+    try { lastDoc = await Q.loadDoc(); } catch { Q.doc = null; } finally { loading = false; }
     sig = '';
     Q.render();
   };
@@ -402,7 +403,7 @@
     leave() { clearTimeout(timer); sig = ''; },
     render() {
       const box = $('#buspage'); if (!box) return;
-      if (!Q.doc) { if (!loading) loadDoc(); box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
+      if (!Q.doc) { if (!loading) loadDoc(); if (!box.childElementCount) box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
       if (selected && !dirty && !saved()[selected]) { selected = null; draft = null; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
       // UNDO or another station changed the show: with nothing unsaved, show what is saved now.

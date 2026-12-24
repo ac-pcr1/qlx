@@ -5,10 +5,11 @@
   const Q = window.QLX, { h, $ } = Q;
   const up = s => String(s ?? '').toUpperCase();
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
+  let lastDoc = null;    // the page goes on with this while a changed show is fetched, so nothing being typed is taken down
   let copiedFrom = null;
 
   const spaceId = () => Q.spaceOf()?.id;
-  const saved = () => (Q.doc?.recordings && typeof Q.doc.recordings === 'object' ? Q.doc.recordings : {});
+  const saved = () => { const R = (Q.doc || lastDoc)?.recordings; return R && typeof R === 'object' ? R : {}; };
   const mine = () => Object.entries(saved()).filter(([id, R]) => !id.startsWith('_') && R?.space === spaceId())
     .sort(([, a], [, b]) => (a.number ?? 1e9) - (b.number ?? 1e9) || String(a.name || '').localeCompare(String(b.name || '')));
   const playing = id => { const r = Q.spaceState(spaceId()).rec; return r && r.rec === id && !r.out ? r : null; };
@@ -16,7 +17,7 @@
   const loadDoc = async () => {
     if (loading) return;
     loading = true;
-    try { await Q.loadDoc(); } catch { Q.doc = null; } finally { loading = false; }
+    try { lastDoc = await Q.loadDoc(); } catch { Q.doc = null; } finally { loading = false; }
     sig = '';
     Q.render();
   };
@@ -109,14 +110,19 @@
     leave() { sig = ''; },
     render() {
       const box = $('#recpage'); if (!box) return;
-      if (!Q.doc) { if (!loading) loadDoc(); box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
+      if (!Q.doc) { if (!loading) loadDoc(); if (!box.childElementCount) box.replaceChildren(h('div', { class: 'dim m pad' }, 'LOADING…')); return; }
       if (selected && !saved()[selected]) { selected = null; draft = null; dirty = false; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
       // UNDO or another station changed the show: with nothing unsaved, show what is saved now.
       if (selected && !dirty && draft && copiedFrom !== Q.doc) { draft = null; sig = ''; }
       if (selected && !draft) { draft = structuredClone(saved()[selected]); copiedFrom = Q.doc; }
       const want = `${Q.show.seq}|${spaceId()}|${selected}|${!!draft}|${mine().map(([id, R]) => `${id}:${R.name}:${R.loop}:${R.number}`).join(',')}`;
-      if (want !== sig) { sig = want; box.replaceChildren(library(), editor()); }
+      if (want !== sig) {
+        sig = want;
+        const f = document.activeElement, label = f && box.contains(f) ? f.getAttribute('aria-label') : null;
+        box.replaceChildren(library(), editor());
+        if (label) box.querySelector(`.busedit [aria-label="${label}"]`)?.focus({ preventScroll: true });
+      }
       paintHead();
     },
   });
