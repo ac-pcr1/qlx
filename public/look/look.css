@@ -1381,6 +1381,23 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
   .talmore{grid-column:span 1}
 }
 
+.talentlayout.seats{grid-template-columns:clamp(200px,28%,280px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-content:stretch}
+@media(max-width:640px){ .talentlayout.seats{grid-template-columns:1fr;grid-template-rows:auto;align-content:start} }
+.talviews{margin-bottom:8px}
+.talviews button{flex:1;min-height:34px;font:700 11px var(--mono)}
+.seatrow{display:grid;gap:2px;min-height:44px;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.seatrow.sel{border-color:var(--grid);background:var(--grid-fill)}
+.seatrow .dim{font:10px var(--mono)}
+.seatname{flex:1;min-width:0;font:700 18px var(--mono);text-transform:uppercase}
+.seatroles{display:grid;gap:8px}
+.seatrole{display:grid;grid-template-columns:52px minmax(0,260px) minmax(0,1fr);gap:10px;align-items:center}
+.seatrole .lab{color:var(--dim);font:700 11px var(--mono);letter-spacing:.08em}
+.seatrole select{min-height:44px;width:100%}
+.seatrole .dim{font:11px var(--mono);overflow-wrap:anywhere}
+dialog.seatimport .seatshows{display:grid;gap:4px;max-height:40vh;overflow:auto;margin:6px 0}
+dialog.seatimport .seatshows button{min-height:44px;text-align:left;font:700 12px var(--mono)}
+@media(max-width:640px){ .seatrole{grid-template-columns:52px minmax(0,1fr)} .seatrole .dim{grid-column:2} }
+
 /* TOOLS · Redundancy test (KD-21) */
 .rdpage{max-width:1400px}
 .rd-path{display:grid;grid-template-columns:10px minmax(0,1fr) max-content;gap:8px;align-items:center;min-height:44px;padding:8px 12px;margin:10px 0;border:1px solid var(--ln);border-radius:6px;background:var(--bg);color:var(--warn);font:700 11px var(--mono)}

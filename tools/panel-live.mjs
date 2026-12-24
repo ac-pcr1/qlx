@@ -243,6 +243,71 @@ test('talent: an assigned trim is counted once', async T => {
   must(new RegExp(`→ ${Math.round(out)}\\b.* CH ${Math.round(out)}%`).test(there), `KEY L is at ${out}, the page reads ${there}`);
   must(there === free, `before the assignment ${free}, with it ${there}`);
 });
+const seats = async T => (await T.doc()).spaces.interview.talentPositions;
+const openSeats = async T => { await T.open('edit', 'talent'); await press(button('POSITIONS', $('.talviews'))); await sleep(200); must($('#seatlist'), 'no positions view'); };
+test('positions: add one, give it a role, rename and delete it', async T => {
+  await openSeats(T);
+  await press($('[data-action="new-position"]')); fill($('dialog[open] input'), 'Weather Wall'); await key('Enter'); await sleep(900);
+  const added = await until(() => $('.seatname')?.value === 'Weather Wall');
+  must(added && (await seats(T)).weather_wall, `not added: ${Object.keys(await seats(T))}`);
+  pickOption($('[aria-label="key group"]'), 'keys'); await sleep(900);
+  must((await seats(T)).weather_wall.key === 'keys', 'the KEY group was not saved');
+  must(/CH/.test($$('.seatrole')[0].innerText), `KEY shows no channels: ${$$('.seatrole')[0].innerText}`);
+  pickOption($('[aria-label="key group"]'), ''); await sleep(900);
+  must((await seats(T)).weather_wall.key === null, 'NONE did not clear KEY');
+  pickOption($('.seatname'), 'Wx'); await sleep(900);
+  must((await seats(T)).weather_wall.name === 'Wx', `not renamed: ${(await seats(T)).weather_wall.name}`);
+  await press($('[data-action="delete-position"]')); await answer('DELETE'); await sleep(900);
+  must(!(await seats(T)).weather_wall, 'not deleted');
+});
+test('positions: a seat with someone on it is not deleted', async T => {
+  await T.cmd({ op: 'talent', space: 'interview', position: 'desk_a', person: 'jane' });
+  await openSeats(T);
+  await press($('[data-seat="desk_a"]')); await press($('[data-action="delete-position"]')); await answer('DELETE'); await sleep(900);
+  must((await seats(T)).desk_a, 'the position went from under the person');
+});
+test('positions: the command line makes, renames, deletes and opens them', async T => {
+  await T.open('edit', 'programmer');
+  await QLX.line('POSITION Sofa KEY keys FILL fill'); await sleep(700);
+  must((await seats(T)).sofa?.fill === 'fill', `POSITION did not make it: ${JSON.stringify((await seats(T)).sofa)}`);
+  await QLX.line('LABEL POSITION Sofa Couch Two'); await sleep(700);
+  must((await seats(T)).sofa.name === 'Couch Two', 'LABEL POSITION did not rename it');
+  await QLX.line('DELETE POSITION Couch Two'); await sleep(700);
+  must(!(await seats(T)).sofa, 'DELETE POSITION left it');
+  await QLX.line('UNDO'); await sleep(700);
+  must((await seats(T)).sofa, 'UNDO did not bring it back');
+  await QLX.line('PAGE POSITIONS'); await sleep(700);
+  must(QLX.page === 'talent' && $('#seatlist'), `PAGE POSITIONS opened ${QLX.page}`);
+  await QLX.line('PAGE TALENT'); await sleep(700);
+  must(QLX.page === 'talent' && $('#tallist'), 'PAGE TALENT did not show the people');
+});
+// A second studio's show: the same room name, KEYS under another id, and a group this show does not have.
+const otherShow = () => ({ spaces: { interview: { name: 'Interview', talentPositions: { desk_a: { name: 'Desk A', key: 'g5', back: 'g6' }, riser: { name: 'Riser', key: 'g5' } } } },
+  groups: { g5: { name: 'Keys' }, g6: { name: 'Riser Back' } } });
+test('positions: import from a show file asks before replacing and never guesses a group', async T => {
+  await openSeats(T);
+  await press($('[data-action="import-positions"]')); await sleep(400);
+  const chooser = $('dialog[open] input'); must(chooser, 'no file chooser');
+  chooser.files = [{ text: async () => JSON.stringify(otherShow()) }];
+  pickOption(chooser, ''); await sleep(900);
+  must(/REPLACE DESK A/.test(dialog()?.innerText || ''), `no question: ${dialog()?.innerText}`);
+  await answer('NEW ONLY'); await sleep(900);
+  const at = await seats(T);
+  must(at.riser?.key === 'keys' && at.desk_a.key === 'keys' && at.desk_a.back === 'backs', `after NEW ONLY: ${JSON.stringify([at.riser, at.desk_a])}`);
+  await QLX.line('UNDO'); await sleep(700);
+  must(!(await seats(T)).riser, 'UNDO left the import');
+});
+test('positions: import from a show of the shows folder', async T => {
+  const saved = await T.post('api/show/saveas', { name: 'studio-b' }); must(saved.ok, saved.message);
+  await T.cmd({ op: 'position', space: 'interview', position: 'couch', remove: true });
+  await openSeats(T);
+  await press($('[data-action="import-positions"]')); await sleep(400);
+  await press(button('STUDIO-B', dialog())); await sleep(900);
+  await answer('NEW ONLY'); await sleep(900);
+  must((await seats(T)).couch, 'couch did not come back');
+  const r = await T.post('api/command', { cmds: [{ op: 'positionimport', space: 'interview', from: 'nope' }], by: 'other', mode: 'edit' });
+  must(!r.ok && /NO SHOW NOPE/.test(r.message), r.message);
+});
 test('recordings: SAVE from the leave question saves and leaves', async T => {
   await T.open('edit', 'recordings');
   await press($('[data-recording="r1"]')); await sleep(100);

@@ -1067,6 +1067,9 @@
       if (!prevPage) { Q.feedback('NO PREVIOUS PAGE', true); return false; }
       t = prevPage;
     }
+    // PAGE POSITIONS is a view of EDIT > TALENT, not a page of its own.
+    if (t.id === 'talent') Q.talentView = 'people';
+    if (t.id === 'positions') { Q.talentView = 'positions'; t = { ...t, id: 'talent' }; }
     // One jump is one step back, even when it crosses a mode (the landing page of the new mode is not a stop).
     const before = { mode: Q.mode, id: Q.page };
     if (t.mode && Q.mode !== t.mode && !await Q.setMode(t.mode)) return false;

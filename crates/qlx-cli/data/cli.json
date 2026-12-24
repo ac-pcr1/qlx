@@ -550,6 +550,36 @@
    "notes": "Same edit as STAGE > PLACE. 0 0 is the top left; the camera side is at the bottom. EDIT only."
   },
   {
+   "id": "position",
+   "title": "Talent positions (EDIT > TALENT > POSITIONS)",
+   "words": [
+    "POSITION",
+    "POSITIONS",
+    "IMPORT"
+   ],
+   "syntax": [
+    "POSITION name [KEY group] [FILL group] [BACK group] [SIDE group]   (NONE clears one)",
+    "LABEL POSITION name newname",
+    "DELETE POSITION name",
+    "IMPORT POSITIONS FROM show [SPACE name] [REPLACE]"
+   ],
+   "examples": [
+    [
+     "POSITION Desk A KEY keys FILL fill",
+     "a new seat, or change one"
+    ],
+    [
+     "POSITION Desk A BACK NONE",
+     "no back light on it"
+    ],
+    [
+     "IMPORT POSITIONS FROM studio-b",
+     "positions from a show of the shows folder"
+    ]
+   ],
+   "notes": "Import matches roles to groups by name; a role with no match is left empty. Console files (Eos, grandMA) hold no talent positions."
+  },
+  {
    "id": "undo",
    "title": "Undo and redo",
    "words": [
@@ -1284,6 +1314,13 @@
    "scope": null,
    "id": "labs",
    "label": "LABS"
+  },
+  {
+   "num": null,
+   "mode": "edit",
+   "scope": null,
+   "id": "positions",
+   "label": "POSITIONS"
   }
  ],
  "groups": [

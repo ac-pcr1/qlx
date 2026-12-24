@@ -33,7 +33,7 @@ const KEYWORDS: &[&str] = &["CH", "GROUP", "FIX", "THRU", "AT", "FULL", "OUT", "
     "RATE", "BPM", "PERIOD", "RESET", "SPACE", "PROGRAMMER", "MANUAL", "HELP", "DELAY", "TAG", "ARCHIVE", "UNARCHIVE", "AS", "PRIORITY", "LTP", "HTP", "IN", "EXCLUSIVE", "HIT",
     "RETRIGGER", "RESTART", "IGNORE", "STACK", "WAVE", "CHASE", "RANDOM", "PARAM", "SHAPE", "SINE", "TRIANGLE", "SQUARE", "RAMP", "SAW", "LOW", "HIGH",
     "SIZE", "SPREAD", "ORDER", "FORWARD", "REVERSE", "DIRECTION", "BOUNCE", "FADE", "SMOOTH", "SEED", "DURATION", "LOOP", "ONTAKE", "STOP", "KEEP",
-    "STEPS", "INTENSITY", "HOME", "PROFILE", "DEFAULT", "TALENT", "NONE", "PLACE", "RESTORE", "DISCARD", "STATE"];
+    "STEPS", "INTENSITY", "HOME", "PROFILE", "DEFAULT", "TALENT", "NONE", "PLACE", "RESTORE", "DISCARD", "STATE", "POSITION", "IMPORT"];
 fn known() -> &'static HashSet<String> {
     static K: OnceLock<HashSet<String>> = OnceLock::new();
     K.get_or_init(|| {
@@ -44,6 +44,13 @@ fn known() -> &'static HashSet<String> {
         for w in ["WAVE", "CHASE", "RANDOM"] { s.insert(w.into()); }
         s
     })
+}
+const ROLE_WORDS: [&str; 4] = ["KEY", "FILL", "BACK", "SIDE"];
+/// A talent position of this space, by id or name.
+fn position_id(space: &Value, r: &str) -> Option<String> {
+    let all = space["talentPositions"].as_object()?;
+    let list: Vec<(&String, &Value)> = all.iter().filter(|(k, _)| !k.starts_with('_')).collect();
+    by_name(&list, r, |(id, p)| [Some(id.as_str()), p["name"].as_str()]).map(|(id, _)| id.clone())
 }
 const FX_TYPE_WORDS: [&str; 3] = ["WAVE", "CHASE", "RANDOM"];
 fn pal_kind(k: &str) -> Option<&'static str> { match k { "CP" => Some("color"), "IP" => Some("intensity"), "PR" => Some("all"), _ => None } }
@@ -124,6 +131,18 @@ impl<'a> P<'a> {
     fn pw_is(&self, w: &str) -> bool { self.pw().as_deref() == Some(w) }
     fn next(&mut self) -> Option<String> { if self.i >= self.tokens.len() { self.past_end = true; } let t = self.tokens.get(self.i).cloned(); self.i += 1; t }
     fn end(&self) -> bool { self.i >= self.tokens.len() }
+    /// The words up to the next of `stops` (or the end), joined: a name with spaces in it. The first word is always
+    /// taken, so a group called Fill or Back can be named; quote a name with such a word later in it.
+    fn words_until(&mut self, stops: &[&str]) -> Option<String> {
+        let mut words = vec![];
+        while let Some(t) = self.peek(0) {
+            if !words.is_empty() && stops.contains(&t.to_uppercase().as_str()) { break; }
+            words.push(t.trim_matches('"').to_string());
+            self.i += 1;
+        }
+        if words.is_empty() { self.past_end |= self.end(); return None; }
+        Some(words.join(" "))
+    }
     fn rest(&self) -> String { self.tokens.get(self.i..).map(|t| t.join(" ")).unwrap_or_default() }
     fn peek1_is(&self, w: &str) -> bool { self.peek(1).map_or(false, |t| t.to_uppercase() == w) }
 
@@ -496,6 +515,49 @@ impl<'a> P<'a> {
             self.done()?;
             return Ok(self.out(vec![json!({ "op": "talent", "space": space, "position": position, "person": person })]));
         }
+        if w == "POSITION" {
+            self.next();
+            let Some(name) = self.words_until(&ROLE_WORDS) else { return fail("POSITION NEEDS A NAME") };
+            let mut cmd = json!({ "op": "position", "space": space });
+            let id = position_id(sp_obj, &name);
+            match &id { Some(id) => cmd["position"] = json!(id), None => cmd["name"] = json!(name.trim_matches('"')) }
+            if id.is_some() && self.end() { self.past_end = true; return fail(format!("POSITION {} EXISTS · SAY KEY, FILL, BACK OR SIDE", name.to_uppercase())); }
+            while !self.end() {
+                let role = self.next().unwrap_or_default().to_uppercase();
+                if !ROLE_WORDS.contains(&role.as_str()) { self.i -= 1; return fail(format!("UNRECOGNIZED {role}")); }
+                if self.pw_is("GROUP") { self.next(); }
+                let Some(r) = self.words_until(&ROLE_WORDS) else { return fail(format!("{role} NEEDS A GROUP OR NONE")) };
+                cmd[role.to_lowercase()] = if r.eq_ignore_ascii_case("NONE") { Value::Null } else {
+                    match find_in(&show["groups"], &r, true, None).or_else(|| find_in(&show["fixtures"], &r, false, Some("label"))) {
+                        Some(g) => json!(g),
+                        None => return fail(format!("NO GROUP {}", r.to_uppercase())),
+                    }
+                };
+            }
+            return Ok(self.out(vec![cmd]));
+        }
+        if w == "IMPORT" {
+            self.next();
+            if !self.pw_is("POSITIONS") { self.past_end |= self.end(); return fail("IMPORT POSITIONS FROM A SHOW"); }
+            self.next();
+            if !self.pw_is("FROM") { self.past_end |= self.end(); return fail("IMPORT POSITIONS FROM A SHOW"); }
+            self.next();
+            let Some(name) = self.words_until(&["SPACE", "REPLACE"]) else { return fail("IMPORT POSITIONS FROM WHICH SHOW") };
+            let mut cmd = json!({ "op": "positionimport", "space": space, "from": name.trim_matches('"') });
+            while !self.end() {
+                if self.pw_is("REPLACE") { self.next(); cmd["replace"] = json!(true); continue; }
+                if self.pw_is("SPACE") {
+                    self.next();
+                    let Some(other) = self.words_until(&["REPLACE"]) else { return fail("SPACE NEEDS A NAME") };
+                    cmd["fromSpace"] = json!(other);
+                    continue;
+                }
+                return fail(format!("UNRECOGNIZED {}", self.peek(0).unwrap_or("").to_uppercase()));
+            }
+            // `!` answers the REPLACE question.
+            if self.force { cmd["replace"] = json!(true); }
+            return Ok(self.out(vec![cmd]));
+        }
         if w == "HOME" {
             self.next();
             let k = self.pw().unwrap_or_default();
@@ -576,6 +638,12 @@ impl<'a> P<'a> {
         if w == "RESET" && self.peek1_is("STATE") { self.next(); self.next(); self.done()?; return Ok(self.out(vec![json!({ "op": "reset" })])); }
         if w == "DELETE" {
             self.next();
+            if self.pw_is("POSITION") {
+                self.next();
+                let Some(name) = self.words_until(&[]) else { return fail("DELETE WHICH POSITION") };
+                let Some(id) = position_id(sp_obj, &name) else { return fail(format!("NO POSITION {}", name.to_uppercase())) };
+                return Ok(self.out(vec![json!({ "op": "position", "space": space, "position": id, "remove": true })]));
+            }
             if self.pw_is("CH") {
                 self.next();
                 let open = ctx.open.as_ref();
@@ -626,6 +694,18 @@ impl<'a> P<'a> {
         if w == "UNDO" || w == "REDO" { self.next(); self.done()?; return Ok(self.out(vec![json!({ "op": w.to_lowercase() })])); }
         if w == "LABEL" {
             self.next();
+            if self.pw_is("POSITION") {
+                self.next();
+                // The longest run of words that names a position; the rest is its new name.
+                let left = self.tokens.len() - self.i.min(self.tokens.len());
+                let hit = (1..=left).rev().find_map(|n| position_id(sp_obj, &self.tokens[self.i..self.i + n].join(" ")).map(|id| (id, n)));
+                let Some((id, n)) = hit else { self.past_end |= self.end(); return fail(format!("NO POSITION {}", self.rest().to_uppercase()).trim().to_string()) };
+                self.i += n;
+                let name = self.rest();
+                self.i = self.tokens.len();
+                if name.is_empty() { self.past_end = true; return fail("LABEL NEEDS TEXT"); }
+                return Ok(self.out(vec![json!({ "op": "position", "space": space, "position": id, "name": name.trim_matches('"') })]));
+            }
             let mut o = self.object(false)?.map(|o| (o.kind, o.id));
             if o.is_none() {
                 let grp = if ctx.selection.len() == 1 && ctx.selection[0].starts_with("group:") { Some(("group".to_string(), ctx.selection[0][6..].to_string())) } else { None };
@@ -1210,6 +1290,29 @@ mod palette_tests {
             "effectsBus": { "recipes": {} } })
     }
     fn run(l: &str) -> Value { parse(l, &Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() }, &show()) }
+
+    #[test]
+    fn position_lines() {
+        let mut sh = show();
+        sh["spaces"]["main"]["talentPositions"] = json!({ "desk_a": { "name": "Desk A", "key": "keys" } });
+        let ctx = Ctx { space: "main".into(), mode: "edit".into(), ..Default::default() };
+        let cmd = |l: &str| { let r = parse(l, &ctx, &sh); assert_eq!(r["ok"], true, "{l:?} -> {}", r["message"]); r["commands"][0].clone() };
+        let m = |l: &str| parse(l, &ctx, &sh)["message"].as_str().unwrap_or("").to_string();
+        assert_eq!(cmd("POSITION Desk A FILL keys BACK NONE"), json!({ "op": "position", "space": "main", "position": "desk_a", "fill": "keys", "back": null }));
+        // A group or a position may be called by a role word; the words right after a role are its group.
+        assert_eq!(cmd("POSITION Desk A KEY keys FILL keys")["fill"], "keys");
+        assert_eq!(cmd("POSITION Back Wall KEY keys")["name"], "Back Wall");
+        assert_eq!(cmd("POSITION \"Riser Side\" KEY keys")["name"], "Riser Side");
+        assert_eq!(cmd("POSITION Weather Wall KEY GROUP 1"), json!({ "op": "position", "space": "main", "name": "Weather Wall", "key": "keys" }));
+        assert_eq!(cmd("POSITION Couch")["name"], "Couch");
+        assert_eq!(cmd("LABEL POSITION Desk A Couch")["name"], "Couch");
+        assert_eq!(cmd("DELETE POSITION desk a")["remove"], true);
+        assert_eq!(cmd("IMPORT POSITIONS FROM studio-b SPACE News!"), json!({ "op": "positionimport", "space": "main", "from": "studio-b", "fromSpace": "News", "replace": true }));
+        assert_eq!(m("POSITION Desk A"), "POSITION DESK A EXISTS · SAY KEY, FILL, BACK OR SIDE");
+        assert_eq!(m("POSITION Desk A KEY nope"), "NO GROUP NOPE");
+        assert_eq!(m("DELETE POSITION Sofa"), "NO POSITION SOFA");
+        assert_eq!(parse("POSITIONS", &ctx, &sh)["go"]["id"], "positions");
+    }
 
     #[test]
     fn palette_lines_parse() {

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### EDIT and RUN structure (workflow review)
+- EDIT > TALENT > POSITIONS: create, rename, delete and set the KEY, FILL, BACK and SIDE groups of a talent position. PAGE POSITIONS opens it.
+- IMPORT positions from a show in the shows folder or a show file. Roles match groups by name and are never guessed. Console files hold no talent positions.
+- Commands: POSITION, LABEL POSITION, DELETE POSITION, IMPORT POSITIONS FROM.
 - EDIT > PLAYBACK is now EDIT > LOOKS, with LOOKS | OVERLAYS | FX on both it and EDIT > FX. TAB 22 and PAGE PLAYBACK still work.
 - One open item. PLAYBACK, RUN > EDIT and FX open into the command bar; RECORD leaves the new look or overlay open. UPDATE names what it writes and is off when nothing is open.
 - RUN > PLAYBACK has FIND for looks, overlays, effects and recordings. What is on program, queued or running stays shown.

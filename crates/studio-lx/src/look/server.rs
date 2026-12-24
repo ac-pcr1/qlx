@@ -3029,7 +3029,7 @@ fn api_cmd(sh: &Shared, b: &Value, setup: bool) -> Value {
 }
 
 /// The show-file edits: record, update, delete, copy, move, label, fields, convert, lookchannel(s), palvalue, home, and UNDO / REDO.
-const EDIT_OPS: [&str; 16] = ["recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
+const EDIT_OPS: [&str; 18] = ["position", "positionimport", "recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
 
 fn up_(s: &str) -> String { s.to_uppercase() }
 
@@ -3193,6 +3193,22 @@ fn run_edit(
         "home" => program::home_edit(&current, cmd),
         "palvalue" => program::palette_value(&view, &current, cmd),
         "config" => program::config_edit(&current, cmd),
+        "position" => {
+            // Someone trimmed at this seat on RUN: deleting it would move the lights under them.
+            let at = cmd["position"].as_str().filter(|_| cmd["remove"] == true).and_then(|p| eng.rt_ref(&sp).and_then(|r| r.talent_assign.get(p)));
+            match at.and_then(|who| eng.show.talent.get(who)) {
+                Some(who) => Err(program::Stop { message: format!("{} IS ON IT \u{b7} CLEAR IT ON TALENT FIRST", up_(&who.name)), ask: None }),
+                None => super::positions::edit(&current, cmd),
+            }
+        }
+        // `from`: a show of the shows folder, by name. `show`: the parts of a show file the panel read.
+        "positionimport" => match cmd["from"].as_str() {
+            Some(name) => match files.lib_pick(name).and_then(|(p, _)| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                Some(src) => super::positions::import(&current, &src, cmd),
+                None => Err(program::Stop { message: format!("NO SHOW {} IN THE SHOWS FOLDER", up_(name)), ask: None }),
+            },
+            None => super::positions::import(&current, &cmd["show"], cmd),
+        },
         "lookchannel" | "lookchannels" => program::look_channel(&view, &current, cmd),
         _ => program::housekeeping(&view, &current, cmd),
     };

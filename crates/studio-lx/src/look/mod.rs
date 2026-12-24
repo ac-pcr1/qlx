@@ -78,6 +78,7 @@ pub mod runtime_json;
 pub mod httpc;
 pub mod persist;
 pub mod talent;
+pub mod positions;
 pub mod kiosk;
 pub mod readapi;
 pub mod demo_mode;

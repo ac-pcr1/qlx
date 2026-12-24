@@ -265,6 +265,23 @@ LOOK, OVERLAY and FX accept a name or number; numbers are scoped to one kind and
 
 Same edit as STAGE > PLACE. 0 0 is the top left; the camera side is at the bottom. EDIT only.
 
+### Talent positions (EDIT > TALENT > POSITIONS)
+
+```
+POSITION name [KEY group] [FILL group] [BACK group] [SIDE group]   (NONE clears one)
+LABEL POSITION name newname
+DELETE POSITION name
+IMPORT POSITIONS FROM show [SPACE name] [REPLACE]
+```
+
+| Line | Does |
+|---|---|
+| `POSITION Desk A KEY keys FILL fill` | a new seat, or change one |
+| `POSITION Desk A BACK NONE` | no back light on it |
+| `IMPORT POSITIONS FROM studio-b` | positions from a show of the shows folder |
+
+Import matches roles to groups by name; a role with no match is left empty. Console files (Eos, grandMA) hold no talent positions.
+
 ### Undo and redo
 
 ```
