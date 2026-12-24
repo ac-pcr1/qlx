@@ -1140,6 +1140,24 @@ fn survive_is_set_on_overlays_and_checked() {
 }
 
 #[test]
+fn fx_templates_are_built_in_and_compile() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let (_, body) = s.request("GET", "/api/fx/templates", None);
+    let t = body["templates"].as_object().expect("templates");
+    for id in ["colour-roll", "rainbow", "rainbow-chase", "intensity-pulse", "fire", "tv"] { assert!(t.contains_key(id), "{id}"); }
+    for (id, def) in t {
+        let mut e = def.clone();
+        e["space"] = json!("interview");
+        e["targets"] = json!(["bg-1"]);
+        let (_, r) = s.request("POST", "/api/fx/preview", Some(json!({ "effect": e })));
+        assert_eq!(r["ok"], true, "{id}: {r}");
+    }
+    let (_, doc) = s.request("GET", "/api/show", None);
+    assert!(doc["effects"].get("rainbow").is_none());
+}
+
+#[test]
 fn preview_route_reports_errors_and_changes_nothing() {
     let show = sample_copy();
     let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");

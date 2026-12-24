@@ -146,6 +146,7 @@ pub fn show_from_station(config: &Value, want: Option<&[String]>, name: Option<&
             if truthy(&t["cct"]) { mode["cct"] = t["cct"].clone(); }
             if truthy(&t["ranges"]) { mode["ranges"] = t["ranges"].clone(); }
             show["profiles"][&pid] = json!({ "name": if truthy(&t["model"]) { jstr(&t["model"]) } else { tid.clone() }, "modes": { "std": mode } });
+            super::quantum::add_modes(&mut show["profiles"][&pid]);
         }
         // closure state shared by the helpers below
         let mut dimmers = 0;

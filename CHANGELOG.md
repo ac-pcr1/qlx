@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Desktop
+- KIOSK: corner button, Ctrl+Alt+K (F11 in the app) and `QLX.exe --kiosk` put the window full screen with no frame; EXIT KIOSK is large and always visible.
+
+### Patch
+- Changing a fixture's PROFILE or MODE shows a FIT box before SAVE: overlaps (which fixture, which addresses), past 512, universe not in the space, no room.
+- NEXT FREE fills the form with the first gap that fits (same universe, then the space's others). EDIT ADDRESS and DISCARD beside it. SAVE is refused while a problem remains.
+- Parameters the new mode drops are counted against looks, overlays, presets and home; SAVE confirms.
+- ALSO field edits a fixture's extra addresses.
+- Tick several fixtures (box, Ctrl/Shift click, ALL) to reassign profile and mode together: preview of WAS / NOW / MOVED, one all-or-nothing save.
+
+### Effects
+- Built-in effect templates in every show: colour roll, rainbow, colour wave, colour punch, pulses, chases, fire, flicker, lightning, TV. Read only, not stored in the show file.
+- FX page, TEMPLATES list: pick one to open a copy in the current space, set targets, SAVE.
+
+### Recordings
+- STAGE and VIEWER show a playing recording. They drew the look under it; the DMX output was right.
+
+### Fixtures
+- Cineo Quantum Studio profiles get all 13 personalities' layouts on Eos and station import: HSIK, RGBK, with or without +/-G, 8 and 16-bit, DIM, DIM+CCT. The imported layout stays as is. Slot order other than RGBK +/-G 8-bit and the 16-bit pairing are unverified (docs/FIXTURES.md).
+
+### Recording looks
+- `RECORD LOOK` and `RECORD OVERLAY` take a name of several words or with punctuation (`RECORD LOOK Night Wash`). It was rejected as UNRECOGNIZED. The name is kept as typed; the id is a slug.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release

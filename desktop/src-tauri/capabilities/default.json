@@ -16,6 +16,8 @@
     "allow-connect-server",
     "allow-test-server",
     "allow-choose-server",
-    "allow-save-file"
+    "allow-save-file",
+    "allow-kiosk-state",
+    "allow-set-kiosk"
   ]
 }

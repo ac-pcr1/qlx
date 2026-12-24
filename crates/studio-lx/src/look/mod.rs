@@ -11,6 +11,7 @@
 pub mod params;
 pub mod colour;
 pub mod profile;
+pub mod quantum;
 pub mod show;
 pub mod fx;
 pub mod bus;

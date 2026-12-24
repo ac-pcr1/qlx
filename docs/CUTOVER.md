@@ -3,7 +3,7 @@
 Tick each box on the machine named. `[V]` = checked from the cloud (code read or CI). `[?]` = not verifiable from the
 cloud; the first run is yours. No Node + Rust mixed pair test (dropped, AC Dec 15): both copies are Rust after cutover.
 
-Machines: STUDIO = studio test PC (3x5 Stream Deck, Companion). A = failover server .140. B = its backup (172.24.121.x).
+Machines: STUDIO = studio test PC (3x5 Stream Deck, Companion). A = failover server .140. B = its backup (<B control-room IP>).
 NICs (AC Dec 15): every machine is dual-NIC. NIC 1 = control-room/facility network (panel, Companion, peer link by default). NIC 2 = the 10.x ETC lighting network, which carries sACN; addresses may change. `--iface` is always NIC 2's IP; NIC 1 may also carry sACN where needed (B studios, other external devices): set its mode per destination, not blanket OFF.
 Rollback target: `ac-pcr1/qlx-dev` main (Node look server), untouched until step 9.
 
@@ -89,7 +89,7 @@ Run sACNView on the lighting VLAN.
 Same Rust build and same show file on both. Pair key: `openssl rand -hex 16`.
 
 ```
-studio-lx --show=<show> --node=A --peer=http://172.24.121.B:8080 --pair-key=<key> --iface=<A lighting IP>   # on A (.140)
+studio-lx --show=<show> --node=A --peer=http://<B IP>:8080 --pair-key=<key> --iface=<A lighting IP>   # on A (.140)
 studio-lx --show=<show> --node=B --peer=http://<A .140>:8080       --pair-key=<key> --iface=<B lighting IP>   # on B
 ```
 
@@ -119,7 +119,7 @@ As a service: set `LX_NODE`, `LX_PEER`, `QLX_PAIR_KEY`, `LX_EXTRA=--iface=...` i
 
 ## 6. Docker deploy repointing
 
-Current: `qlx.launch.wds.io` rebuilds from GitLab main of qlx-dev (Node `Dockerfile`). New `Dockerfile` in qlx: Rust static binary, panel embedded, data in `/data` (`LX_SHOW=/data/show.qlx.json`, seeds the sample show if missing), `LX_ARGS` for flags, `LX_PORT`.
+Current: `<deploy-host>` rebuilds from GitLab main of qlx-dev (Node `Dockerfile`). New `Dockerfile` in qlx: Rust static binary, panel embedded, data in `/data` (`LX_SHOW=/data/show.qlx.json`, seeds the sample show if missing), `LX_ARGS` for flags, `LX_PORT`.
 
 - [ ] 6.1 `docker build -t qlx . && docker run --rm -p 8080:8080 -v qlx-data:/data qlx`; `/api/health` ok, healthcheck green.
 - [ ] 6.2 Copy the real show folder into the volume (2.1). Container user is uid 1000: `chown -R 1000 /data`.
@@ -127,15 +127,15 @@ Current: `qlx.launch.wds.io` rebuilds from GitLab main of qlx-dev (Node `Dockerf
 - [ ] 6.4 Setup PIN: `QLX_SETUP_PIN` is not read by the Rust code (grep found nothing). Pass `LX_ARGS=--setup-pin=...` or keep `access.json` in the volume; update the host's env accordingly. [V]
 - [ ] 6.5 `QLX_STORE` and `STUDIOSHARE_STORE_<NAME>_*` carry over unchanged: set the same variables on the host. The container restores `/data` from the bucket before start and seeds the sample (`--seed`) only if empty. Check a redeploy keeps edits against the real bucket. [?]
 - [ ] 6.6 Host networking for sACN/RossTalk/OSC as in `docker-compose.yml` (qlx-dev); copy it into qlx if the deploy uses compose. The qlx repo has none yet.
-- [ ] 6.7 GitLab: import `ac-pcr1/qlx` as a new project (gitlab.disney.com, from the PC; the cloud cannot reach it). Do NOT flip the deploy's source URL until 7.x passes. Then change the source to the new project's main.
-- [ ] 6.8 Deploy rebuild succeeds, panel loads at `qlx.launch.wds.io`, data intact. [?]
+- [ ] 6.7 GitLab: import `ac-pcr1/qlx` as a new project (<gitlab-host>, from the PC; the cloud cannot reach it). Do NOT flip the deploy's source URL until 7.x passes. Then change the source to the new project's main.
+- [ ] 6.8 Deploy rebuild succeeds, panel loads at `<deploy-host>`, data intact. [?]
 
 ## 7. GitLab sync (PC, `C:\ac-pcr1\qlx`)
 
 ```
 git clone https://github.com/ac-pcr1/qlx.git C:\ac-pcr1\qlx      # once
 cd C:\ac-pcr1\qlx
-git remote add gitlab https://gitlab.disney.com/Alan.C.Hay/qlx.git
+git remote add gitlab https://<gitlab-host>/<group>/qlx.git
 git push gitlab main --tags
 # afterwards, each time:
 git pull origin main && git push gitlab main

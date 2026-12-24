@@ -26,6 +26,7 @@
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
   let copiedFrom = null; // the show document the draft was copied from
   let timer = null, asked = 0;
+  let templates = null; // built-in templates from the server, read only
 
   const spaceId = () => Q.spaceOf()?.id;
   const bag = o => (o && typeof o === 'object' ? o : {});
@@ -247,6 +248,22 @@
     message = null;
     remount();
   }
+  async function loadTemplates() {
+    const r = await Q.call('GET', '/api/fx/templates');
+    templates = r.ok ? r.templates : {};
+    sig = '';
+    Q.render();
+  }
+  // A template opens as an unsaved effect in this space; SAVE stores the copy. Targets are set after.
+  function fromTemplate(tid) {
+    const T = templates?.[tid];
+    if (!T) return;
+    selected = freeId(tid);
+    draft = { ...structuredClone(T), space: spaceId(), targets: [] };
+    dirty = true;
+    message = null;
+    remount();
+  }
   async function duplicate() {
     if (!saved()[selected]) return;
     const id = freeId(`${selected}-copy`);
@@ -357,7 +374,13 @@
       h('div', { class: 'buslist', id: 'buslist' },
         ...mine.map(e => row(e, up(String(e[1].generator || '').replace('colour_', '')))),
         ...(mine.length ? [] : [h('div', { class: 'dim m' }, 'NONE YET')])),
-      h('button', { type: 'button', class: 'talnew', 'data-action': 'new-effect', onclick: () => Q.leaving(create) }, '+ NEW EFFECT'));
+      h('button', { type: 'button', class: 'talnew', 'data-action': 'new-effect', onclick: () => Q.leaving(create) }, '+ NEW EFFECT'),
+      h('div', { class: 'k' }, 'TEMPLATES'),
+      h('div', { class: 'buslist', id: 'fxtemplates' },
+        ...Object.entries(templates || {}).map(([tid, T]) => h('button', { type: 'button', class: 'busitem', 'data-template': tid,
+          onclick: () => Q.leaving(() => fromTemplate(tid)) },
+          h('span', { class: 'name' }, up(T.name || tid)), h('span', { class: 'tag' }, up(String(T.generator || '').replace('colour_', ''))))),
+        ...(templates ? [] : [h('div', { class: 'dim m' }, 'LOADING…')])));
   }
 
   function paintLive() {
@@ -374,6 +397,7 @@
     mount(root) {
       root.append(h('div', { class: 'buspage', id: 'buspage' }));
       sig = ''; if (!Q.doc) loadDoc();
+      if (!templates) loadTemplates();
     },
     leave() { clearTimeout(timer); sig = ''; },
     render() {

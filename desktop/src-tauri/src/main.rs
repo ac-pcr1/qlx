@@ -516,6 +516,24 @@ async fn save_file(app: AppHandle, name: String, body: String) -> Result<Option<
   Ok(Some(path.display().to_string()))
 }
 
+// KIOSK: the window full screen with no frame, and back. Window only; nothing is kept, so the next start opens
+// normally unless it is started with --kiosk (or QLX_KIOSK=1).
+fn kiosk_requested(args: &[String], env: Option<&str>) -> bool {
+  args.iter().skip(1).any(|a| a == "--kiosk") || matches!(env.map(str::trim), Some("1") | Some("true"))
+}
+
+#[tauri::command]
+fn kiosk_state(app: AppHandle) -> bool {
+  app.get_webview_window(MAIN_WINDOW).and_then(|w| w.is_fullscreen().ok()).unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_kiosk(app: AppHandle, on: bool) -> Result<bool, String> {
+  let win = app.get_webview_window(MAIN_WINDOW).ok_or("NO WINDOW")?;
+  win.set_fullscreen(on).map_err(|e| e.to_string())?;
+  Ok(on)
+}
+
 // CONNECT: check it answers like a QLX, keep it, and start again on it. "local" goes back to this PC's engine.
 #[tauri::command]
 async fn connect_server(app: AppHandle, server: String) -> Result<(), String> {
@@ -615,7 +633,7 @@ fn main() {
     .plugin(tauri_plugin_dialog::init())
     .manage(EngineState(Mutex::new(None)))
     .manage(ServerState(Mutex::new(ServerInfo { version: SHELL_VERSION, ..Default::default() })))
-    .invoke_handler(tauri::generate_handler![server_info, connect_server, test_server, choose_server, save_file])
+    .invoke_handler(tauri::generate_handler![server_info, connect_server, test_server, choose_server, save_file, kiosk_state, set_kiosk])
     .setup(|app| {
       let handle = app.handle().clone();
       let port: u16 = std::env::var("QLX_PORT")
@@ -739,6 +757,11 @@ fn main() {
         })
         .build()?;
       apply_window_guardrails(&win, first_run);
+      if kiosk_requested(&args, std::env::var("QLX_KIOSK").ok().as_deref()) {
+        if let Err(e) = win.set_fullscreen(true) {
+          eprintln!("QLX: could not enter kiosk mode: {e}");
+        }
+      }
       if !connect_page {
         win.navigate(url)?;
         if let Some(r) = &remote {
@@ -806,6 +829,15 @@ mod tests {
     assert_eq!(normalize_server("").unwrap(), None);
     assert!(normalize_server("file:///c:/x").is_err());
     assert!(normalize_server("http://").is_err());
+  }
+
+  #[test]
+  fn kiosk_flag_and_env() {
+    let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(kiosk_requested(&a(&["QLX", "--kiosk"]), None));
+    assert!(kiosk_requested(&a(&["QLX"]), Some("1")));
+    assert!(!kiosk_requested(&a(&["QLX", "--server=local"]), None));
+    assert!(!kiosk_requested(&a(&["QLX"]), Some("0")));
   }
 
   #[test]

@@ -520,6 +520,7 @@ pub fn eos_to_qlx(m: &Model, o: &Opts) -> Result<(Value, ConvReport), String> {
         if bicolour { mode["bicolour"] = json!({ "warm": 2700, "cool": 6500 }); }
         let tint_centered = tname.to_lowercase().contains("cineo_quantum");
         doc["profiles"][&pid] = json!({ "name": tname.replace('_', " ").trim(), "eos": { "type": tname, "manufacturer": t_manuf, "layout": source }, "modes": { "eos": mode } });
+        super::quantum::add_modes(&mut doc["profiles"][&pid]);
         info.insert(tname.clone(), Info { pid, source, params, bicolour, tint_centered, raw, footprint, alias, cct_pct });
     }
 

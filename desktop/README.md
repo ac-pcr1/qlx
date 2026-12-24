@@ -22,6 +22,10 @@ The local engine's show is `show.qlx.json` in the app data folder (Windows: `%AP
 first start copies `sample-show.qlx.json` (installed next to the app) there. `QLX_SHOW=<file>` runs another show. `--data=<dir>`, `QLX_DATA` or `qlx-data.txt` next to the app moves the show, `server.json` and the WebView profile to that folder (portable and shared installs).
 `QLX_PORT` changes the port. Nothing is written into the install folder, so updates and uninstall never touch shows.
 
+## Kiosk
+
+`QLX.exe --kiosk` (or `QLX_KIOSK=1`) opens full screen, no frame. In the panel: corner KIOSK button, Ctrl+Alt+K, F11. Not kept between starts. Commands `kiosk_state`, `set_kiosk` (window only).
+
 ## Network server
 
 The app can open a QLX on the network (the failover pair) instead of starting one on this PC. No engine runs here

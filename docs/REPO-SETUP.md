@@ -27,16 +27,16 @@ I cannot change GitHub or GitLab settings. These are the clicks. Status on Dec 1
 6. **Secrets** for signing: see docs/RELEASE.md. Packages: after the first tag, github.com/ac-pcr1?tab=packages > qlx >
    Package settings > Change visibility > Public if the image should be pullable without login.
 
-## GitLab: gitlab.disney.com
+## GitLab (private host)
 
 The cloud cannot reach GitLab, so you push it from your PC (C:\ac-pcr1\qlx).
 
 1. New project > **Create blank project** (not "Import": the history is fresh and tiny, `git push` is simpler). Name `qlx`, group
-   `Alan.C.Hay`, Visibility Private, **untick** "Initialize repository with a README".
+   `<group>`, Visibility Private, **untick** "Initialize repository with a README".
 2. On your PC:
    ```
    cd C:\ac-pcr1\qlx
-   git remote add gitlab https://gitlab.disney.com/Alan.C.Hay/qlx.git
+   git remote add gitlab https://<gitlab-host>/<group>/qlx.git
    git push gitlab main --tags
    ```
 3. Settings > Repository > Branch defaults > Default branch `main` (GitLab uses the first pushed branch, so this is usually
@@ -44,8 +44,8 @@ The cloud cannot reach GitLab, so you push it from your PC (C:\ac-pcr1\qlx).
 4. **Keep it in sync.** Either `git push gitlab main` after each batch of work, or pull mirroring: Settings > Repository >
    Mirroring repositories > Git repository URL `https://github.com/ac-pcr1/qlx.git` > Mirror direction **Pull** > Save. Pull
    mirroring is a Premium feature on some installs and the GitLab host must reach github.com; if the option is missing, use the push.
-5. **Repoint the deploy.** The hosted deploy (qlx.launch.wds.io) today rebuilds from GitLab `qlx-dev` main. In its Launch/deploy
-   settings change the repository from `Alan.C.Hay/qlx-dev` to `Alan.C.Hay/qlx` and keep branch `main`. The new repo's
+5. **Repoint the deploy.** The hosted deploy (<deploy-host>) today rebuilds from GitLab `qlx-dev` main. In its Launch/deploy
+   settings change the repository from `<group>/qlx-dev` to `<group>/qlx` and keep branch `main`. The new repo's
    `Dockerfile` builds the Rust binary; nothing else changes. Do this only at cutover (docs/CUTOVER.md); until then the deploy stays on qlx-dev.
    Remove any webhook or mirror that still points at qlx-dev from the old project afterwards.
 

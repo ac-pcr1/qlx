@@ -1326,10 +1326,24 @@ fn levels_message(engine: &Arc<Mutex<LookEngine>>, sub: &LevelSub, show_seq: u64
 }
 
 /// Swatches (`{i, c}`) per space, as the panel draws them. `stage` previews what the stage view shows.
-fn levels_spaces(eng: &LookEngine, spaces: &[String], stage: bool) -> Value {
+pub(super) fn levels_spaces(eng: &LookEngine, spaces: &[String], stage: bool) -> Value {
     let now = eng.now();
     let opts = ResolveOpts { preview: stage, ..ResolveOpts::default() };
-    let resolved = super::resolve::resolve(&eng.show, &eng.runtime, now, &opts);
+    let mut resolved = super::resolve::resolve(&eng.show, &eng.runtime, now, &opts);
+    // A playing recording is raw DMX, not parameters: the swatches read it back through the patch.
+    let playing = |id: &String| eng.runtime.spaces.get(id).is_some_and(|rt| rt.play.is_some() && !rt.blackout && !rt.safe && !(stage && !rt.programmer.is_empty()));
+    if spaces.iter().any(|s| eng.show.spaces.contains_key(s) && playing(s)) {
+        let frames = eng.frames();
+        for id in spaces.iter().filter(|s| eng.show.spaces.contains_key(*s) && playing(s)) {
+            let (Some(fr), Some(st)) = (frames.get(id), resolved.get_mut(id)) else { continue };
+            for fid in &eng.show.spaces[id].fixtures {
+                let f = &eng.show.fixtures[fid];
+                let Some(data) = fr.get(&f.universe) else { continue };
+                if f.mode.bicolour.is_some() { continue; }
+                st.insert(fid.clone(), super::capture_import::frame_state(&f.mode, data, f.address).unwrap_or_default());
+            }
+        }
+    }
     let mut out = Map::new();
     for id in spaces.iter().filter(|s| eng.show.spaces.contains_key(*s)) {
         out.insert(id.clone(), super::swatch::space_swatches(&eng.show.spaces[id].fixtures, resolved.get(id)));
@@ -2254,6 +2268,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             match r { Ok(m) => { v["ok"] = json!(true); v["message"] = json!(m); } Err(m) => { v["ok"] = json!(false); v["message"] = json!(m); } }
             (200, v)
         }
+        "GET /api/fx/templates" => (200, json!({ "ok": true, "templates": super::demos::fx_templates() })),
         // The effect editor's graph: compile what is on screen and sample it. Nothing is stored or sent.
         "POST /api/fx/preview" => {
             if body["effect"].to_string().len() > super::effects::MAX_EFFECT_JSON {
