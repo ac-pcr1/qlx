@@ -291,6 +291,11 @@ test('triggers: a new input with a used key does not replace it', async T => {
   must(JSON.stringify((await T.doc()).triggers.gpi[k]) === JSON.stringify(was[k]), `GPI ${k} was replaced`);
 });
 
+test('config: the work lights TEST button follows SAFE', async T => {
+  await T.open('setup', 'config'); must(await until(() => button('TEST: WORK LIGHTS')), 'no page');
+  await T.cmd({ op: 'panic', space: 'interview', on: true }); await sleep(900);
+  must(button('TEST: WORK LIGHTS OFF'), `SAFE is on and the button reads ${button('TEST: WORK LIGHTS').innerText}`);
+});
 
 // ---------- every page ----------
 const BAD = '<img src=x onerror=alert(1)>';

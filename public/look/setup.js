@@ -39,7 +39,7 @@
   };
 
   // ---------- CONFIG ----------
-  let cfgSpace = null;
+  let cfgSpace = null, cfgTick = null;
   const redrawConfig = page('config', async root => {
     {
       const doc = await Q.loadDoc();
@@ -160,7 +160,8 @@
         const r = await Q.send({ op: 'panic', space: cfgSpace, on }, { quiet: true });
         if (r.ok) paintTest(on);
       };
-      paintTest(!!Q.spaceState(cfgSpace).safe);
+      paintTest(!!Q.spaceState(sid).safe);
+      cfgTick = () => paintTest(!!Q.spaceState(sid).safe); // SAFE may change at a board or another station
       paintSafe();
       f.mot.addEventListener('change', () => Q.feedback(`SPACE DRAFT · MANUAL ON TAKE ${f.mot.value}`));
       o.strobe.addEventListener('change', () => Q.feedback(`OUTPUT DRAFT · STROBE ${o.strobe.value === 'allow' ? 'ALLOWED' : 'LOCKED'}`));
@@ -216,6 +217,8 @@
           safePanel)));
     }
   });
+
+  Q.pages.config.render = () => cfgTick?.();
 
   // ---------- TRIGGERS ----------
   const KINDS = [['gpi', 'GPI', 'GPI number'], ['rosstalk', 'ROSSTALK', 'GPI number or word'], ['closures', 'CLOSURES', 'closure input name']];
