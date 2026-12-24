@@ -41,12 +41,41 @@ pub fn fresh_show() -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("demo.qlx.json");
     std::fs::write(&file, include_str!("../../demo-show.json"))?;
+    // The 3D viewer reads `<show>.viewer`: build it from the demo room so the demo opens with a studio, not a bare grid.
+    if let Err(e) = write_room_pack(&dir.join("demo.viewer")) { eprintln!("demo room: {e}"); }
     Ok(file)
+}
+
+/// The demo room (3 studios) as a viewer pack: `room.json`, `rig.json`, `model.glb`.
+fn write_room_pack(dir: &std::path::Path) -> Result<(), String> {
+    let room: serde_json::Value = serde_json::from_str(include_str!("../../demo-room.json")).map_err(|e| e.to_string())?;
+    let show: serde_json::Value = serde_json::from_str(include_str!("../../demo-show.json")).map_err(|e| e.to_string())?;
+    let p = super::room::room_pack(&room, Some(&show)).map_err(|e| e.join("; "))?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    super::files::write_json_atomic(&dir.join("room.json"), &room)?;
+    super::files::write_json_atomic(&dir.join("rig.json"), &p.rig)?;
+    std::fs::write(dir.join("model.glb"), &p.glb).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demo_show_loads_clean_and_room_matches() {
+        let doc: serde_json::Value = serde_json::from_str(include_str!("../../demo-show.json")).unwrap();
+        let l = super::super::show::load_show(doc.clone());
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        assert_eq!(l.show.spaces.len(), 3);
+        assert!(l.show.looks.len() >= 15 && l.show.effects.len() >= 12 && l.show.presets.len() >= 10);
+        let room: serde_json::Value = serde_json::from_str(include_str!("../../demo-room.json")).unwrap();
+        let p = super::super::room::room_pack(&room, Some(&doc)).expect("room");
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        let ids: std::collections::BTreeSet<_> = p.rig["fixtures"].as_object().unwrap().keys().cloned().collect();
+        let want: std::collections::BTreeSet<_> = l.show.fixtures.keys().cloned().collect();
+        assert_eq!(ids, want);
+    }
 
     #[test]
     fn only_listed_routes_answer() {

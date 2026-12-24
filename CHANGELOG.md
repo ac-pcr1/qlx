@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Demo
+- Default demo show is a made-up TV station: Studio A (desk, couch, weather wall, cyc, accents), Studio B1 and B2. 57 fixtures, 4 universes, 18 looks, 17 palettes, 6 overlays, 15 FX, GPI/RossTalk/closure triggers, 3 kiosks, 6 talent.
+- Demo opens with a 3D room for all three studios in the viewer.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
