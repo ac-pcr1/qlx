@@ -167,7 +167,8 @@ impl PairRun {
     fn thread(self: Arc<Self>, kind: u8) {
         while !self.stop.load(Ordering::SeqCst) {
             match kind {
-                0 => { self.poll(); std::thread::sleep(Duration::from_millis(self.core.lock().unwrap().s.poll_ms as u64)); }
+                // The guard must drop before the sleep, or the pair stays locked against the other copy's calls.
+                0 => { self.poll(); let ms = self.core.lock().unwrap().s.poll_ms as u64; std::thread::sleep(Duration::from_millis(ms)); }
                 1 => { self.evaluate(); std::thread::sleep(Duration::from_millis(100)); }
                 _ => { self.pump_outbox(); std::thread::sleep(Duration::from_millis(25)); }
             }
