@@ -129,7 +129,7 @@ fn fixtures_by_space(eng: &LookEngine, targets: &[String]) -> Result<Vec<(String
 fn picture(eng: &LookEngine, sp: &str, layer: &str, now: f64) -> SpaceState {
     let mut rt = eng.rt_ref(sp).cloned().unwrap_or_default();
     if layer != "programmer" { rt.programmer.clear(); }
-    let opts = ResolveOpts { preview: true, masters: false, fx: false, bus: true };
+    let opts = ResolveOpts { preview: true, masters: false, bus: false };
     resolve_space(&eng.show, &eng.show.spaces[sp], &rt, now, &opts)
 }
 

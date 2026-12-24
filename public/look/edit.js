@@ -354,12 +354,15 @@
       ...rows.flatMap(([k, v]) => [h('span', { class: 'k' }, k), h('span', { title: v }, v)]));
   };
   // Show stored settings alongside the fixture-level channel editor.
+  // The file keeps an effect's own settings under `settings`; the facts below read them beside the rest.
+  const flatEffect = e => e && { ...e, ...e.settings, type: String(e.generator || '').replace(/_/g, ' ') };
+
   function libraryFacts(kind, raw) {
     if (!raw) return factRows([]);
     const rate = raw.bpm != null ? `${sayNum(raw.bpm)} BPM` : raw.period != null ? `${sayNum(raw.period)}s` : raw.rate != null ? `${sayNum(raw.rate)} HZ` : null;
     return kind === 'fx'
       ? factRows([
-        ['TYPE', U(raw.type || 'WAVE')],
+        ['TYPE', U(raw.type || 'pulse')],
         ['ON', (raw.targets || []).map(targetName).join(' · ')],
         ['PARAMETER', raw.param ? (PARAM_SAY[raw.param] || U(raw.param)) : null],
         ['SHAPE', raw.shape ? U(raw.shape) : null],
@@ -373,7 +376,6 @@
         ['IN', raw.in != null ? `${sayNum(raw.in)}s` : null],
         ['OUT', raw.out != null ? `${sayNum(raw.out)}s` : null],
         ['RUNS', raw.duration != null ? `${sayNum(raw.duration)}s` : 'LOOPS'],
-        ['TAKE', raw.survive ? 'SURVIVES LOOK CHANGE' : raw.stopOnTake ? 'STOPS' : null],
         ['EXCLUSIVE', raw.exclusive ? U(raw.exclusive) : null],
         ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
       ])
@@ -651,7 +653,7 @@
         return;
       }
       if (detail.seq !== seq) return; // the show event will refresh the editor with the matching revision
-      const itemRef = ref(o), actions = menu(id, o).slice(1), raw = doc?.[sect]?.[id];
+      const itemRef = ref(o), actions = menu(id, o).slice(1), raw = kind === 'fx' ? flatEffect(doc?.effects?.[id]) : doc?.[sect]?.[id];
       const fields = h('input', { class: 'm', 'aria-label': 'Additional item fields', placeholder: FIELD_HINT[kind] });
       const number = channelNumber('Item number', o.number, { min: 0, max: Number.MAX_SAFE_INTEGER });
       const message = h('p', { class: 'lib-message m', role: 'status' });

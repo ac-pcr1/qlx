@@ -25,6 +25,20 @@ Only universes with a live source are recorded. This box's own output is left ou
 - TOOLS > LABS: CAPTURES list with download (JSON) and delete.
 - API: `GET /api/capture[?id=]`, `POST /api/capture { op, ... }`. Operator role.
 
+## Recordings (2026-12-22)
+A TIMELINE or SNAPSHOT capture can be kept as a recording and run like a look. Design:
+`docs/superpowers/specs/2026-12-22-recordings-design.md`. STEP captures stay with the LABS player.
+
+- SAVE AS RECORDING copies the levels to `<show>.recordings/<id>.json` and adds the settings to the show under `recordings`.
+  Deleting the capture afterwards does not touch the recording.
+- Settings: name, number, space, `in`, `out` (seconds), `loop`, `fadeIn`, `fadeOut`.
+- Playing: it replaces every recorded universe the space uses, unpatched channels included. One per space. A second
+  one crossfades over its own fade in. Play once releases itself at OUT; a snapshot holds.
+- TAKE, BACK and RELEASE end it with the look's fade (`!!` cuts). BLACKOUT and WORK LIGHTS win over it.
+- Pair: the play position travels with the runtime state, and the other copy asks the leader for level files it does
+  not have (`POST /api/peer/recording`).
+- SNAPSHOT (a look from STAGE) is made from looks, programmer and manual levels. A playing recording is not in it.
+
 ## Cue-list player (LABS, `look/player.rs`)
 qlx has no cue-list/tracking engine (the Node one was not ported) and looks are fixture-parameter based, so the player is
 raw and separate from the look engine.
@@ -39,7 +53,7 @@ A/B pair expecting failover to carry it. Not a tracking list: each cue is a full
 Migrating to the full app later means converting raw cues to looks through the patch (needs fixture mapping).
 
 ## Not built
-- CLI words (CAPTURE ...): the parser lives in qlx-cli and the WASM build; not touched in this cut.
+- CLI words for capturing (CAPTURE ...; playing a recording is `TAKE REC`): the parser lives in qlx-cli and the WASM build; not touched in this cut.
 - Art-Net input and mapping to fixtures.
 - Player: no loop, no per-cue fade or follow, no peer sync, not shown in the viewer.
 - Never run against a real console or playback system; tested with unit tests and a hand-made packet feed only.

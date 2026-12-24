@@ -329,13 +329,15 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .board .sub button.hit{border-style:dashed}
 .board .overlay-controls{--layer-color:#e3ca72}
 .board .fx-controls{--layer-color:#c5aafb}
-.board .sub:is(.overlay-controls,.fx-controls) .k{color:var(--layer-color)}
+.board .rec-controls{--layer-color:#8fc7ff}
+.board .sub:is(.overlay-controls,.fx-controls,.rec-controls) .k{color:var(--layer-color)}
 .board .sub:is(.overlay-controls,.fx-controls) .k .n:not(:empty){color:var(--tx);font-weight:700}
 .board .sub .run-layer{color:var(--layer-color);border-color:color-mix(in srgb,var(--layer-color) 45%,var(--ln));background:color-mix(in srgb,var(--layer-color) 6%,var(--p2))}
 .board .sub .run-layer:hover{border-color:var(--layer-color);background:color-mix(in srgb,var(--layer-color) 12%,var(--p2))}
 /* Active overlay / FX: thicker rail + fuller fill so live layers read at a glance. */
 .board .sub .run-layer.on{box-shadow:inset 4px 0 var(--layer-color);background:color-mix(in srgb,var(--layer-color) 28%,var(--p2));border-color:var(--layer-color);color:#f4edff}
 .board .overlay-controls .run-layer.on{color:#fff6d6}
+.board .rec-controls .run-layer.on{color:#eef6ff}
 /* FX running: keep the purple family, add a quiet LIVE mark — no flash. */
 .board .fx-controls .run-layer.on{background:color-mix(in srgb,var(--layer-color) 34%,var(--p2));box-shadow:inset 5px 0 var(--layer-color),inset 0 0 0 1px color-mix(in srgb,var(--layer-color) 55%,transparent)}
 .board .fx-controls .run-layer.on .fx-name::after{content:' · LIVE';font:700 9px/1.2 var(--mono);letter-spacing:.08em;color:color-mix(in srgb,var(--layer-color) 75%,#fff);margin-left:4px}
@@ -1540,6 +1542,7 @@ html[data-cmdpanel=on] #cmdpanel{grid-auto-rows:1.5714rem;font-size:.7857rem}
 .layer-tab.ov-tab,.play-layers[data-tab="ov"]{--layer-color:#e3ca72}
 .layer-tab.fx-tab,.play-layers[data-tab="fx"]{--layer-color:#c5aafb}
 .layer-tab.bus-tab,.play-layers[data-tab="bus"]{--layer-color:#5fd4c8}
+.layer-tab.rec-tab,.play-layers[data-tab="rec"]{--layer-color:#8fc7ff}
 .play-layers[data-tab] .layer-tabs{border-bottom-color:var(--layer-color)}
 .layer-tab:hover{color:var(--tx);border-color:var(--ln2) var(--ln2) transparent}
 .layer-tab.sel,.layer-tab.sel:hover{color:var(--layer-color);border-color:var(--layer-color);border-width:calc(2px * var(--ui-scale,1)) 1px 0;background:var(--p1);box-shadow:0 1px 0 var(--p1)}
@@ -1759,3 +1762,28 @@ button.killout.killed{color:#fff;border:2px solid var(--air);background:var(--ai
 tr.guarded:not(.unsaved) td.acts > button.on{visibility:hidden}
 tr.guarded:not(.unsaved):not(:focus-within):not(:hover) td.acts > button.more{visibility:hidden}
 tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
+
+/* EDIT · FX: the effect graph and its colour list */
+.fxgraphbox{margin:0 0 12px}
+.fxgraph{display:block;width:100%;height:auto;max-height:46vh;background:var(--p2);border:1px solid var(--ln);border-radius:6px;padding:4px}
+.fxgraph .fxplot{fill:var(--p1);stroke:var(--ln);stroke-width:1}
+.fxgraph .fxgrid{stroke:var(--ln);stroke-dasharray:3 4}
+.fxgraph .fxline{fill:none;stroke:var(--layer-color,#5fd4c8);stroke-width:2;vector-effect:non-scaling-stroke}
+.fxgraph .fxmarker{stroke:currentColor;stroke-width:1.5;opacity:.7}
+.fxgraph .fxlabel,.fxgraph .fxaxis{fill:currentColor;font:600 10px var(--mono);opacity:.7}
+.fxcolours{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fxcolour{display:inline-flex;gap:3px;align-items:center}
+.fxnum{width:5rem}
+.fxspeed{display:grid;gap:4px}
+
+/* Nine generators: wrap onto more lines rather than under the next field. */
+.busfield:has(#fxgenerator){grid-column:1/-1}
+#fxgenerator{flex-wrap:wrap}
+
+/* One colour a line: swatch or palette, level, order. */
+.fxcolours .fxcolour{width:100%}
+.fxcolour input[type=range]{flex:1;min-width:80px}
+.fxcolour select{width:auto}
+.busgrid>:has(>.fxcolours){grid-column:1/-1}
+.fxcolours .fxcolour{max-width:640px}
+.fxcolour input[type=number]{width:72px;flex:none}
