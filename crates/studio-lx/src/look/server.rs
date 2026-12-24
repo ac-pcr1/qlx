@@ -1045,8 +1045,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         if seq != last_seq || now - last_state_at >= 500.0 {
             last_seq = seq;
             last_state_at = now;
-            let look = api_look(sh);
-            sh.hub.broadcast_all(&json!({ "type": "state", "state": look["state"] }));
+            sh.hub.broadcast_all(&json!({ "type": "state", "state": look_state(sh) }));
         }
         // trigger log entries since last pass
         {
@@ -2684,6 +2683,15 @@ fn outputs_view_json(sh: &Shared, show_kind: &str) -> Value {
     v["pairOffset"] = json!(pair_offset);
     v["backupOffset"] = json!(backup_offset);
     v
+}
+
+/// `state` of `/api/look` alone, for the push twice a second: the show summary takes far longer to build, and the output
+/// waits for the engine meanwhile.
+fn look_state(sh: &Shared) -> Value {
+    let out = out_info(sh); // before the engine lock: out_info locks the engine too
+    let eng = sh.engine.lock().unwrap();
+    let seq = *sh.show_seq.lock().unwrap();
+    super::summary::runtime_state(&eng, seq, &sh.files.save_info(), &out)
 }
 
 fn api_look(sh: &Shared) -> Value {

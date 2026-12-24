@@ -279,6 +279,26 @@ fn websocket_hello_levels_state_and_events() {
     s.close();
 }
 
+/// The state push builds the state only, not the show summary beside it (which reads the show document and holds the
+/// engine the output needs), and sends the same as `/api/look` has under `state`.
+#[test]
+fn a_state_push_leaves_the_show_alone() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "fire", "look": "day", "fade": 0 } })));
+    let mut ws = Ws::open(s.port);
+    ws.until("state");
+    std::thread::sleep(Duration::from_millis(1200)); // the state file and the pushes settle
+    let look = s.request("GET", "/api/look", None).1["state"].clone();
+    let held = s.doc.lock().unwrap();
+    let t = Instant::now();
+    let mut last = serde_json::Value::Null;
+    while t.elapsed() < Duration::from_millis(1500) { last = ws.until("state")["state"].clone(); }
+    drop(held);
+    assert_eq!(last, look);
+    s.close();
+}
+
 #[test]
 fn setup_pin_and_tablet_defaults() {
     let show = sample_copy();
