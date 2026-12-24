@@ -962,9 +962,7 @@ fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             let hz = e.show.output.rate_hz;
             let mut f = e.frames();
             // LABS player: its raw universes replace the engine's for the universes the show owns.
-            for (u, data) in sh.player.frames(crate::util::now_ms()) {
-                for sp in f.values_mut() { if let Some(x) = sp.get_mut(&u) { *x = data.to_vec(); } }
-            }
+            super::player::play_over(&e.show, &e.runtime, &sh.player.frames(crate::util::now_ms()), &mut f);
             (std::time::Duration::from_secs_f64(1.0 / if hz.is_finite() && hz >= 1.0 { hz } else { 40.0 }), f)
         }));
         if let Ok((p, f)) = drawn { period = p; frames = f; }

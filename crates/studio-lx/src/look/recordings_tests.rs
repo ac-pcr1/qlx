@@ -166,6 +166,41 @@ fn blackout_and_work_lights_win_and_gm_dims_intensity_only() {
     assert_ne!(out(&e, u)[0], 10);
 }
 
+/// The sample show with a strobe slot on the space's first fixture, and where that slot is.
+fn strobe_rig(allow: bool) -> (LookEngine, u16, usize) {
+    let mut d = doc(json!({ "intro": rec(json!({})) }));
+    let probe = load_show(d.clone()).show;
+    let id = probe.spaces["interview"].fixtures[0].clone();
+    let (p, m) = (d["fixtures"][&id]["profile"].as_str().unwrap().to_string(), d["fixtures"][&id]["mode"].as_str().unwrap().to_string());
+    d["profiles"]["strobing"] = json!({ "modes": { "m": { "slots": [{ "param": "strobe", "ch": 1 }] } } });
+    assert!(p != "strobing" && !m.is_empty());
+    let u = probe.fixtures[&id].universe;
+    d["fixtures"]["zz-strobe"] = json!({ "space": "interview", "profile": "strobing", "mode": "m", "universe": u, "address": 500 });
+    if allow { d["output"]["strobe"] = json!("allow"); }
+    let l = load_show(d);
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    let mut e = LookEngine::with_now(l.show, Box::new(|| 1_000_000.0));
+    e.recordings.put("intro", Data::from_capture(&timeline(u)).unwrap());
+    play(&mut e, "intro");
+    (e, u, 499)
+}
+
+#[test]
+fn a_recording_cannot_strobe_while_strobe_is_locked() {
+    let (e, u, i) = strobe_rig(false);
+    let f = out(&e, u);
+    assert_eq!((f[i], f[i + 1]), (0, 10), "the strobe slot stays open, the rest plays");
+    // the LABS player goes through the same gate
+    let mut frames = e.frames();
+    let own = frames["interview"][&u][i];
+    super::player::play_over(&e.show, &e.runtime, &[(u, [200u8; 512])].into(), &mut frames);
+    assert_eq!((frames["interview"][&u][i], frames["interview"][&u][i + 1]), (own, 200));
+    let (mut e, u, i) = strobe_rig(true);
+    assert_eq!(out(&e, u)[i], 10);
+    e.exec(&json!({ "op": "panic", "space": "interview", "on": true }));
+    assert_eq!(out(&e, u)[i], 0);
+}
+
 #[test]
 fn a_copy_of_the_running_state_draws_the_same_frame() {
     let (rig, mut a, u) = rig(json!({ "intro": rec(json!({ "loop": true })) }));

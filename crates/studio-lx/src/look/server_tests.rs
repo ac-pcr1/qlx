@@ -1119,6 +1119,29 @@ fn a_panic_with_the_engine_locked_does_not_stop_the_output() {
 }
 
 #[test]
+fn safe_wins_over_the_labs_player() {
+    let show = sample_copy();
+    let full = crate::util::b64_encode(&[200u8; 512]);
+    fs::write(show.parent().unwrap().join("show.captures.json"), json!({ "captures": [{ "id": "c1", "name": "C", "mode": "snapshot", "open": false, "cues": [{ "n": 1, "levels": { "6": full } }] }] }).to_string()).unwrap();
+    let (s, rx) = sending(&show);
+    let under = listen(&rx, 6, 300).0.unwrap();
+    let (_, r) = s.request("POST", "/api/player", Some(json!({ "op": "load", "id": "c1" })));
+    assert_eq!(r["ok"], true, "{r}");
+    s.request("POST", "/api/player", Some(json!({ "op": "go" })));
+    listen(&rx, 6, 100);
+    assert_eq!(listen(&rx, 6, 200).0.unwrap(), vec![200u8; 512]);
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "panic", "space": "all", "on": true } })));
+    listen(&rx, 6, 100);
+    let safe = listen(&rx, 6, 200).0.unwrap();
+    assert_ne!(safe, vec![200u8; 512], "SAFE takes the universe back");
+    assert_eq!(safe[99], 255, "work light on");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "panic", "space": "all", "on": false } })));
+    listen(&rx, 6, 100);
+    assert_eq!(listen(&rx, 6, 200).0.unwrap(), vec![200u8; 512]);
+    assert_eq!(under[99], 0);
+}
+
+#[test]
 fn output_command_needs_pin_asks_then_kills_and_releases() {
     let show = sample_copy();
     let mut o = LookServerOpts::for_tests(&show);
