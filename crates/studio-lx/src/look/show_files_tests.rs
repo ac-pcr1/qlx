@@ -29,6 +29,23 @@ fn an_eos_csv_with_huge_ranges_does_not_hang_or_fill_memory() {
 }
 
 #[test]
+fn a_grandma3_default_with_an_accent_is_read() {
+    let x = "<GMA3><FixtureType Name=\"P\"><DMXModes><DMXMode Name=\"m\"><DMXChannels><DMXChannel Coarse=\"1\" Default=\"0\u{2615}\"><LogicalChannel Attribute=\"Dimmer\"/></DMXChannel></DMXChannels></DMXMode></DMXModes></FixtureType></GMA3>";
+    assert!(import("m.xml", x).expect("no panic").is_ok());
+}
+
+#[test]
+fn a_packed_grandma_file_unpacks_to_a_limit() {
+    // 300 MB of spaces in about 300 KB
+    let z = miniz_oxide::deflate::compress_to_vec(&vec![b' '; 300 << 20], 1);
+    let mut f = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0];
+    f.extend(z);
+    f.extend([0u8; 8]);
+    let packed = f.len();
+    assert_eq!(answers(move || super::ma_xml::unwrap_ma_buffer(&f).map(|b| b.len())).expect("no panic"), Ok(packed), "left packed, so it is refused as unknown");
+}
+
+#[test]
 fn deeply_nested_xml_does_not_overflow_the_stack() {
     // An abort here takes the whole test run down, as it did the controller.
     let x = format!("<MA>{}", "<a>".repeat(400_000));
