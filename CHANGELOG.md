@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### EDIT and RUN structure (workflow review)
+- One open item. PLAYBACK, RUN > EDIT and FX open into the command bar; RECORD leaves the new look or overlay open. UPDATE names what it writes and is off when nothing is open.
+- Level, colour, programmer, RECORD and UPDATE now sit beside the selection on STAGE and GROUPS as well as PROGRAMMER (HIDE folds them away). RUN STAGE is unchanged.
+- FX has one home, EDIT > FX. The FX tab on EDIT > PLAYBACK is gone; FIND, numbers, copy, label, delete, MORE FIELDS and SIZE moved over.
+- EDIT > PLAYBACK RE-RECORD saves. It was always refused.
+- Another station's edit no longer rebuilds the screen under you: the look editor and lists keep focus, typed text and page.
+- TALENT counts a talent trim once. RUN boards stay current after a GM or FXGM move.
+- The live state is sent without building the show summary each time.
+
 ### EDIT layout (design pass)
 - PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.
 - PALETTES: PREVIEW TO STAGE, UPDATE, LABEL and DELETE are on the palette's detail panel.
