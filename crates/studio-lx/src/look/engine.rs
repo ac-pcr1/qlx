@@ -54,6 +54,49 @@ pub(super) fn ok_ignored(message: impl Into<String>) -> ExecResult {
     }
 }
 
+/// What is up stays up where it still exists in `show`; what names something that is gone is dropped.
+fn fit_runtime(show: &Show, runtime: &mut Runtime, now: f64) {
+    for id in show.spaces.keys() {
+        runtime.spaces.entry(id.clone()).or_insert_with(blank_space);
+    }
+    runtime.spaces.retain(|id, _| show.spaces.contains_key(id));
+    for (sid, rt) in runtime.spaces.iter_mut() {
+        if let Some(b) = rt.base.as_mut() {
+            if b.look.as_ref().map_or(false, |l| !show.looks.contains_key(l)) {
+                b.look = None;
+            }
+        }
+        if let Some(Some(l)) = rt.prev.clone() {
+            if !show.looks.contains_key(&l) {
+                rt.prev = None;
+            }
+        }
+        rt.overlays.retain(|i| show.overlays.contains_key(&i.overlay));
+        rt.bus.retain(|i| show.effects.get(&i.recipe).map_or(false, |d| &d.space == sid));
+        // A saved speed reaches a running effect from where it is now; a RATE FX override keeps its own.
+        for i in rt.bus.iter_mut() {
+            let Some(def) = show.effects.get(&i.recipe) else { continue };
+            let hz = bus_rate_hz(def, i.rate.as_ref());
+            if (hz - i.anchor.hz).abs() > 1e-12 {
+                i.anchor = bus_reanchor(i, now, hz);
+            }
+        }
+        let ok = |e: &super::resolve::LayerEntry| {
+            show.fixtures.get(&e.f).map_or(false, |f| f.params.contains(&e.p))
+                && match &e.v {
+                    super::show::EntryVal::Num(_) => true,
+                    super::show::EntryVal::Preset(p) => show.presets.get(p).map_or(false, |p| p.values.get(&e.f).map_or(false, |v| v.contains_key(&e.p))),
+                }
+        };
+        rt.manual.retain(|e| ok(e));
+        rt.programmer.retain(|e| ok(e));
+        rt.parked.retain(|e| ok(e));
+    }
+}
+
+/// DMX per space per universe.
+pub type Frames = HashMap<String, HashMap<u16, Vec<u8>>>;
+
 fn blank_space() -> SpaceRuntime {
     SpaceRuntime::default()
 }
@@ -309,44 +352,26 @@ impl LookEngine {
     pub fn set_show(&mut self, show: Show) {
         let now = self.now();
         self.show = show;
-        for id in self.show.spaces.keys() {
-            self.runtime.spaces.entry(id.clone()).or_insert_with(blank_space);
-        }
-        let show = &self.show;
-        self.runtime.spaces.retain(|id, _| show.spaces.contains_key(id));
-        for (sid, rt) in self.runtime.spaces.iter_mut() {
-            if let Some(b) = rt.base.as_mut() {
-                if b.look.as_ref().map_or(false, |l| !show.looks.contains_key(l)) {
-                    b.look = None;
-                }
-            }
-            if let Some(Some(l)) = rt.prev.clone() {
-                if !show.looks.contains_key(&l) {
-                    rt.prev = None;
-                }
-            }
-            rt.overlays.retain(|i| show.overlays.contains_key(&i.overlay));
-            rt.bus.retain(|i| show.effects.get(&i.recipe).map_or(false, |d| &d.space == sid));
-            // A saved speed reaches a running effect from where it is now; a RATE FX override keeps its own.
-            for i in rt.bus.iter_mut() {
-                let Some(def) = show.effects.get(&i.recipe) else { continue };
-                let hz = bus_rate_hz(def, i.rate.as_ref());
-                if (hz - i.anchor.hz).abs() > 1e-12 {
-                    i.anchor = bus_reanchor(i, now, hz);
-                }
-            }
-            let ok = |e: &super::resolve::LayerEntry| {
-                show.fixtures.get(&e.f).map_or(false, |f| f.params.contains(&e.p))
-                    && match &e.v {
-                        super::show::EntryVal::Num(_) => true,
-                        super::show::EntryVal::Preset(p) => show.presets.get(p).map_or(false, |p| p.values.get(&e.f).map_or(false, |v| v.contains_key(&e.p))),
-                    }
-            };
-            rt.manual.retain(|e| ok(e));
-            rt.programmer.retain(|e| ok(e));
-            rt.parked.retain(|e| ok(e));
-        }
+        fit_runtime(&self.show, &mut self.runtime, now);
         self.runtime.seq += 1;
+    }
+
+    /// The frames now, and as they would be with `show` swapped in. Nothing here changes.
+    pub fn frames_compare(&self, show: &Show) -> (Frames, Frames) {
+        let now = self.now();
+        let mut next = self.runtime.clone();
+        fit_runtime(show, &mut next, now);
+        (self.frames_of(&self.show, &self.runtime, now), self.frames_of(show, &next, now))
+    }
+
+    fn frames_of(&self, show: &Show, runtime: &Runtime, now: f64) -> Frames {
+        let mut frames = all_frames(show, &resolve(show, runtime, now, &ResolveOpts::default()));
+        for (id, rt) in &runtime.spaces {
+            if let Some(f) = frames.get_mut(id) {
+                super::recordings::play_over(show, &self.recordings, id, rt, f, now);
+            }
+        }
+        frames
     }
 
     pub fn now(&self) -> f64 {
@@ -378,15 +403,8 @@ impl LookEngine {
         resolve_space(&self.show, sp_, &rt, self.now(), &ResolveOpts::default())
     }
 
-    pub fn frames(&self) -> HashMap<String, HashMap<u16, Vec<u8>>> {
-        let now = self.now();
-        let mut frames = all_frames(&self.show, &self.resolved(Some(now)));
-        for (id, rt) in &self.runtime.spaces {
-            if let Some(f) = frames.get_mut(id) {
-                super::recordings::play_over(&self.show, &self.recordings, id, rt, f, now);
-            }
-        }
-        frames
+    pub fn frames(&self) -> Frames {
+        self.frames_of(&self.show, &self.runtime, self.now())
     }
 
     pub fn tick(&mut self, now: Option<f64>) -> bool {

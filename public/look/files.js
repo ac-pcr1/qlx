@@ -4,7 +4,7 @@
 //   BROWSER       file dialog where the browser has one (the browser gives a name, never a path);
 //                 else the browser's download: where it lands is the browser's setting, not known here.
 // Result line (Q.feedback): <WHAT> · SAVED <full path> | SAVED <name> (BROWSER: NO PATH) | DOWNLOAD STARTED <name> | CANCELLED | NOT SAVED <why>.
-// Command line (same actions as the buttons): SAVE, SAVE AS, EXPORT, OPEN SHOW, IMPORT.
+// Command line (same actions as the buttons): SAVE, SAVE AS, EXPORT, OPEN SHOW, IMPORT, RESTORE … FROM (part.js).
 (() => {
   const Q = window.QLX;
   const U = s => String(s ?? '').toUpperCase();
@@ -83,6 +83,9 @@
   // Command line: the same actions as the buttons. Returns a result like /api/cmd, or null when the line is not one.
   const click = async sel => { for (let i = 0; i < 20 && !document.querySelector(sel); i++) await new Promise(r => setTimeout(r, 50)); const b = document.querySelector(sel); if (b) b.click(); return !!b; };
   async function line(text) {
+    // RESTORE … FROM, APPLY, CANCEL: part.js (restore by part)
+    const part = await Q.part?.line(text);
+    if (part) return part;
     const w = String(text || '').trim().toUpperCase().replace(/\s+/g, ' ');
     if (w === 'SAVE') { await Q.saveShow(); return { ok: true, echo: 'SAVE' }; }
     if (w === 'SAVE AS') { Q.saveShowAs(); return { ok: true, echo: 'SAVE AS' }; }

@@ -41,6 +41,8 @@ async function showFor() {
 // { state: 'empty' | 'ok' | 'incomplete' | 'error', message, echo, at, confirm }.
 Q.check = line => {
   if (!String(line).trim()) return { state: 'empty' };
+  const local = Q.part?.check(line); // RESTORE … FROM, APPLY, CANCEL are the panel's own (part.js)
+  if (local) return local;
   if (!compiled || compiledSeq !== Q.show?.seq) { showFor(); if (!compiled) return { state: 'unknown' }; }
   const ctx = { space: Q.bar?.space || Q.space, mode: Q.mode === 'run' ? 'run' : 'edit', ui: Q.mode, selection: Q.bar?.targets || [], open: Q.bar?.open || null };
   let r;

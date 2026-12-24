@@ -379,6 +379,8 @@ A channel number finds that fixture in any space. The space menu is the home for
 | Ctrl+S | SAVE |
 | Ctrl+Shift+S | SAVE AS |
 | `SAVE`, `SAVE AS`, `EXPORT`, `OPEN SHOW`, `IMPORT` | the same as the SHOW FILE buttons (panel-side; EXPORT, OPEN SHOW and IMPORT need the Setup PIN). Not in the parser, HELP or autocomplete yet. |
+| `RESTORE <PART> FROM HISTORY n\|BACKUP n\|FILE [name]`, then `APPLY` or `CANCEL` | restore chosen parts of another show (panel-side, Setup PIN). Every form: [design/part-restore.md](design/part-restore.md#cli) |
+| `EXPORT PART [<PART>,..]` | chosen parts of this show, with what they need, as a file (panel-side, Setup PIN). No parts named opens the list |
 
 ## Lines from other boxes
 
