@@ -3,7 +3,8 @@
 ## Unreleased
 
 ### Show files
-- Design: restore and merge by part (patch, looks, palettes and so on) from HISTORY, BACKUPS or a file: `docs/design/part-restore.md`.
+- **RESTORE PART** (SHOW page): bring chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks, spaces, fixture types) from a HISTORY copy, a BACKUP or a show file into the live show. MERGE or REPLACE; same id, different content: SOURCE WINS, LIVE WINS or RENAME; what restored items need comes with them. Preview first; one UNDO step; a copy goes to HISTORY. Never removes what is up; asks again when light would move.
+- Command line: `RESTORE <PART> FROM HISTORY|BACKUP|FILE`, `APPLY`, `CANCEL` (`docs/design/part-restore.md`).
 
 ### EDIT layout (design pass)
 - PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.

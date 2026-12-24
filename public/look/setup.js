@@ -1904,6 +1904,7 @@
           h('td', { class: 'acts' }, Q.more(x.file, [
             { label: 'DOWNLOAD COPY', run: () => { location.href = `/api/show/copy?file=${encodeURIComponent(x.file)}`; } },
             { label: 'COPY PATH', run: async () => { try { await navigator.clipboard.writeText(x.path || x.file); Q.toast('PATH COPIED'); } catch { Q.toast(x.path || x.file); } } },
+            { label: 'PART…', run: () => Q.part.from('history', x.file) },
             { label: x.named ? 'OPEN THIS VERSION…' : 'RESTORE…', danger: true, run: async () => {
               const of = x.show ? ` (${String(x.show).toUpperCase()})` : '';
               if (!await Q.confirm(x.named ? `Open version ${String(x.why).toUpperCase()}${of} as the show? Current show saved to HISTORY.` : `Restore the show from ${x.file}${of}? Current show saved to HISTORY.`, x.named ? 'OPEN' : 'RESTORE', true)) return;
@@ -2021,7 +2022,7 @@
       }), panel, chooser, openChooser));
       return savedLine(true);
     }
-    root.replaceChildren(h('div', { class: 'pad showpage' }, showFile, firstRun, history, Q.backupsPanel?.()));
+    root.replaceChildren(h('div', { class: 'pad showpage' }, showFile, firstRun, Q.partPanel?.(), history, Q.backupsPanel?.()));
     savedLine(true);
   });
   // Show bar state, from the live state. AUTOSAVE: every change is in the show file (and the network store) as made.

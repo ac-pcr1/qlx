@@ -29,6 +29,9 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Short git commit this binary was built from (build.rs), "+dirty" with local changes.
 pub const COMMIT: &str = env!("QLX_COMMIT");
 
+#[path = "part_api.rs"]
+mod part_api;
+
 /// Everything a connection or the pump thread needs.
 #[derive(Clone)]
 pub(crate) struct Shared {
@@ -54,6 +57,7 @@ pub(crate) struct Shared {
     player: Arc<super::player::Player>,
     fail_test: Arc<Mutex<Option<Value>>>,
     imports: Arc<Mutex<Vec<(String, StoredImport)>>>,
+    parts: Arc<Mutex<Vec<(String, part_api::StoredPart)>>>,
     sim_busy: Arc<std::sync::atomic::AtomicBool>,
     /// Studio viewer: on unless `--no-viewer`; `--viewer-pack` / QLX_VIEWER_PACK (empty = no pack from the home folder).
     viewer_on: bool,
@@ -348,6 +352,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         mon,
         fail_test: Arc::new(Mutex::new(None)),
         imports: Arc::new(Mutex::new(vec![])),
+        parts: Arc::new(Mutex::new(vec![])),
         sim_busy: Arc::new(Default::default()),
         viewer_on: !opts.no_viewer && crate::assets::exists("viewer/index.html"),
         viewer_pack: opts.viewer_pack.clone().or_else(|| std::env::var("QLX_VIEWER_PACK").ok()),
@@ -2433,6 +2438,11 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/import/apply" => {
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
             (200, import_apply(sh, &body))
+        }
+        // ---- restore by part (part_api.rs): the Setup PIN on all three ----
+        "POST /api/part/read" | "POST /api/part/review" | "POST /api/part/apply" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, match path.as_str() { "/api/part/read" => part_api::read(sh, &body), "/api/part/review" => part_api::review_route(sh, &body), _ => part_api::apply(sh, &body) })
         }
         "GET /api/layers" => (200, super::readapi::api_layers(&engine.lock().unwrap(), q.get("space").map(|s| s.as_str()).unwrap_or(""))),
         "GET /api/preset" => {

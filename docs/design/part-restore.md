@@ -1,6 +1,6 @@
 # Restore and merge by part
 
-Status: design, not built. Draft PR for review.
+Status: built (core, RENAME and auto-include). EXPORT PART is not built. Where the code showed the first draft wrong, this page now says what the code does; see Changed while building.
 
 ## Goal
 
@@ -48,44 +48,64 @@ Not restorable by part: accounts, PIN, pair key, settings files (`*.pair.json`, 
 
 ## Flow
 
-1. PICK SOURCE: HISTORY copy, BACKUP, or FILE. A copy is read, never opened.
-2. PICK PARTS: tick sections. Default none ticked. Per section a count line: `LOOKS 12 in source, 9 in live`.
+1. PICK SOURCE: HISTORY copy, BACKUP, or a file (upload, or a name in the shows folder). A source is read, never written.
+2. PICK PARTS: tick sections. Default none ticked. Each row shows the count in the source and in the live show.
 3. MODE per section:
    - REPLACE: the section becomes the source's. Items only in live are removed.
    - MERGE: source items are added or updated. Live-only items stay.
-4. COLLISIONS (same id in both, different content): REPLACE / KEEP per item, default from a section-wide choice (SOURCE WINS / LIVE WINS). RENAME gives the source item a free id (and next free number for numbered items); references inside the picked sections follow the rename.
-5. PREVIEW (no write): per section added / changed / removed / same (ids, as `review` today), plus:
-   - patch: overlaps with live patch that stays, shown with `fitCheck` wording and the first free gap (`nextFree`)
-   - missing references: looks, overlays, FX, palettes, kiosks, triggers, decks pointing at an id that will not exist after apply
-   - number collisions in LOOKS / OVERLAYS / FX / PALETTES / GROUPS
-   - show checker errors and warnings on the result
-6. APPLY: blocked while the checker has errors. Order: snapshot live to HISTORY (`before part restore <source>`), apply as one document swap, Setup undo step `PART RESTORE`. Output keeps running; a changed patch re-sends as for any patch edit.
-7. UNDO: Setup UNDO steps back one apply. The snapshot stays in HISTORY after restart.
+4. SAME ID, DIFFERENT: SOURCE WINS / LIVE WINS / RENAME, per section, then per item.
+   - RENAME keeps both. The source item gets a free id (`key-day-2`, or the next free channel number), ` 2` on a name that is taken, and references inside the restored items follow. An item that was identical but points at a renamed one now differs, so it follows its section's choice too.
+   - SPACES and TRIGGERS can't be renamed (a space owns its universes, a trigger is a wire input): the live one stays and the preview says so.
+   - A restored look, overlay, FX, palette or group whose number is taken gets the next free one. Live numbers never change.
+5. BRING WHAT RESTORED ITEMS NEED (on by default, `NODEPS` off): whatever a restored item points at and the live show will not have comes from the source, in any section. A live item of the same id is used as it is, and listed when the source's differs.
+6. PREVIEW (no write): per section added / changed / removed (as `import::review`), plus renames, new numbers, what was brought along, missing references, patch overlaps with the first free address, what is up that would go or change, the DMX that would change, and the show checker's verdict.
+7. APPLY is refused while the show wouldn't load, a restored channel overlaps, or something that is up, in or running would be removed. If it would move light now, it needs a second yes (APPLY · OUTPUT CHANGES). Then: copy to HISTORY (`before part restore <source>`), one document swap, one Setup undo step `PART RESTORE`, one trigger log line.
+8. UNDO is the ordinary UNDO: it steps back the last show edit.
 
 Whole-show open, SAVE AS and EXPORT are unchanged.
 
 ## Rules
 
-- Server decides. The panel uses `patchfit.js` only to explain before APPLY, as in the patch editor.
-- One `POST /api/part/read {from: history|backup|file, ...}` returns a token for the cached source (expires like an import). `POST /api/part/review {token, parts}` returns the preview. `POST /api/part/apply {token, parts}` re-runs the review on the server and refuses on errors. Setup PIN on all three. Reads and applies go in the audit trail used by IMPORT.
-- Source file is validated like OPEN SHOW (size, JSON, `qlx` version, checker). A source newer than this build is refused.
-- Source is never written.
-- Section order of apply is fixed (table order) so references resolve.
-- Rust only. No Node path.
+- Server decides. The preview, overlaps and first free address are all worked out on the server, so the command line and the panel agree.
+- `POST /api/part/read {from: history|backup|file, file | data + name}` answers a token for the held source (30 minutes, three at most). `POST /api/part/review {token, parts}` answers the preview. `POST /api/part/apply {token, parts, confirmOutput, expectedShow}` checks again. Setup PIN on all three.
+- `parts` = `{ sections: { looks: { mode, conflict } }, items: { looks: { day: "rename" } }, deps }`. Anything not understood is refused.
+- A source must be `qlx: 1` and load with no errors. A newer format is refused.
+- An edit between the review and APPLY refuses it (`SHOW CHANGED: REVIEW AGAIN`). On a pair, APPLY runs on the leader only.
+- Rust only. No Node path. Closed in the public demo.
 
 ## CLI
 
-Per the project rule every page wires the command bar. SHOW page, one line each, terse:
+Panel command line (handled by the panel like `SAVE` and `IMPORT`, so not by RossTalk or OSC):
 
 ```
-RESTORE <SECTION>[,<SECTION>] FROM <HISTORY n|BACKUP n|FILE name> [MERGE|REPLACE] [KEEP|SOURCE]
+RESTORE <PART>[,<PART>] FROM <HISTORY n|BACKUP n|FILE [name]> [MERGE|REPLACE] [KEEP|SOURCE|RENAME] [NODEPS]
+RESTORE ADD|DROP|MERGE|REPLACE <PART>
+RESTORE KEEP|SOURCE|RENAME <PART> [id]
+RESTORE DEPS ON|OFF
+APPLY        (APPLY! skips the question)
+CANCEL
+PAGE RESTORE
 ```
 
-Without a trailing confirm the line opens the PREVIEW on the SHOW page and posts the counts to the command bar. `APPLY` runs it, `CANCEL` drops it. Sections: `PATCH`, `GROUPS`, `PALETTES`, `LOOKS`, `OVERLAYS`, `FX`, `TRIGGERS`, `KIOSKS`, `DECKS`, `SPACES`, `PROFILES`. `PAGE RESTORE` jumps to the panel.
+`HISTORY 1` is the newest copy, as the panel lists them. `FROM FILE` with no name opens the file chooser. Parts: `SPACES`, `PROFILES`, `PATCH`, `GROUPS`, `PALETTES`, `LOOKS`, `OVERLAYS`, `FX`, `TRIGGERS`, `KIOSKS`, `DECKS`. `RESTORE PROGRAMMER` is unchanged.
 
 ## UI
 
-SHOW page, new panel RESTORE PART beside HISTORY and BACKUPS. Row action PART… on each HISTORY and BACKUPS row, and PART FROM FILE… in the panel. Terse labels, no tooltips beyond title text. Works with keyboard and over KVM (no hover-only). Leaving with ticks set uses the DISCARD / KEEP EDITING prompt.
+SHOW page, panel RESTORE PART above HISTORY. PART… on each HISTORY and BACKUPS row, PART FROM FILE… in the panel. Picks stay through page changes until APPLY or CANCEL.
+
+## Changed while building
+
+| First draft | Built | Why |
+| --- | --- | --- |
+| Reuse `merge_show` | `look/part.rs` does the merge; `import::review` still does the diff | `merge_show` has no section REPLACE and no per-item choice, and it merges spaces field by field |
+| Restore without palettes is a warning | It is refused (with NODEPS) | The show checker treats a missing palette as an error. Only deck keys can dangle with a warning |
+| Overlaps explained by `patchfit.js` in the panel | Server reports them | The command line has no other way to see them |
+| DISCARD / KEEP EDITING on leaving | Picks are kept | That prompt offers SAVE, which here would mean APPLY |
+| Audit trail used by IMPORT | Trigger log line | IMPORT writes none |
+| Command bar parser | Panel-side lines | Like `SAVE` and `IMPORT`; the committed WebAssembly parser is untouched |
+| (not covered) | Refuse to remove what is up; second yes when light would move | Output must keep running |
+
+Not restorable by part: accounts, PIN, pair key, settings files, recordings, talent people, the show's name, location and output settings.
 
 ## Approaches
 
@@ -93,18 +113,10 @@ SHOW page, new panel RESTORE PART beside HISTORY and BACKUPS. Row action PART…
 2. New separate engine for part restore. Duplicates merge, review and undo. Rejected.
 3. Whole-show open then copy parts out by hand. Current workaround. No safety, no diff. Rejected.
 
-## Phasing
+## Later
 
-1. Core: sources (HISTORY, BACKUP, FILE), section ticks, MERGE / REPLACE, REPLACE / KEEP per item, preview with overlaps and missing references, snapshot, undo, panel, CLI, tests.
-2. RENAME with reference rewrite, auto-include of dependencies, EXPORT PART (write chosen sections to a `.qlx.json`).
-
-Open choice for AC: whether RENAME and auto-include ship in the first PR or the second.
+- EXPORT PART: write chosen sections to a `.qlx.json`.
 
 ## Tests
 
-- `merge_show` per section: REPLACE removes live-only, MERGE keeps them, `conflict` live-wins.
-- Patch merge with overlap: refused, message names both fixtures and first free gap.
-- Looks restored without their palettes: warning, apply allowed; with checker error: apply refused.
-- Apply then undo returns the exact prior document. Snapshot present in HISTORY.
-- Source from BACKUP and from FILE with a newer `qlx` version: refused.
-- CLI corpus lines parse and post to the command bar.
+`crates/studio-lx/src/look/part_tests.rs`: each mode and choice, RENAME references, dependencies, overlaps, refusals, and on a running server: output and the up look unchanged through apply and undo, undo returning the exact prior document, the HISTORY copy, HISTORY / BACKUP / file sources, the Setup PIN.

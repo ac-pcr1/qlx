@@ -54,6 +54,7 @@ pub mod native;
 pub mod zipxml;
 pub mod import;
 pub mod import_station;
+pub mod part;
 pub mod eos_ascii;
 pub mod eos_talent;
 pub mod eos_csv;

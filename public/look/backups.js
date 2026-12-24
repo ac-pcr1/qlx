@@ -76,6 +76,7 @@
             h('td', { class: 'm' }, when(x.at)), h('td', {}, U(x.why)), h('td', { class: 'hfile m' }, x.file), h('td', { class: 'dim m' }, fmtSize(x.size)),
             h('td', { class: 'acts' }, Q.more(x.file, [
               { label: 'DOWNLOAD', run: () => Q.files.save({ what: 'EXPORT BACKUP', name: x.file, url: `/api/backup/file?file=${encodeURIComponent(x.file)}` }) },
+              { label: 'PART…', run: () => Q.part.from('backup', x.file) },
               { label: 'RESTORE…', danger: true, run: () => restore(x) }]))))]
           : [h('tr', {}, h('td', { class: 'dim m' }, 'NO BACKUPS YET'))])));
     }
