@@ -1191,7 +1191,8 @@ mod palette_tests {
         assert_eq!(m("GROUP keys CP 3"), "NO CP 3 · IP 3 EXISTS");
         assert_eq!(m("GROUP keys CP nope"), "BAD CP NOPE");
         assert_eq!(m("GROUP keys PALETTE 5"), "NO PRESET 5");
-        assert_eq!(m("CP 5"), "NOTHING SELECTED");
+        assert_eq!(run("CP 5")["open"]["kind"], "preset"); // alone with nothing selected: opens it (#19)
+        assert_eq!(m("CP 5 TIME 2"), "NOTHING SELECTED");
         assert_eq!(m("GROUP keys CP"), "BAD CP");
     }
     /// Typos around valid lines: never a panic, a failure always carries a message, an `at` span stays inside the line.
