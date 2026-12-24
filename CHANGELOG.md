@@ -4,6 +4,7 @@
 
 ### EDIT and RUN structure (workflow review)
 - One open item. PLAYBACK, RUN > EDIT and FX open into the command bar; RECORD leaves the new look or overlay open. UPDATE names what it writes and is off when nothing is open.
+- RECORD of a look or overlay stores only the programmer. It no longer copies in the open look's levels.
 - Level, colour, programmer, RECORD and UPDATE now sit beside the selection on STAGE and GROUPS as well as PROGRAMMER (HIDE folds them away). RUN STAGE is unchanged.
 - FX has one home, EDIT > FX. The FX tab on EDIT > PLAYBACK is gone; FIND, numbers, copy, label, delete, MORE FIELDS and SIZE moved over.
 - EDIT > PLAYBACK RE-RECORD saves. It was always refused.

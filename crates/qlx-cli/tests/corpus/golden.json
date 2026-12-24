@@ -55,7 +55,7 @@
   {"line":"RECORD LOOK day","echo":"RECORD LOOK day","commands":[{"op":"record","space":"interview","kind":"look","id":"day","mode":"record"}]},
   {"line":"RECORD LOOK day REPLACE","echo":"RECORD LOOK day REPLACE","commands":[{"op":"record","space":"interview","kind":"look","id":"day","mode":"record","replace":true}]},
   {"line":"RECORD LOOK chat STAGE","echo":"RECORD LOOK chat STAGE","commands":[{"op":"record","space":"interview","kind":"look","id":"chat","mode":"record","stage":true}]},
-  {"line":"RECORD LOOK chat","ctx":{"open":{"kind":"look","id":"day"}},"echo":"RECORD LOOK chat","commands":[{"op":"record","space":"interview","kind":"look","id":"chat","mode":"record","base":"day"}]},
+  {"line":"RECORD LOOK chat","ctx":{"open":{"kind":"look","id":"day"}},"echo":"RECORD LOOK chat","commands":[{"op":"record","space":"interview","kind":"look","id":"chat","mode":"record"}]},
   {"line":"RECORD","ctx":{"open":{"kind":"look","id":"day"}},"echo":"RECORD LOOK day","commands":[{"op":"record","space":"interview","kind":"look","id":"day","mode":"record"}]},
   {"line":"UPDATE","ctx":{"open":{"kind":"look","id":"day"}},"echo":"UPDATE LOOK day","commands":[{"op":"record","space":"interview","kind":"look","id":"day","mode":"update"}]},
   {"line":"UPDATE LOOK day PALETTE","echo":"UPDATE LOOK day PALETTE","commands":[{"op":"record","space":"interview","kind":"look","id":"day","mode":"update","presets":"preset"}]},

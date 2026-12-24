@@ -1004,11 +1004,6 @@ impl<'a> P<'a> {
             let t_sel: Vec<String> = if o.kind == "preset" || o.kind == "group" || (o.kind == "fx" && mode == "record") { targets.clone() } else { line_targets.clone().unwrap_or_default() };
             if !t_sel.is_empty() { cmd["targets"] = json!(t_sel); }
             if (o.kind == "group" || (o.kind == "fx" && mode == "record")) && t_sel.is_empty() { return fail("NOTHING SELECTED"); }
-            if mode == "record" && cmd["stage"].is_null() && (o.kind == "look" || o.kind == "overlay") {
-                if let Some((ok, oid)) = &ctx.open {
-                    if (ok == "look" || ok == "overlay") && *oid != o.id && s(&show[sect(ok)][oid.as_str()]["space"]) == space { cmd["base"] = json!(oid); }
-                }
-            }
             if ["look", "overlay", "fx"].contains(&o.kind.as_str()) && !o.is_new && s(&show[sect(&o.kind)][&o.id]["space"]) != space {
                 return fail(format!("{} IS IN {}", object_text(show, &o.kind, &o.id, None, None).to_uppercase(), s(&show[sect(&o.kind)][&o.id]["space"]).to_uppercase()));
             }

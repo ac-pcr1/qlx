@@ -44,6 +44,7 @@ Number or name in use: asks `REPLACE?` once. Answer on the bar, or end the line 
 `LOOK name` (or `OVERLAY`, `FX`, a palette with nothing selected) opens it. Bar shows it. WORKS.
 - `UPDATE` writes the programmer into the open item. Over palette values it asks PALETTE or THIS LOOK ONLY (per docs/CLI.md; only `UPDATE ONLY` checked here). `UPDATE ONLY` keeps the palettes unchanged, `UPDATE PALETTE` changes them.
 - `RECORD` bare on an open item asks `REPLACE`.
+- `RECORD LOOK` / `RECORD OVERLAY` stores only the programmer (or the stage with `STAGE`). Nothing is copied from the open item.
 - `RECORD LOOK` / `RECORD OVERLAY` leaves what it recorded open, so the next `UPDATE` goes there.
 - One open item: PLAYBACK, FX, RUN > EDIT and the command line all set it.
 - `UPDATE CP 5` updates a palette from the programmer, any page.

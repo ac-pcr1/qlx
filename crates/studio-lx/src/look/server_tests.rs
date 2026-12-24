@@ -693,11 +693,15 @@ fn record_leaves_what_it_recorded_open_for_update() {
     line("UPDATE");
     assert_eq!(set("shot1")["fill"]["intensity"], 22);
     assert_eq!((set("day"), set("night")), (day, night), "UPDATE went to the look recorded before it");
-    // What RECORD stores still builds on the look the operator opened (DAY), not on the one just recorded.
+    // RECORD stores the programmer alone: nothing is copied from DAY (opened) or SHOT1 (on the bar).
     line("CLEAR PROGRAMMER");
+    for kind in ["LOOK", "OVERLAY"] {
+        let r = line(&format!("RECORD {kind} empty1"));
+        assert_eq!((r["ok"].clone(), r["message"].clone()), (json!(false), json!("PROGRAMMER IS EMPTY")), "{r}");
+    }
     line("FIX work AT 33");
     line("RECORD LOOK shot2");
-    assert_eq!(set("shot2")["fill"]["intensity"], 40, "{}", set("shot2"));
+    assert_eq!(set("shot2"), json!({ "work": { "intensity": 33 } }));
     // Taking the RECORD back leaves DAY open again; deleting DAY elsewhere leaves nothing.
     assert_eq!(line("UNDO")["bar"]["open"]["id"], "day");
     s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": "night" } })));
