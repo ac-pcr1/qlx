@@ -290,6 +290,11 @@ test('triggers: a new input with a used key does not replace it', async T => {
   await press(button('SAVE', row)); await sleep(800);
   must(JSON.stringify((await T.doc()).triggers.gpi[k]) === JSON.stringify(was[k]), `GPI ${k} was replaced`);
 });
+test("decks: another station's layout is not shown as my unsaved edit", async T => {
+  await T.open('setup', 'decks'); must(await until(() => $('.dedit')), 'no editor');
+  await T.cmd({ op: 'config', section: 'decks', key: 'd1', value: { ...(await T.doc()).decks.d1, name: 'Theirs' } }); await sleep(900);
+  must(!/UNSAVED/.test($('.dedit').innerText) && /THEIRS/.test($('.dedit').innerText), 'the old layout is shown as UNSAVED CHANGES');
+}, { edit: d => { d.decks = { d1: { name: 'Mine', model: 'mk2', pages: [{ name: 'P1', keys: {} }], dials: [] } }; } });
 
 test('config: the work lights TEST button follows SAFE', async T => {
   await T.open('setup', 'config'); must(await until(() => button('TEST: WORK LIGHTS')), 'no page');
