@@ -7,9 +7,9 @@ use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
 use super::fx::{
-    apply_fx_map, compile_fx, fx_done, fx_level, fx_release_at, rate_hz, reanchor, FxAnchor, FxDef,
-    FxInst, RateSpec,
+    apply_fx_map, compile_fx, reanchor, FxAnchor, FxDef, FxInst, RateSpec,
 };
+use super::effects::{self, EffectDef, Generator};
 use super::params::{lerp_param, progress};
 use super::resolve::{GmRec, SpaceRuntime, SpaceState};
 use super::show::{Entry, Show};
@@ -40,6 +40,8 @@ pub struct BusInst {
     pub at: f64,
     pub p0: f64,
     pub rel: Option<f64>,
+    /// Set when the look is released: (when, seconds, level then). Replaces the effect's own OUT fade.
+    pub let_go: Option<(f64, f64, f64)>,
     pub anchor: FxAnchor,
     pub rate: Option<RateSpec>,
     pub level: f64,
@@ -112,55 +114,6 @@ fn merge_json(defaults: Value, raw: &Map<String, Value>, type_: &str) -> Value {
         out.remove("high");
     }
     Value::Object(out)
-}
-
-/// Show-file recipe edit ({ op: 'recipe', id, recipe | null }).
-pub fn recipe_edit(doc: &Value, cmd: &Value) -> Result<(Value, String), String> {
-    let mut next = doc.clone();
-    let root = next
-        .as_object_mut()
-        .ok_or_else(|| "SHOW MUST BE AN OBJECT".to_string())?;
-    let bus = root
-        .entry("effectsBus")
-        .or_insert_with(|| json!({}));
-    let bus = bus.as_object_mut().ok_or_else(|| "effectsBus must be an object".to_string())?;
-    let recipes = bus
-        .entry("recipes")
-        .or_insert_with(|| json!({}));
-    let recipes = recipes
-        .as_object_mut()
-        .ok_or_else(|| "effectsBus.recipes must be an object".to_string())?;
-    let id = cmd
-        .get("id")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "MISSING RECIPE ID".to_string())?;
-    let word = cmd
-        .get("recipe")
-        .and_then(|r| r.get("name"))
-        .and_then(|v| v.as_str())
-        .or_else(|| recipes.get(id).and_then(|r| r.get("name")).and_then(|v| v.as_str()))
-        .unwrap_or(id)
-        .to_uppercase();
-    if cmd.get("recipe").map(|v| v.is_null()).unwrap_or(false) {
-        if !recipes.contains_key(id) {
-            return Err(format!("NO RECIPE {id}"));
-        }
-        recipes.remove(id);
-        return Ok((next, format!("DELETED RECIPE {word}")));
-    }
-    let Some(recipe) = cmd.get("recipe") else {
-        return Err("RECIPE MUST BE AN OBJECT OR NULL".into());
-    };
-    let is_new = !recipes.contains_key(id);
-    recipes.insert(id.to_string(), recipe.clone());
-    Ok((
-        next,
-        format!(
-            "{} RECIPE {}",
-            if is_new { "RECORDED" } else { "UPDATED" },
-            word
-        ),
-    ))
 }
 
 /// Compile one bus recipe. Callbacks mirror `compile_fx`.
@@ -255,23 +208,20 @@ pub fn fxgm_level(rt: &SpaceRuntime, now: f64) -> f64 {
     )
 }
 
-pub fn bus_done(r: Option<&BusRecipe>, inst: &BusInst, now: f64) -> bool {
-    let Some(r) = r else {
-        return true;
-    };
-    fx_done(Some(&r.fx), &as_fx_inst(inst), now)
+pub fn bus_done(def: Option<&EffectDef>, inst: &BusInst, now: f64) -> bool {
+    def.map_or(true, |d| effects::done(d, inst, now))
 }
 
-pub fn bus_release_at(r: &BusRecipe, inst: &BusInst) -> Option<f64> {
-    fx_release_at(&r.fx, &as_fx_inst(inst))
+pub fn bus_release_at(def: &EffectDef, inst: &BusInst) -> Option<f64> {
+    effects::release_at(def, inst)
 }
 
-pub fn bus_inst_level(r: &BusRecipe, inst: &BusInst, now: f64) -> f64 {
-    fx_level(&r.fx, &as_fx_inst(inst), now)
+pub fn bus_inst_level(def: &EffectDef, inst: &BusInst, now: f64) -> f64 {
+    effects::level(def, inst, now)
 }
 
-pub fn bus_rate_hz(r: &BusRecipe, rate: Option<&RateSpec>) -> f64 {
-    rate_hz(&r.fx, rate)
+pub fn bus_rate_hz(def: &EffectDef, rate: Option<&RateSpec>) -> f64 {
+    effects::rate_hz(def, rate)
 }
 
 pub fn bus_reanchor(inst: &BusInst, now: f64, hz: f64) -> FxAnchor {
@@ -297,15 +247,8 @@ fn snap(state: &SpaceState) -> SpaceState {
         .collect()
 }
 
-fn recipes_as_fx(recipes: &IndexMap<String, BusRecipe>) -> IndexMap<String, FxDef> {
-    recipes
-        .iter()
-        .map(|(id, r)| (id.clone(), r.fx.clone()))
-        .collect()
-}
-
-/// Apply running bus instances after show FX. Effective write level =
-/// fx in/out × instance.level × (FXGM / 100).
+/// Apply running instances after show FX, lowest priority first. Strength is
+/// fade x instance.level x (FXGM / 100).
 pub fn apply_bus(
     show: &Show,
     state: &mut SpaceState,
@@ -316,32 +259,27 @@ pub fn apply_bus(
     if insts.is_empty() || fxgm_pct <= 0.0 {
         return;
     }
-    let recipes = &show.effects_bus.recipes;
-    if recipes.is_empty() {
-        return;
-    }
-    let fx_map = recipes_as_fx(recipes);
-    let mut ordered: Vec<&BusInst> = insts
+    let mut ordered: Vec<(&EffectDef, &BusInst)> = insts
         .iter()
-        .filter(|i| recipes.contains_key(&i.recipe))
+        .filter_map(|i| show.effects.get(&i.recipe).map(|d| (d, i)))
         .collect();
     ordered.sort_by(|a, b| {
-        let pa = recipes.get(&a.recipe).map(|r| r.fx.priority).unwrap_or(0);
-        let pb = recipes.get(&b.recipe).map(|r| r.fx.priority).unwrap_or(0);
-        pa.cmp(&pb)
-            .then(a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal))
+        a.0.priority
+            .cmp(&b.0.priority)
+            .then(a.1.at.partial_cmp(&b.1.at).unwrap_or(std::cmp::Ordering::Equal))
     });
-    for inst in ordered {
-        let Some(_) = recipes.get(&inst.recipe) else {
-            continue;
-        };
+    for (def, inst) in ordered {
         let scale = inst.level * (fxgm_pct / 100.0);
         if scale <= 0.0 {
             continue;
         }
+        let Generator::Recipe(recipe) = &def.generator else {
+            def.apply(show, state, effects::cycles(inst, now), effects::level(def, inst, now) * scale);
+            continue;
+        };
+        let fx_map: IndexMap<String, FxDef> = [(inst.recipe.clone(), recipe.fx.clone())].into_iter().collect();
         let before = snap(state);
-        let fx_inst = as_fx_inst(inst);
-        apply_fx_map(show, &fx_map, state, &[fx_inst], now);
+        apply_fx_map(show, &fx_map, state, &[as_fx_inst(inst)], now);
         if scale >= 1.0 - 1e-12 {
             continue;
         }
@@ -368,14 +306,14 @@ pub fn apply_bus(
     }
 }
 
-pub fn bus_status_row(r: &BusRecipe, inst: &BusInst, now: f64, fxgm_pct: f64) -> Value {
+pub fn bus_status_row(r: &EffectDef, inst: &BusInst, now: f64, fxgm_pct: f64) -> Value {
     let fade = bus_inst_level(r, inst, now);
     let lvl = (fade * inst.level * (fxgm_pct / 100.0) * 100.0).round() as i64;
     let hz = (inst.anchor.hz * 1000.0).round() / 1000.0;
     let mut o = json!({
         "id": inst.id,
         "recipe": inst.recipe,
-        "kind": r.kind,
+        "kind": r.kind(),
         "level": lvl,
         "hz": hz,
     });

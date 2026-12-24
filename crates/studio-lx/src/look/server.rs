@@ -18,10 +18,9 @@ use super::accounts::Role;
 use super::engine::{ExecResult, LookEngine};
 use super::files::{write_json_atomic, ShowFiles};
 use super::hub::{Hub, LevelSub};
-use super::fx::fx_level;
 use super::params::range_of;
 use super::resolve::{entry_value, overlay_level, ResolveOpts};
-use super::bus::recipe_edit;
+use super::effects::Generator;
 use super::edit::{check_place, place_edit};
 use super::program;
 use super::show::{load_show, load_show_file, EntryVal, ShowLoad};
@@ -33,6 +32,7 @@ pub const COMMIT: &str = env!("QLX_COMMIT");
 /// Everything a connection or the pump thread needs.
 #[derive(Clone)]
 pub(crate) struct Shared {
+    demo: bool,
     engine: Arc<Mutex<LookEngine>>,
     doc: Arc<Mutex<Value>>,
     show_seq: Arc<Mutex<u64>>,
@@ -163,6 +163,8 @@ pub struct LookServerOpts {
     pub no_show_arg: bool,
     /// `--library=DIR`: the shows folder, fixed at start.
     pub library: Option<PathBuf>,
+    /// Public demo (`QLX_DEMO=1`): only the routes in `demo_mode` answer, and visitors are not recorded.
+    pub demo: bool,
 }
 
 impl LookServerOpts {
@@ -191,6 +193,7 @@ impl LookServerOpts {
             library: None,
             store: None,
             https: None,
+            demo: false,
         }
     }
 }
@@ -226,6 +229,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         ..
     } = loaded;
     let mut engine = LookEngine::new(show);
+    engine.recordings.set_dir(sibling(&show_path, "recordings"));
     let persist = Arc::new(super::persist::Persist::new(&show_path, &base_of(&show_path), opts.persist, opts.state_file.clone(), opts.log_file.clone(), opts.no_log_file));
     {
         let p = persist.clone();
@@ -338,9 +342,10 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         viewer_pack: opts.viewer_pack.clone().or_else(|| std::env::var("QLX_VIEWER_PACK").ok()),
         show_pack: PathBuf::from(format!("{}.viewer", base_of(&show_path))),
         store: opts.store.clone(),
+        demo: opts.demo,
         no_show_arg: opts.no_show_arg,
         library_cli: opts.library.is_some(),
-        locations: Arc::new(super::locations::Locations::new(std::env::vars().collect(), Some(show_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()),
+        locations: Arc::new(super::locations::Locations::new(if opts.demo { Default::default() } else { std::env::vars().collect() }, Some(show_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()),
             { let q = opts.quiet; Box::new(move |m: &str| if !q { eprintln!("{m}") }) })),
         auto_loc: Arc::new(Mutex::new(Value::Null)),
         https: Arc::new(super::tls::HttpsState::default()),
@@ -919,7 +924,7 @@ fn tsl_targets(sh: &Shared) -> Vec<super::tsl::Target> {
         let Some(s) = st.get(id) else { continue };
         let look = s["look"].as_str().filter(|l| !l.is_empty());
         let label = look.and_then(|l| e.show.looks.get(l)).map(|l| l.name.as_str());
-        let chase = s["fx"].as_array().and_then(|a| a.first()).and_then(|f| f["fx"].as_str()).and_then(|f| e.show.fx.get(f)).map(|x| x.name.as_str());
+        let chase = s["fx"].as_array().and_then(|a| a.first()).and_then(|f| f["fx"].as_str()).and_then(|f| e.show.effects.get(f)).map(|x| x.name.as_str());
         let view = SpaceView { name: &sp_.name, look, look_label: label, on_air: s["onAir"].as_bool().unwrap_or(false), panic: s["safe"].as_bool().unwrap_or(false), chase };
         let umd = umd_for(&view, cfg.get("label").and_then(|l| l.as_str()));
         if let Some(t) = Target::from_config(id, cfg, umd) { out.push(t); }
@@ -1277,7 +1282,7 @@ fn levels_message(engine: &Arc<Mutex<LookEngine>>, sub: &LevelSub, show_seq: u64
             rt.safe = false;
             rt.gm = None;
             rt.blackout = false;
-            let opts = ResolveOpts { preview: true, fx: false, ..ResolveOpts::default() };
+            let opts = ResolveOpts { preview: true, bus: false, ..ResolveOpts::default() };
             let values = super::resolve::resolve_space(&eng.show, sp_, &rt, now, &opts);
             out.insert(id.clone(), fix_values_json(&values));
         }
@@ -1459,6 +1464,12 @@ fn role_needed(method: &str, path: &str) -> Option<Role> {
 
 fn dispatch(sh: &Shared, method: &str, path_full: &str, mut body: Value, ctx: &ReqCtx) -> (u16, Value) {
     let path_only = path_full.split('?').next().unwrap_or("");
+    if sh.demo {
+        if method == "GET" && path_only == "/api/demo" { return (200, json!({ "ok": true, "demo": true })); }
+        if !super::demo_mode::allowed(method, path_only) { return (403, json!({ "ok": false, "message": "NOT IN THE DEMO" })); }
+        if method == "POST" && path_only == "/api/demo/reset" { super::demo_mode::request_reset(); return (200, json!({ "ok": true, "message": "RESETTING" })); }
+        if super::demo_mode::changes(method, path_only) { super::demo_mode::touched(); }
+    }
     let (role, user) = sh.access.who(ctx.setup.as_deref(), &ctx.addr, ctx.forwarded, method != "GET");
     let mut ctx = ctx.clone();
     ctx.role = Some(role);
@@ -1483,7 +1494,7 @@ fn dispatch(sh: &Shared, method: &str, path_full: &str, mut body: Value, ctx: &R
         return (403, json!({ "ok": false, "message": m, "role": role.name() }));
     }
     let who = json!({ "ip": Some(ctx.addr.trim_start_matches("::ffff:")).filter(|s| !s.is_empty()), "operator": ctx.operator, "device": ctx.device, "mode": ctx.mode, "setup": sh.access.is_setup(ctx.setup.as_deref(), false), "role": role.name() });
-    super::engine::WHO.with(|w| *w.borrow_mut() = Some(who));
+    super::engine::WHO.with(|w| *w.borrow_mut() = (!sh.demo).then_some(who));
     let checked = !(path_only.starts_with("/api/peer/") || path_only.starts_with("/api/k/") || path_only.starts_with("/api/auth/"));
     super::accounts::ROLE.with(|r| r.set(checked.then_some(role)));
     let (status, json) = route(sh, method, path_full, body, ctx);
@@ -2014,6 +2025,11 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             let role = sh.pair.lock().unwrap().as_ref().map(|p| super::peer::role_name(p.role()));
             (200, json!({ "ok": true, "node": cfg["node"], "role": role, "version": VERSION, "show": name, "peer": cfg["peer"], "instance": sh.instance, "host": super::pair::hostname() }))
         }
+        "POST /api/peer/recording" => {
+            if !super::pair::key_matches(ctx.pair_key.as_deref(), sh.pair_cfg.lock().unwrap()["key"].as_str().unwrap_or("")) { return (403, json!({ "ok": false, "message": "PAIR KEY" })); }
+            let lib = engine.lock().unwrap().recordings.clone();
+            match lib.raw(body["id"].as_str().unwrap_or("")) { Some(c) => (200, json!({ "ok": true, "capture": c })), None => (200, json!({ "ok": false, "message": "NO LEVELS" })) }
+        }
         "POST /api/peer/sync" | "POST /api/peer/kill" | "POST /api/peer/apply" | "POST /api/peer/promote" | "POST /api/peer/frames" | "POST /api/peer/handover" => {
             let Some(p) = sh.pair.lock().unwrap().clone() else { return (503, json!({ "ok": false, "paired": false, "message": "NOT PAIRED" })) };
             if !super::pair::key_matches(ctx.pair_key.as_deref(), sh.pair_cfg.lock().unwrap()["key"].as_str().unwrap_or("")) { return (403, json!({ "ok": false, "message": "PAIR KEY" })); }
@@ -2206,6 +2222,24 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             match r { Ok(m) => { v["ok"] = json!(true); v["message"] = json!(m); } Err(m) => { v["ok"] = json!(false); v["message"] = json!(m); } }
             (200, v)
         }
+        // The effect editor's graph: compile what is on screen and sample it. Nothing is stored or sent.
+        "POST /api/fx/preview" => {
+            if body["effect"].to_string().len() > super::effects::MAX_EFFECT_JSON {
+                return (200, json!({ "ok": false, "message": "EFFECT IS TOO LARGE" }));
+            }
+            // Sampled from a copy, so a slow graph never holds up the frame being sent.
+            let show = sh.engine.lock().unwrap().show.clone();
+            let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+            let def = super::effects::compile(body["effect"]["id"].as_str().unwrap_or("preview"), &body["effect"], &show, &mut errors, &mut warnings);
+            match def {
+                Some(def) => {
+                    let mut v = json!(super::effects::preview::preview(&show, &def));
+                    v["ok"] = json!(true);
+                    (200, v)
+                }
+                None => (200, json!({ "ok": false, "message": errors.join("; ") })),
+            }
+        }
         "GET /api/capture" => (200, sh.capture.view(q.get("id").map(|s| s.as_str()))),
         "POST /api/capture" => {
             let ids = |b: &Value| -> Vec<u16> { b.get("universes").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u16)).collect()).unwrap_or_default() };
@@ -2219,6 +2253,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 "stop" => sh.capture.stop().map(|c| format!("STOPPED {}", c["name"].as_str().unwrap_or(""))),
                 "delete" => sh.capture.delete(id).map(|_| "DELETED".to_string()),
                 "rename" => sh.capture.rename(id, name).map(|_| "RENAMED".to_string()),
+                "save" => return (200, save_recording(sh, id, name, body["space"].as_str().unwrap_or(""), is_setup(false))),
                 _ => Err("UNKNOWN OP".into()),
             };
             let mut v = sh.capture.view(None);
@@ -2628,38 +2663,25 @@ fn api_library(engine: &Arc<Mutex<LookEngine>>, kind: &str, id: &str, seq: u64) 
             json!({ "ok": true, "seq": seq, "channels": channels(&ov_.entries) })
         }
         "fx" => {
-            let Some(fx_def) = eng.show.fx.get(id) else {
+            let Some(def) = eng.show.effects.get(id) else {
                 return json!({ "ok": false, "message": "NO SUCH LIBRARY ITEM" });
             };
+            let Generator::Recipe(recipe) = &def.generator else {
+                return json!({ "ok": true, "seq": seq, "targets": def.fixtures });
+            };
+            let fx_def = &recipe.fx;
             if fx_def.type_ == "chase" {
-                let steps: Vec<Value> = fx_def
-                    .steps
-                    .iter()
-                    .map(|s| json!(channels(&s.entries)))
-                    .collect();
+                let steps: Vec<Value> = fx_def.steps.iter().map(|s| json!(channels(&s.entries))).collect();
                 return json!({ "ok": true, "seq": seq, "steps": steps });
             }
             let p = fx_def.param.as_deref().unwrap_or("intensity");
             let (min, max) = range_of(p);
-            let mut out = json!({
-                "ok": true,
-                "seq": seq,
-                "targets": fx_def.fixtures,
-                "param": p,
-                "min": min,
-                "max": max,
-            });
+            let mut out = json!({ "ok": true, "seq": seq, "targets": def.fixtures, "param": p, "min": min, "max": max });
             if fx_def.mode.as_deref() == Some("rel") {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("size".into(), json!(fx_def.size));
+                out["size"] = json!(fx_def.size);
             } else {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("low".into(), json!(fx_def.low));
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("high".into(), json!(fx_def.high));
+                out["low"] = json!(fx_def.low);
+                out["high"] = json!(fx_def.high);
             }
             out
         }
@@ -2669,54 +2691,6 @@ fn api_library(engine: &Arc<Mutex<LookEngine>>, kind: &str, id: &str, seq: u64) 
 
 /// `place`: the show document with the new plan positions, checked by compiling it, swapped in and saved (as Node's
 /// engine edit + onShowChange). Playback state carries on: no space, fixture or look changes.
-fn run_recipe(
-    eng: &mut LookEngine,
-    cmd: &Value,
-    doc: &Arc<Mutex<Value>>,
-    show_seq: &Arc<Mutex<u64>>,
-    warnings: &Arc<Mutex<Vec<String>>>,
-    files: &ShowFiles,
-) -> ExecResult {
-    let refuse = |message: String| ExecResult {
-        ok: false,
-        message,
-        ignored: false,
-        ask: None,
-    };
-    if let Some(r) = cmd.get("recipe") {
-        if !r.is_null() {
-            if let Ok(s) = serde_json::to_string(r) {
-                if s.len() > 200_000 {
-                    return refuse("RECIPE IS TOO LARGE".into());
-                }
-            }
-        }
-    }
-    let current = doc.lock().unwrap().clone();
-    let (next, mut message) = match recipe_edit(&current, cmd) {
-        Ok(r) => r,
-        Err(m) => return refuse(m),
-    };
-    let loaded = load_show(next);
-    if let Some(e) = loaded.errors.first() {
-        return refuse(format!("REFUSED: {}", e.to_uppercase()));
-    }
-    eng.set_show(loaded.show);
-    *show_seq.lock().unwrap() += 1;
-    *warnings.lock().unwrap() = loaded.warnings;
-    files.changed(&loaded.doc);
-    if let Some(m) = files.save_info()["message"].as_str() {
-        message = format!("{message} · {m}");
-    }
-    *doc.lock().unwrap() = loaded.doc;
-    ExecResult {
-        ok: true,
-        message,
-        ignored: false,
-        ask: None,
-    }
-}
-
 fn run_place(
     eng: &mut LookEngine,
     cmd: &Value,
@@ -2781,7 +2755,7 @@ fn exec_one(eng: &mut LookEngine, c: &Value, doc: &Arc<Mutex<Value>>, show_seq: 
     // An account's role (HTTP requests only): editing needs Programmer, anything else that acts needs Operator.
     if let Some(r) = super::accounts::current_role() {
         let op = c.get("op").and_then(|v| v.as_str()).unwrap_or("");
-        let need = if op == "place" || op == "recipe" || EDIT_OPS.contains(&op) { Role::Programmer } else { Role::Operator };
+        let need = if op == "place" || EDIT_OPS.contains(&op) { Role::Programmer } else { Role::Operator };
         if r < need && !program::needs_setup(c) {
             let msg = if r == Role::View { "READ ONLY".to_string() } else { format!("NEEDS {}", need.name().to_uppercase()) };
             let at = eng.now();
@@ -2826,10 +2800,9 @@ fn exec_one(eng: &mut LookEngine, c: &Value, doc: &Arc<Mutex<Value>>, show_seq: 
         eng.log_push(json!({ "at": at, "input": input, "by": by, "cmd": c, "ok": ok, "message": message }));
         return ExecResult { ok, message, ignored: false, ask: None };
     }
-    if op == "place" || op == "recipe" || EDIT_OPS.contains(&op) {
+    if op == "place" || EDIT_OPS.contains(&op) {
         let r = match op {
             "place" => run_place(eng, c, doc, show_seq, warnings, files),
-            "recipe" => run_recipe(eng, c, doc, show_seq, warnings, files),
             _ => run_edit(eng, c, doc, show_seq, warnings, files),
         };
         let at = eng.now();
@@ -2946,7 +2919,7 @@ fn api_cmd(sh: &Shared, b: &Value, setup: bool) -> Value {
 }
 
 /// The show-file edits: record, update, delete, copy, move, label, fields, convert, lookchannel(s), palvalue, home, and UNDO / REDO.
-const EDIT_OPS: [&str; 14] = ["record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
+const EDIT_OPS: [&str; 16] = ["recording", "effect", "record", "delete", "copy", "move", "label", "fields", "convert", "lookchannel", "lookchannels", "palvalue", "home", "undo", "redo", "config"];
 
 fn up_(s: &str) -> String { s.to_uppercase() }
 
@@ -2959,6 +2932,54 @@ fn swap_in(eng: &mut LookEngine, loaded: ShowLoad, doc: &Arc<Mutex<Value>>, show
     *doc.lock().unwrap() = loaded.doc;
     m
 }
+
+/// SAVE AS RECORDING: keep a capture's levels, then add its settings to the show.
+fn save_recording(sh: &Shared, capture: &str, name: &str, space: &str, setup: bool) -> Value {
+    let refuse = |m: &str| json!({ "ok": false, "message": m });
+    if sh.pair.lock().unwrap().as_ref().is_some_and(|p| !p.leading()) { return refuse("SAVE ON THE LEADER"); }
+    let found = sh.capture.view(Some(capture));
+    if found["ok"] != true { return refuse("NO SUCH CAPTURE"); }
+    let (lib, taken) = { let e = sh.engine.lock().unwrap(); if !e.show.spaces.contains_key(space) { return refuse("NO SUCH SPACE"); } (e.recordings.clone(), e.show.recordings.keys().cloned().collect::<Vec<_>>()) };
+    let id = (1..).map(|n| format!("rec{n}")).find(|i| !taken.contains(i) && lib.raw(i).is_none()).unwrap_or_default();
+    let (mut levels, stamp) = (found["capture"].clone(), now_ms() as u64);
+    levels["stamp"] = json!(stamp);
+    if let Err(m) = lib.save(&id, &levels) { return refuse(&m); }
+    let name = if name.trim().is_empty() { found["capture"]["name"].as_str().unwrap_or(&id) } else { name.trim() };
+    let mut entry = json!({ "name": name, "space": space, "fadeIn": 0, "fadeOut": 1, "stamp": stamp });
+    // How long was captured, for the editor's IN and OUT. A snapshot has none.
+    let length = lib.get(&id).map_or(0.0, |d| d.duration_ms) / 1000.0;
+    if length > 0.0 { entry["length"] = json!(length); }
+    let cmd = json!({ "op": "recording", "id": id, "recording": entry });
+    let mut eng = sh.engine.lock().unwrap();
+    eng.setup = setup;
+    let r = exec_one(&mut eng, &cmd, &sh.doc, &sh.show_seq, &sh.warnings, &sh.files, "SAVE AS RECORDING", "api", false);
+    eng.setup = false;
+    if !r.ok { lib.remove(&id); }
+    json!({ "ok": r.ok, "message": r.message, "recording": id })
+}
+
+/// A paired copy asks the leader for the level data of any recording it does not have, or has an older file for.
+fn fetch_recordings(sh: &Shared) {
+    let Some(pair) = sh.pair.lock().unwrap().clone() else { return };
+    let (lib, ids) = { let e = sh.engine.lock().unwrap(); (e.recordings.clone(), e.show.recordings.keys().cloned().collect::<Vec<_>>()) };
+    let missing: Vec<String> = {
+        let doc = sh.doc.lock().unwrap();
+        ids.into_iter().filter(|i| lib.get(i).is_none_or(|d| d.stamp != doc["recordings"][i.as_str()]["stamp"].as_u64().unwrap_or(d.stamp))).collect()
+    };
+    if missing.is_empty() || FETCHING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+    thread::spawn(move || {
+        for id in missing {
+            match pair.post_peer("/api/peer/recording", &json!({ "id": id }), 10_000) {
+                Ok(v) if v["ok"] == true => { let _ = lib.save(&id, &v["capture"]); }
+                // The leader has no levels for this one: the others can still come.
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        FETCHING.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+}
+static FETCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn run_edit(
     eng: &mut LookEngine,
@@ -2992,6 +3013,18 @@ fn run_edit(
         return ExecResult { ok: true, message: format!("{word}: {}", up_(if step.label.is_empty() { "EDIT" } else { &step.label })), ignored: false, ask: None };
     }
     let current = doc.lock().unwrap().clone();
+    if op == "effect" || op == "recording" {
+        let edit = if op == "effect" { super::effects::effect_edit } else { super::recordings::edit };
+        let (next, mut message) = match edit(&current, cmd) { Ok(r) => r, Err(m) => return refuse(m) };
+        let loaded = load_show(next);
+        if let Some(e) = loaded.errors.first() { return refuse(format!("REFUSED: {}", up_(e))); }
+        eng.undo.push(super::engine::UndoStep { doc: current, label: message.clone(), setup: false });
+        if eng.undo.len() > 50 { eng.undo.remove(0); }
+        eng.redo.clear();
+        if let Some(problem) = swap_in(eng, loaded, doc, show_seq, warnings, files) { message = format!("{message} \u{b7} {problem}"); }
+        eng.runtime.seq += 1;
+        return ExecResult { ok: true, message, ignored: false, ask: None };
+    }
     let view = program::program_view(eng, &current);
     if let Some(problem) = program::check_edit(&view, cmd) { return refuse(up_(&problem)); }
     let sp = cmd["space"].as_str().unwrap_or("").to_string();
@@ -3029,7 +3062,8 @@ fn run_edit(
                 let sp_ = &eng.show.spaces[&sp];
                 let mut rt = eng.rt_ref(&sp).cloned().unwrap_or_default();
                 rt.safe = false;
-                let opts = ResolveOpts { preview: false, masters: false, fx: false, bus: true };
+                // The look, not a frame of whatever effect is running over it.
+                let opts = ResolveOpts { preview: false, masters: false, bus: false };
                 let st = super::resolve::resolve_space(&eng.show, sp_, &rt, now, &opts);
                 let home = super::resolve::home_state(&eng.show, sp_);
                 let (mut shown, mut homes) = (vec![], vec![]);
@@ -3109,15 +3143,6 @@ fn api_command(
     if last.ignored { r["ignored"] = json!(true); }
     if let Some(a) = last.ask { r["ask"] = a; }
     r
-}
-
-// keep fx_level available for status-style helpers
-#[allow(dead_code)]
-fn _fx_lvl(eng: &LookEngine, id: &str, now: f64) -> Option<f64> {
-    let fx_def = eng.show.fx.get(id)?;
-    let rt = eng.rt_ref(&fx_def.space)?;
-    let i = rt.fx.iter().find(|i| i.fx == id)?;
-    Some(fx_level(fx_def, i, now))
 }
 
 #[allow(dead_code)]
@@ -3500,6 +3525,7 @@ impl super::peer::Env for ServerEnv {
             }
         }
         if let Some(rt) = snap.get("runtime") { sh.engine.lock().unwrap().load_state(rt, true); }
+        fetch_recordings(sh);
     }
     fn exec(&self, env: &Value) -> Value {
         let mut e = self.sh.engine.lock().unwrap();

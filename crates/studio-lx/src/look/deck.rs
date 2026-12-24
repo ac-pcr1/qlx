@@ -19,7 +19,7 @@ pub fn model(m: &str) -> Option<(&'static str, usize, usize, usize)> {
 }
 
 fn sect(d: &str) -> Option<&'static str> {
-    match d { "look" => Some("looks"), "overlay" => Some("overlays"), "fx" => Some("fx"), _ => None }
+    match d { "look" => Some("looks"), "overlay" => Some("overlays"), "fx" => Some("effects"), "rec" => Some("recordings"), _ => None }
 }
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
 
@@ -83,6 +83,7 @@ pub fn key_live(doc: &Value, status: &Value, key: &Value) -> bool {
         "look" => st.get("look") == key.get("id") && !st["look"].is_null(),
         "overlay" => has("overlays", "overlay"),
         "fx" => has("fx", "fx"),
+        "rec" => st["rec"]["rec"] == key["id"] && st["rec"]["out"] != true,
         "fxstop" => st.get("fx").and_then(|l| l.as_array()).map_or(false, |l| !l.is_empty()),
         "onair" => st["onAir"] == true,
         "blackout" => st["blackout"] == true,
@@ -119,7 +120,7 @@ pub fn layout_rev(d: &Value) -> String {
     format!("{:08x}", h >> 32 ^ (h & 0xffff_ffff))
 }
 
-const QUERY_DOS: [&str; 9] = ["look", "overlay", "fx", "fxstop", "release", "onair", "blackout", "safe", "output"];
+const QUERY_DOS: [&str; 10] = ["look", "overlay", "fx", "rec", "fxstop", "release", "onair", "blackout", "safe", "output"];
 
 /// Hold time a key has when it sets none: BLACKOUT and OUTPUT KILL ask for a 1 s hold, the rest fire on press.
 pub fn hold_default(d: &str) -> u32 { if matches!(d, "blackout" | "output") { 1000 } else { 0 } }
@@ -163,7 +164,15 @@ pub fn key_command(doc: &Value, status: &Value, key: &Value) -> Option<Value> {
     Some(match s(key, "do") {
         "look" => json!({ "op": "fire", "space": sp, "look": id }),
         "overlay" => json!({ "op": "overlay", "space": sp, "overlay": id, "on": !live }),
-        "fx" => json!({ "op": "fx", "space": sp, "fx": id, "on": !live }),
+        // A counted punch ends by itself, so pressing again is another hit, not a stop.
+        "fx" => {
+            let e = &doc["effects"][s(key, "id")];
+            let one_shot = e["generator"] == "colour_punch" && e["settings"]["hits"].as_u64() != Some(0);
+            // A press during the fade-out brings it back, as on RUN.
+            let fading = st["bus"].as_array().into_iter().flatten().any(|o| o["recipe"] == id && o["run"]["dir"] == "out");
+            json!({ "op": "fx", "space": sp, "fx": id, "on": one_shot || !live || fading })
+        }
+        "rec" => json!({ "op": "rec", "space": sp, "rec": id, "on": !live }),
         "fxstop" => json!({ "op": "fx", "space": sp, "fx": "all", "on": false }),
         "release" => json!({ "op": "release", "space": sp }),
         "onair" => json!({ "op": "onair", "space": sp, "on": st["onAir"] != true }),
@@ -282,9 +291,16 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
         for (id, l) in o { v.insert(format!("look_{id}"), json!((st.get(s(l, "space")).map_or(false, |x| x["look"] == id.as_str())) as i32)); }
     }
     if let Some(o) = doc.get("overlays").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("overlay_{id}"), json!(on(s(l, "space"), "overlays", "overlay", id) as i32)); } }
-    if let Some(o) = doc.get("fx").and_then(|x| x.as_object()) { for (id, l) in o { v.insert(format!("fx_{id}"), json!(on(s(l, "space"), "fx", "fx", id) as i32)); } }
-    if let Some(o) = doc.get("effectsBus").and_then(|x| x.get("recipes")).and_then(|x| x.as_object()) {
-        for (id, l) in o { v.insert(format!("bus_{id}"), json!(on(s(l, "space"), "bus", "recipe", id) as i32)); }
+    // `bus_` is the older name for the same effect, kept so existing buttons still light.
+    for (id, l) in doc.get("effects").and_then(|x| x.as_object()).into_iter().flatten() {
+        let up = json!(on(s(l, "space"), "fx", "fx", id) as i32);
+        v.insert(format!("fx_{id}"), up.clone());
+        v.insert(format!("bus_{id}"), up);
+    }
+    for (id, r) in doc.get("recordings").and_then(|x| x.as_object()).into_iter().flatten() {
+        let sp = st.get(s(r, "space"));
+        let playing = sp.is_some_and(|sp| sp["rec"]["rec"] == id.as_str() && sp["rec"]["out"] != true);
+        v.insert(format!("rec_{id}"), json!(playing as i32));
     }
     v
 }
@@ -292,6 +308,23 @@ pub fn companion_vars(doc: &Value, st: &Value) -> Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn companion_lights_effects_under_both_names() {
+        let doc = json!({ "spaces": { "main": {} }, "effects": { "w": { "space": "main", "number": 1.5 } } });
+        let st = json!({ "main": { "fx": [{ "fx": "w" }], "bus": [{ "recipe": "w" }] } });
+        let v = companion_vars(&doc, &st);
+        assert_eq!((v.get("fx_w"), v.get("bus_w")), (Some(&json!(1)), Some(&json!(1))));
+    }
+    #[test]
+    fn an_effect_key_brings_back_an_effect_that_is_fading_out() {
+        let doc = json!({ "effects": { "w": { "space": "main" } } });
+        let key = json!({ "do": "fx", "id": "w" });
+        let press = |dir: &str| {
+            let st = json!({ "main": { "fx": [{ "fx": "w" }], "bus": [{ "recipe": "w", "run": { "dir": dir } }] } });
+            key_command(&doc, &st, &key).unwrap()["on"].clone()
+        };
+        assert_eq!((press("hold"), press("out")), (json!(false), json!(true)));
+    }
     #[test]
     fn keys() {
         let doc = json!({ "spaces": { "main": { "name": "Main" } }, "looks": { "main.am": { "name": "AM", "space": "main" } } });
@@ -326,5 +359,13 @@ mod tests {
         assert_eq!(attention(&vars), (true, "OUTPUT KILLED".into()));
         let q: std::collections::HashMap<String, String> = [("do".to_string(), "output".to_string())].into();
         assert_eq!(key_from_query(&doc, &q), Ok(Some(out)));
+    }
+
+    #[test]
+    fn a_punch_key_pressed_again_fires_again() {
+        let doc = json!({ "effects": { "p": { "space": "main", "generator": "colour_punch", "settings": {} }, "loop": { "space": "main", "generator": "colour_punch", "settings": { "hits": 0 } } } });
+        let st = json!({ "main": { "fx": [{ "fx": "p" }, { "fx": "loop" }] } });
+        let on = |id: &str| key_command(&doc, &st, &json!({ "do": "fx", "space": "main", "id": id })).unwrap()["on"].clone();
+        assert_eq!((on("p"), on("loop")), (json!(true), json!(false)));
     }
 }

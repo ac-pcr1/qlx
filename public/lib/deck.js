@@ -19,9 +19,9 @@ export const MODELS = {
   neo: { name: 'Stream Deck Neo', cols: 4, rows: 2, dials: 0 },
   mini: { name: 'Stream Deck Mini', cols: 3, rows: 2, dials: 0 },
 };
-export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE', handover: 'HAND OVER (PAIR)', pair: 'PAIR STATUS', output: 'OUTPUT KILL/RELEASE', alert: 'ALERT (FLASHES)' };
+export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', rec: 'PLAY RECORDING', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE', handover: 'HAND OVER (PAIR)', pair: 'PAIR STATUS', output: 'OUTPUT KILL/RELEASE', alert: 'ALERT (FLASHES)' };
 export const PAIR_KEYS = new Set(['handover', 'pair', 'output', 'alert']); // keys about the pair or the outputs: no space, no command here (the server runs them)
-const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx' };
+const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx', rec: 'recordings' };
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 // Hold-to-fire ms: the key's own (0 = on press), else BLACKOUT and OUTPUT KILL ask for 1 s.
 export const keyHold = key => (key?.hold != null ? Number(key.hold) || 0 : ['blackout', 'output'].includes(key?.do) ? 1000 : 0);
@@ -74,7 +74,7 @@ export function keyLabel(show, key) {
   const sp = show.spaces[key.space]?.name || key.space || '';
   return { fxstop: 'STOP ALL FX', release: `${sp} OFF`, onair: 'ON AIR', blackout: 'BLACKOUT', safe: 'SAFE' }[key.do] || '';
 }
-export const keySub = (show, key) => (!key ? '' : key.do === 'output' ? 'OUTPUT' : PAIR_KEYS.has(key.do) ? 'PAIR' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
+export const keySub = (show, key) => (!key ? '' : key.do === 'output' ? 'OUTPUT' : PAIR_KEYS.has(key.do) ? 'PAIR' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : key.do === 'rec' ? 'REC' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
 
 // Lit: from what is live on the controller (whoever fired it), so a look from the switcher lights its key too.
 // status: engine.status() (per space: look, overlays [{overlay}], fx [{fx}], onAir, blackout, safe).
@@ -86,6 +86,7 @@ export function keyLive(show, status, key) {
     case 'look': return st.look === key.id;
     case 'overlay': return !!st.overlays?.some(o => o.overlay === key.id);
     case 'fx': return !!st.fx?.some(o => o.fx === key.id);
+    case 'rec': return st.rec?.rec === key.id && !st.rec.out;
     case 'fxstop': return !!st.fx?.length; // armed: any FX running in the space
     case 'onair': return !!st.onAir;
     case 'blackout': return !!st.blackout;
@@ -96,7 +97,7 @@ export function keyLive(show, status, key) {
 
 // A key's action as URL query (Companion press URLs carry it, Dec 15): "do=look&id=main.am", "do=release&kspace=main".
 // Only keys that map to one engine command; page, line and pair keys still go by deck/page/key.
-export const KEY_QUERY_DOS = new Set(['look', 'overlay', 'fx', 'fxstop', 'release', 'onair', 'blackout', 'safe', 'output']);
+export const KEY_QUERY_DOS = new Set(['look', 'overlay', 'fx', 'rec', 'fxstop', 'release', 'onair', 'blackout', 'safe', 'output']);
 export function keyQuery(key) {
   if (!key || !KEY_QUERY_DOS.has(key.do)) return '';
   return key.do === 'output' ? 'do=output' : SECT[key.do] ? `do=${encodeURIComponent(key.do)}&id=${encodeURIComponent(key.id)}` : `do=${encodeURIComponent(key.do)}&kspace=${encodeURIComponent(key.space)}`;
@@ -122,7 +123,8 @@ export function keyCommand(show, status, key) {
   switch (key?.do) {
     case 'look': return { op: 'fire', space: sp, look: key.id };
     case 'overlay': return { op: 'overlay', space: sp, overlay: key.id, on: !live };
-    case 'fx': return { op: 'fx', space: sp, fx: key.id, on: !live };
+    case 'fx': return { op: 'fx', space: sp, fx: key.id, on: !!show.fx?.[key.id]?.oneShot || !live };
+    case 'rec': return { op: 'rec', space: sp, rec: key.id, on: !live };
     case 'fxstop': return { op: 'fx', space: sp, fx: 'all', on: false }; // STOP ALL FX (OUT fade)
     case 'release': return { op: 'release', space: sp };
     case 'onair': return { op: 'onair', space: sp, on: !st.onAir };
@@ -367,7 +369,7 @@ export function companionSheet(show, id, d, base) {
     for (let k = 0; k < M.cols * M.rows; k++) {
       const key = p.keys?.[k]; if (!key) continue;
       const kq = keyQuery(key), press = key.do === 'page' ? `Companion: go to page ${key.page + 1}` : `\`${base}/api/deck/press?deck=${id}&page=${n}&key=${k}${kq ? `&${kq}` : ''}\``;
-      const lit = key.do === 'look' ? `look_${key.id}` : key.do === 'overlay' ? `overlay_${key.id}` : key.do === 'fx' ? `fx_${key.id}`
+      const lit = key.do === 'look' ? `look_${key.id}` : key.do === 'overlay' ? `overlay_${key.id}` : key.do === 'fx' ? `fx_${key.id}` : key.do === 'rec' ? `rec_${key.id}`
         : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running`
         : key.do === 'handover' ? 'pair_armed' : key.do === 'pair' ? 'pair_peer_ok' : key.do === 'output' ? 'out_killed' : '';
       L.push(`| ${Math.floor(k / M.cols) + 1} | ${(k % M.cols) + 1} | ${keyLabel(show, key).toUpperCase()} | ${press} | ${lit ? `\`$(generic:${lit})\` = 1` : ''} |`);

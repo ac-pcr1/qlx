@@ -153,7 +153,7 @@ impl ShowFiles {
     /// At start: remember the show for big-delete detection and keep one copy a session (UNDO doesn't survive a restart).
     pub fn started(&self, doc: &Value) {
         *self.last_doc.lock().unwrap() = Some(doc.clone());
-        let empty = ["fixtures", "looks", "presets", "overlays", "fx", "groups", "spaces"].iter().all(|k| doc.get(k).and_then(|v| v.as_object()).map_or(true, |o| o.keys().all(|k| k.starts_with('_'))));
+        let empty = ["fixtures", "looks", "presets", "overlays", "effects", "groups", "spaces"].iter().all(|k| doc.get(k).and_then(|v| v.as_object()).map_or(true, |o| o.keys().all(|k| k.starts_with('_'))));
         if !empty {
             self.snapshot(doc, "qlx start", false, None);
         }
@@ -366,7 +366,7 @@ impl ShowFiles {
 
 /// An edit that takes this many fixtures, looks, presets, overlays, FX or groups out of the show is a big delete.
 fn removed_by(a: &Value, b: &Value) -> usize {
-    ["fixtures", "looks", "presets", "overlays", "fx", "groups"].iter().map(|k| {
+    ["fixtures", "looks", "presets", "overlays", "effects", "groups"].iter().map(|k| {
         a.get(k).and_then(|v| v.as_object()).map_or(0, |o| o.keys().filter(|id| !b.get(k).and_then(|v| v.as_object()).map_or(false, |n| n.contains_key(*id))).count())
     }).sum()
 }

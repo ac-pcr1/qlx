@@ -48,7 +48,7 @@ fn rgb(c: &Value) -> Option<u32> {
     if t.len() == 7 && t.starts_with('#') && t[1..].bytes().all(|b| b.is_ascii_hexdigit()) { u32::from_str_radix(&t[1..], 16).ok() } else { None }
 }
 fn lit_color(d: &str) -> u32 {
-    match d { "look" => 0x2fd17c, "overlay" | "fx" | "handover" => 0xf2a33a, _ => 0xe5383b }
+    match d { "look" => 0x2fd17c, "overlay" | "fx" | "rec" | "handover" => 0xf2a33a, _ => 0xe5383b }
 }
 fn lit_var(key: &Value) -> Option<String> {
     let id = key["id"].as_str().unwrap_or("");
@@ -56,6 +56,7 @@ fn lit_var(key: &Value) -> Option<String> {
         "look" => Some(format!("look_{id}")),
         "overlay" => Some(format!("overlay_{id}")),
         "fx" => Some(format!("fx_{id}")),
+        "rec" => Some(format!("rec_{id}")),
         d @ ("onair" | "blackout" | "safe") => Some(format!("{}_{d}", key["space"].as_str().unwrap_or(""))),
         "handover" => Some("pair_armed".into()),
         "output" => Some("out_killed".into()),
@@ -323,7 +324,7 @@ pub fn sheet(doc: &Value, id: &str, d: &Value, base: &str) -> String {
             let kd = key["do"].as_str().unwrap_or("");
             let press = if kd == "alert" { "none (refresh)".to_string() } else if kd == "page" { format!("Companion: go to page {}", key["page"].as_i64().unwrap_or(-1) + 1) } else { format!("`{base}/api/deck/press?deck={id}&page={n}&key={k}&v={}{}`", super::deck::layout_rev(d), if kq.is_empty() { String::new() } else { format!("&{kq}") }) };
             let lit = match kd {
-                "look" | "overlay" | "fx" => lit_var(key).unwrap_or_default(),
+                "look" | "overlay" | "fx" | "rec" => lit_var(key).unwrap_or_default(),
                 "onair" | "blackout" | "safe" => lit_var(key).unwrap_or_default(),
                 "fxstop" => format!("{}_fx_running", key["space"].as_str().unwrap_or("")),
                 "handover" => "pair_armed".into(),

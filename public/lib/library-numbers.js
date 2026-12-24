@@ -1,5 +1,5 @@
 // Each library kind has its own number pool in each space. IDs stay stable for stored references.
-export const LIBRARY_SECTIONS = ['looks', 'overlays', 'fx'];
+export const LIBRARY_SECTIONS = ['looks', 'overlays', 'effects'];
 export const libraryNumberOk = n => Number.isFinite(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER;
 export function libraryNumberText(number) {
   const [digits, exponent] = String(number).split('e-');
