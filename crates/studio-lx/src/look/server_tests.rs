@@ -1371,3 +1371,31 @@ fn a_companion_recording_key_plays_releases_and_lights() {
     let (_, r) = s.request("GET", "/api/deck/companion-export?deck=d&page=0", None);
     assert!(r["download"]["body"].as_str().unwrap().contains("rec_intro"));
 }
+
+#[test]
+fn the_sacn_sender_id_is_the_same_after_a_restart() {
+    let show = sample_copy();
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut o = LookServerOpts::for_tests(&show);
+    o.sacn = Some(super::sacn::SacnConfig { unicast: super::sacn::parse_unicast("127.0.0.1").unwrap(), iface: None, port: Some(rx.local_addr().unwrap().port()), art_port: None });
+    let cid = |o: LookServerOpts| {
+        let s = start_look_server(o).expect("start");
+        let mut buf = [0u8; 1500];
+        let (n, _) = rx.recv_from(&mut buf).expect("a data packet");
+        assert!(n >= 126);
+        s.close();
+        // the stop sends stream terminated; take it all off the socket before the next start
+        std::thread::sleep(Duration::from_millis(300));
+        rx.set_nonblocking(true).unwrap();
+        while rx.recv_from(&mut buf).is_ok() {}
+        rx.set_nonblocking(false).unwrap();
+        buf[22..38].to_vec()
+    };
+    let first = cid(o.clone());
+    let second = cid(o);
+    assert_eq!(first, second);
+    let kept = fs::read_to_string(show.parent().unwrap().join("sacn-cid.json")).unwrap();
+    let hex: String = first.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(kept.contains(&hex), "{kept}");
+}

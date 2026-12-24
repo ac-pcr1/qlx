@@ -1,12 +1,16 @@
 //! sACN (ANSI E1.31) output for the look engine: the packets of `src/sacn.js` and the frame loop of
-//! `SacnOutput` in `src/look/output.js` (multicast or unicast targets, per-universe priority, sync packets, stream
-//! terminated on stop). Art-Net, per-NIC OUTPUTS targets, pair offsets and KILL plug in here next.
+//! `SacnOutput` in `src/look/output.js` (multicast or unicast targets, per-universe priority, sync packets, universe
+//! discovery, stream terminated on stop). Art-Net, per-NIC OUTPUTS targets, pair offsets and KILL plug in here next.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::path::Path;
+use std::time::{Duration, Instant};
 
+use serde_json::{json, Value};
 use socket2::{Domain, Protocol, Socket, Type};
 
+use super::sacn_monitor::DISCOVERY_ADDRESS;
 use super::usbdmx::{self, UsbOut};
 use super::show::Show;
 use crate::util::now_ms;
@@ -29,6 +33,21 @@ pub struct Data<'a> {
     pub sync_address: u16,
 }
 
+/// The source name as it goes in the 64-byte field.
+fn name_field(source_name: &str) -> Vec<u8> {
+    // Node writes String(name).slice(0, 63) as utf8; truncate on a character boundary so it never splits one
+    let mut name: Vec<u8> = Vec::new();
+    for c in source_name.chars().take(63) {
+        let mut buf = [0u8; 4];
+        let enc = c.encode_utf8(&mut buf).as_bytes();
+        if name.len() + enc.len() > 64 {
+            break;
+        }
+        name.extend_from_slice(enc);
+    }
+    name
+}
+
 pub fn build_packet(p: &Data) -> Vec<u8> {
     let mut b = vec![0u8; 638];
     let put16 = |b: &mut Vec<u8>, at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_be_bytes());
@@ -40,16 +59,7 @@ pub fn build_packet(p: &Data) -> Vec<u8> {
     b[22..38].copy_from_slice(p.cid);
     put16(&mut b, 38, 0x7000 | (638 - 38));
     b[40..44].copy_from_slice(&2u32.to_be_bytes());
-    // Node writes String(name).slice(0, 63) as utf8; truncate on a character boundary so it never splits one
-    let mut name: Vec<u8> = Vec::new();
-    for c in p.source_name.chars().take(63) {
-        let mut buf = [0u8; 4];
-        let enc = c.encode_utf8(&mut buf).as_bytes();
-        if 44 + name.len() + enc.len() > 108 {
-            break;
-        }
-        name.extend_from_slice(enc);
-    }
+    let name = name_field(p.source_name);
     b[44..44 + name.len()].copy_from_slice(&name);
     b[108] = p.priority.clamp(0, 200) as u8;
     put16(&mut b, 109, p.sync_address);
@@ -81,6 +91,66 @@ pub fn build_sync_packet(cid: &[u8; 16], sequence: u8, sync_address: u16) -> Vec
     b[44] = sequence;
     b[45..47].copy_from_slice(&sync_address.to_be_bytes());
     b
+}
+
+/// E1.31-2018 universe discovery: sent every 10 s to 239.255.250.214, at most 512 universes a page.
+pub const DISCOVERY_INTERVAL: Duration = Duration::from_secs(10);
+const DISCOVERY_PAGE: usize = 512;
+
+/// The pages that list `universes` (ascending, no repeats). No universes, no packets.
+pub fn build_discovery_packets(cid: &[u8; 16], source_name: &str, universes: &BTreeSet<u16>) -> Vec<Vec<u8>> {
+    let all: Vec<u16> = universes.iter().copied().collect();
+    let last_page = all.len().saturating_sub(1) / DISCOVERY_PAGE;
+    let name = name_field(source_name);
+    all.chunks(DISCOVERY_PAGE).enumerate().map(|(page, list)| {
+        let len = 120 + 2 * list.len();
+        let mut b = vec![0u8; len];
+        let flags = |at: usize| (0x7000u16 | (len - at) as u16).to_be_bytes();
+        b[0..2].copy_from_slice(&0x0010u16.to_be_bytes());
+        b[4..16].copy_from_slice(&ACN_ID);
+        b[16..18].copy_from_slice(&flags(16));
+        b[18..22].copy_from_slice(&8u32.to_be_bytes()); // VECTOR_ROOT_E131_EXTENDED
+        b[22..38].copy_from_slice(cid);
+        b[38..40].copy_from_slice(&flags(38));
+        b[40..44].copy_from_slice(&2u32.to_be_bytes()); // VECTOR_E131_EXTENDED_DISCOVERY
+        b[44..44 + name.len()].copy_from_slice(&name);
+        b[112..114].copy_from_slice(&flags(112));
+        b[114..118].copy_from_slice(&1u32.to_be_bytes()); // VECTOR_UNIVERSE_DISCOVERY_UNIVERSE_LIST
+        b[118] = page as u8;
+        b[119] = last_page as u8;
+        for (i, u) in list.iter().enumerate() {
+            b[120 + 2 * i..122 + 2 * i].copy_from_slice(&u.to_be_bytes());
+        }
+        b
+    }).collect()
+}
+
+/// One list per network adapter: rows that leave by the same adapter are one list (two lists from one sender would
+/// overwrite each other at the receiver). `targets`: (output row, adapter, its universe filter). Returns the row to
+/// send from and the universes.
+fn discovery_lists(targets: &[(usize, Option<Ipv4Addr>, Option<&HashSet<u16>>)], universes: &BTreeSet<u16>) -> Vec<(usize, BTreeSet<u16>)> {
+    let mut by: Vec<(Option<Ipv4Addr>, usize, BTreeSet<u16>)> = vec![];
+    for (idx, via, only) in targets {
+        let list: BTreeSet<u16> = universes.iter().copied().filter(|u| only.map_or(true, |s| s.contains(u))).collect();
+        if list.is_empty() {
+            continue;
+        }
+        match by.iter_mut().find(|b| b.0 == *via) {
+            Some(b) => b.2.extend(list),
+            None => by.push((*via, *idx, list)),
+        }
+    }
+    by.into_iter().map(|(_, idx, list)| (idx, list)).collect()
+}
+
+/// The adapter address the OS route would use for multicast (nothing is sent).
+fn route_address() -> Option<Ipv4Addr> {
+    let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    s.connect((DISCOVERY_ADDRESS, SACN_PORT)).ok()?;
+    match s.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip),
+        _ => None,
+    }
 }
 
 /// One unicast target: an address, and the universes it takes (`None` = all).
@@ -235,12 +305,48 @@ pub struct SacnOut {
     pub usb_opener: usbdmx::Opener,
     /// USB targets lent to an RDM session: they stay silent (and are not reopened) until given back.
     rdm_hold: HashSet<String>,
+    /// When universe discovery last went out.
+    discovery_at: Option<Instant>,
 }
 
+/// A new CID: a version 4 UUID.
 fn random_cid() -> [u8; 16] {
     let mut c = [0u8; 16];
     getrandom::getrandom(&mut c).expect("system random");
+    c[6] = (c[6] & 0x0f) | 0x40;
+    c[8] = (c[8] & 0x3f) | 0x80;
     c
+}
+
+/// This machine's sender ID file, in the data folder. Never in the show, never sent to the pair peer or the store.
+pub const CID_FILE: &str = "sacn-cid.json";
+
+fn parse_cid(s: &str) -> Option<[u8; 16]> {
+    if s.len() != 32 || !s.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut c = [0u8; 16];
+    for (i, b) in c.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+    }
+    (c != [0u8; 16]).then_some(c)
+}
+
+/// The sender ID this machine keeps for pair node `node`, made and saved the first time. A file written on another
+/// machine (a copied data folder) is not reused: two senders must never share an ID. The error is why it couldn't be
+/// saved; the ID still works for this run.
+pub fn stored_cid(dir: &Path, node: &str, host: &str) -> ([u8; 16], Option<String>) {
+    let file = dir.join(CID_FILE);
+    let mut doc = std::fs::read_to_string(&file).ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v["host"] == host)
+        .unwrap_or_else(|| json!({ "host": host }));
+    if let Some(c) = doc[node].as_str().and_then(parse_cid) {
+        return (c, None);
+    }
+    let c = random_cid();
+    doc[node] = json!(c.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    (c, super::files::write_json_atomic(&file, &doc).err())
 }
 
 impl SacnOut {
@@ -248,7 +354,7 @@ impl SacnOut {
     pub fn new(cfg: SacnConfig) -> std::io::Result<SacnOut> {
         let mut o = SacnOut {
             cid: random_cid(), seq: HashMap::new(), sync_seq: HashMap::new(), art_seq: HashMap::new(), outs: vec![], stats: Stats::default(),
-            last_send: None, last: HashMap::new(), hold: false, killed: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), cfg,
+            last_send: None, last: HashMap::new(), hold: false, killed: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), discovery_at: None, cfg,
         };
         let t = SendTarget { id: String::new(), ip: None, protocol: "sacn".into(), universes: None, priority: None, dest: None, serial: None };
         let out = o.open(t);
@@ -260,6 +366,8 @@ impl SacnOut {
     }
 
     pub fn cid(&self) -> [u8; 16] { self.cid }
+    /// The stored sender ID, set before the first frame goes out.
+    pub fn set_cid(&mut self, cid: [u8; 16]) { self.cid = cid; }
 
     fn open(&self, t: SendTarget) -> Out {
         let mut st = TargetStats::default();
@@ -495,6 +603,37 @@ impl SacnOut {
         if !sent.is_empty() {
             self.last_send = Some(LastSend { at: now_ms(), universes: sent, offset: off });
         }
+        let on_wire: BTreeSet<u16> = show.spaces.values().filter_map(|s| frames.get(&s.id)).flat_map(|fr| fr.keys().copied()).collect();
+        self.send_discovery(&source, &on_wire);
+    }
+
+    /// Universe discovery, when it is due. It is not counted with the frames, and a send that fails is not an error of
+    /// its own: the data sends on the same adapter already show one.
+    fn send_discovery(&mut self, source: &str, universes: &BTreeSet<u16>) {
+        if self.discovery_at.map_or(false, |t| t.elapsed() < DISCOVERY_INTERVAL) {
+            return;
+        }
+        let route = if self.cfg.iface.is_none() && self.outs.iter().any(|o| o.t.protocol == "sacn" && o.t.ip.is_none()) { route_address() } else { None };
+        let rows: Vec<(usize, Option<Ipv4Addr>, Option<&HashSet<u16>>)> = self.outs.iter().enumerate()
+            .filter(|(_, o)| o.t.protocol == "sacn" && o.sock.is_some())
+            .map(|(i, o)| (i, o.t.ip.or(self.cfg.iface).or(route), o.t.universes.as_ref()))
+            .collect();
+        let lists = discovery_lists(&rows, universes);
+        if lists.is_empty() {
+            return;
+        }
+        self.discovery_at = Some(Instant::now());
+        if let Some(t) = &self.tap {
+            let all: BTreeSet<u16> = lists.iter().flat_map(|l| l.1.iter().copied()).collect();
+            for pkt in build_discovery_packets(&self.cid, source, &all) { t(&pkt); }
+        }
+        let to = SocketAddrV4::new(DISCOVERY_ADDRESS, self.port());
+        for (idx, list) in lists {
+            let Some(sock) = &self.outs[idx].sock else { continue };
+            for pkt in build_discovery_packets(&self.cid, source, &list) {
+                let _ = sock.send_to(&pkt, to);
+            }
+        }
     }
 
     fn terminate_one(&mut self, idx: usize, show: &Show, force: bool) {
@@ -546,6 +685,85 @@ mod tests {
         assert!(parse_unicast("10.0.0.1@0").is_err());
         assert!(parse_unicast("10.0.0.1@5-3").is_err());
         assert_eq!(parse_unicast("").unwrap(), None);
+    }
+
+    #[test]
+    fn discovery_layout_and_pages() {
+        use super::super::sacn_monitor::{parse_e131, Kind};
+        let cid = [7u8; 16];
+        let p = build_discovery_packets(&cid, "QLX A", &[300, 1, 2].into());
+        assert_eq!(p.len(), 1);
+        let b = &p[0];
+        assert_eq!(b.len(), 126);
+        assert_eq!(&b[16..22], &[0x70, 110, 0, 0, 0, 8]); // root flags+length, vector
+        assert_eq!(&b[38..44], &[0x70, 88, 0, 0, 0, 2]); // framing
+        assert_eq!(&b[108..112], &[0, 0, 0, 0]); // reserved
+        assert_eq!(&b[112..120], &[0x70, 14, 0, 0, 0, 1, 0, 0]); // discovery layer, page 0 of 0
+        assert_eq!(&b[120..], &[0, 1, 0, 2, 1, 44]); // ascending
+        let Some(Kind::Discovery { source_name, page, last_page, universes }) = parse_e131(b).map(|p| p.kind) else { panic!("not discovery") };
+        assert_eq!((source_name.as_str(), page, last_page, universes), ("QLX A", 0, 0, vec![1, 2, 300]));
+        let many: BTreeSet<u16> = (1..=600).collect();
+        let p = build_discovery_packets(&cid, "QLX", &many);
+        assert_eq!(p.iter().map(|b| (b.len(), b[118], b[119])).collect::<Vec<_>>(), vec![(1144, 0, 1), (296, 1, 1)]);
+        assert!(build_discovery_packets(&cid, "QLX", &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn discovery_lists_are_per_adapter() {
+        let (nic1, nic2) = (Some(Ipv4Addr::new(10, 0, 0, 1)), Some(Ipv4Addr::new(10, 0, 1, 1)));
+        let (a, b, none): (HashSet<u16>, HashSet<u16>, HashSet<u16>) = ([1].into(), [2, 3].into(), [99].into());
+        let us: BTreeSet<u16> = [1, 2, 3].into();
+        let lists = discovery_lists(&[(0, nic1, Some(&a)), (1, nic2, None), (2, nic1, Some(&b)), (3, Some(Ipv4Addr::LOCALHOST), Some(&none))], &us);
+        assert_eq!(lists, vec![(0, [1, 2, 3].into()), (1, [1, 2, 3].into())]);
+        assert_eq!(discovery_lists(&[(0, nic1, Some(&b))], &us), vec![(0, [2, 3].into())]);
+    }
+
+    #[test]
+    fn discovery_every_ten_seconds() {
+        use super::super::engine::LookEngine;
+        use super::super::sacn_monitor::{parse_e131, Kind};
+        use std::sync::{Arc, Mutex};
+        let show = super::super::load_show_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/sample-show.qlx.json"))).unwrap().show;
+        let eng = LookEngine::new(show);
+        let frames = eng.frames();
+        let want: BTreeSet<u16> = eng.show.spaces.values().flat_map(|s| s.universes.keys().copied()).collect();
+        let seen: Arc<Mutex<Vec<Vec<u16>>>> = Arc::default();
+        let mut out = SacnOut::new(SacnConfig { unicast: parse_unicast("127.0.0.1").unwrap(), iface: None, port: Some(9), art_port: Some(9) }).unwrap();
+        let s = seen.clone();
+        out.tap = Some(Arc::new(move |b: &[u8]| if let Some(Kind::Discovery { universes, .. }) = parse_e131(b).map(|p| p.kind) { s.lock().unwrap().push(universes) }));
+        out.hold = true;
+        out.tick(&eng.show, &frames);
+        assert!(seen.lock().unwrap().is_empty(), "nothing while held");
+        out.hold = false;
+        out.tick(&eng.show, &frames);
+        out.tick(&eng.show, &frames);
+        assert_eq!(*seen.lock().unwrap(), vec![want.iter().copied().collect::<Vec<_>>()], "one in the interval");
+        out.discovery_at = Instant::now().checked_sub(DISCOVERY_INTERVAL);
+        out.tick(&eng.show, &frames);
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn stored_cid_is_kept_per_machine_and_node() {
+        let dir = std::env::temp_dir().join(format!("qlx-cid-{}-{:?}", std::process::id(), random_cid()));
+        let (a, e) = stored_cid(&dir, "A", "desk");
+        assert_eq!(e, None);
+        assert_eq!((a[6] >> 4, a[8] >> 6), (4, 2), "version 4 UUID");
+        assert_eq!(stored_cid(&dir, "A", "desk"), (a, None), "same after a restart");
+        let (b, _) = stored_cid(&dir, "B", "desk");
+        assert_ne!(a, b);
+        assert_eq!(stored_cid(&dir, "A", "desk").0, a);
+        assert_ne!(stored_cid(&dir, "A", "other-desk").0, a, "a copied data folder gets its own ID");
+        std::fs::write(dir.join(CID_FILE), "not json").unwrap();
+        let (c, _) = stored_cid(&dir, "A", "desk");
+        assert_eq!(stored_cid(&dir, "A", "desk").0, c);
+        let _ = std::fs::remove_dir_all(&dir);
+        // can't be saved: still a usable ID, and why
+        let file = std::env::temp_dir().join(format!("qlx-cid-file-{}", std::process::id()));
+        std::fs::write(&file, "x").unwrap();
+        let (d, e) = stored_cid(&file, "A", "desk");
+        assert!(d != [0u8; 16] && e.is_some());
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

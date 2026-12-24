@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### sACN
+- Universe discovery (E1.31-2018) is sent every 10 s on each sACN adapter.
+- The sender ID (CID) stays the same across restarts (`sacn-cid.json` in the data folder, per machine).
+
 ### FX editor
 - Typing in the effect name no longer drops focus to the command line.
 - Picking an option inside an edited form (SPEED unit, select lists) no longer asks DISCARD UNSAVED CHANGES.
