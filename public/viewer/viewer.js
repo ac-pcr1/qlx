@@ -255,18 +255,20 @@ function light() {
 }
 
 // ---- feed ----
-let ws = null;
+let ws = null, dropped = false;
 function subscribe() { if (ws?.readyState === 1 && S.space) ws.send(JSON.stringify({ type: 'levels', spaces: [S.space], stage: S.src === 'stage' })); }
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { S.linked = true; $('#link').innerHTML = '<span class="ok">LINKED</span>'; subscribe(); };
+  ws.onopen = () => { S.linked = true; $('#link').innerHTML = '<span class="ok">LINKED</span>'; subscribe();
+    if (dropped) ws.send('{"type":"show"}'); // levels come in show order: a show changed meanwhile would light the wrong fixtures
+  };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'levels') applyLevels(m.spaces?.[S.space]);
     else if (m.type === 'show') { S.show = m.show; spaces(); buildRig(); }
     else if (m.type === 'viewer') location.reload(); // the pack was rebuilt (import or room editor SAVE TO QLX)
   };
-  ws.onclose = () => { S.linked = false; $('#link').innerHTML = '<span class="bad">NO SERVER</span>'; setTimeout(connect, 1500); };
+  ws.onclose = () => { S.linked = false; dropped = true; $('#link').innerHTML = '<span class="bad">NO SERVER</span>'; setTimeout(connect, 1500); };
 }
 
 // ---- HUD ----

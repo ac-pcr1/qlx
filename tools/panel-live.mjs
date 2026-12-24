@@ -320,6 +320,14 @@ test('config: the work lights TEST button follows SAFE', async T => {
 });
 
 // ---------- 3D viewer: its feed only (the page needs WebGL) ----------
+test('viewer: takes the show again after a lost link', async T => {
+  const src = readFileSync(join(root, 'public/viewer/viewer.js'), 'utf8');
+  const S = { show: (await T.get('api/look')).show, space: 'interview', src: 'live' };
+  new Function('S', '$', 'spaces', 'buildRig', 'applyLevels', `${src.slice(src.indexOf('let ws = null'), src.indexOf('// ---- HUD ----'))}\nconnect();`)(S, () => ({}), () => {}, () => {}, () => {});
+  await sleep(500); await T.stop(); await T.start();
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(2500);
+  must(S.show.looks.night.name === 'Late', 'it draws the levels on the rig from before the link was lost');
+});
 
 // ---------- every page ----------
 const BAD = '<img src=x onerror=alert(1)>';
