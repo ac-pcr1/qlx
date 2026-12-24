@@ -1,7 +1,7 @@
 // Panel tests against a live engine with more than one operator: what a control does when the state ticks twice a
 // second, another station edits the show, or the link drops while it is being used. Runs the panel's own scripts in
 // Node (tools/minidom.mjs), so it needs no browser: only a built engine (cargo build -p studio-lx, or QLX_BIN).
-// Run: node tools/panel-live.mjs [name filter]. Ports from PORT (default 18310), loopback only, no sACN.
+// Run: node tools/panel-live.mjs [name filter]. Ten ports from PORT (default 18310), loopback only, no sACN.
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -68,7 +68,7 @@ async function run({ name, fn, opts }, port) {
     must(!minidom.errors.length, `script errors: ${minidom.errors.map(e => e.stack || e).slice(0, 2).join(' | ')}`);
     return null;
   } catch (e) { return process.env.VERBOSE ? e.stack : e.message; }
-  finally { srv?.kill(); rmSync(data, { recursive: true, force: true }); }
+  finally { srv?.kill('SIGKILL'); rmSync(data, { recursive: true, force: true }); }
 }
 
 // ---------- RUN ----------
@@ -362,10 +362,11 @@ if (i > 0) {
   if (err) console.log(err);
   process.exit(err ? 1 : 0);
 }
-let port = Number(process.env.PORT || 18310), bad = 0;
+const base = Number(process.env.PORT || 18310);
+let bad = 0;
 for (const [n, t] of TESTS.entries()) {
   if (process.argv[2] && !t.name.includes(process.argv[2])) continue;
-  const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url), '--one', String(n), String(port++)], { encoding: 'utf8', timeout: 90000 });
+  const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url), '--one', String(n), String(base + n % 10)], { encoding: 'utf8', timeout: 90000 });
   if (r.status) bad++;
   console.log(r.status ? `FAIL  ${t.name}: ${(r.stdout + r.stderr).trim().slice(0, 900)}` : `ok    ${t.name}`);
 }
