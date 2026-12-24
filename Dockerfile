@@ -20,6 +20,8 @@ COPY test/fixtures/sample-show.qlx.json /usr/local/share/qlx/sample-show.qlx.jso
 # The show file, its live state and the event log live in /data, outside the image.
 RUN adduser -D -H -u 1000 qlx && mkdir -p /data && chown qlx:qlx /data
 VOLUME /data
+# Demo branch: the public demo. The show, outputs and settings options above are ignored.
+ENV QLX_DEMO=1
 ENV LX_SHOW=/data/show.qlx.json LX_ARGS=""
 # HTTP + panels only (the hosted deploy takes its port from EXPOSE). RossTalk 7788, closures 7789,
 # OSC 8000 and sACN need --network host.
