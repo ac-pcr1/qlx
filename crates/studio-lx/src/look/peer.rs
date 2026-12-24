@@ -102,6 +102,8 @@ struct Core {
     heard_leading: Option<f64>,
     peer: Peer,
     polling: bool,
+    /// Counts role changes: an answer to a call made before the last one says nothing about now.
+    role_gen: u64,
     takeovers: u64,
     self_seen: bool,
     forward_due: bool,
@@ -132,7 +134,7 @@ impl PairRun {
         let s = Settings::new(cfg["pollMs"].as_f64().unwrap_or(200.0), cfg["failoverMs"].as_f64().unwrap_or(1500.0));
         let p = Arc::new(PairRun {
             core: Mutex::new(Core { rank: rank_of(&node), node, station: "qlx".into(), instance, s, term: 0, started_at: 0.0, last_peer_ok: None, last_eval: 0.0, heard_leading: None, peer: Peer::default(),
-                polling: false, takeovers: 0, self_seen: false, forward_due: false, start_as_leader, role_init: false, wire_hold: false }),
+                polling: false, role_gen: 0, takeovers: 0, self_seen: false, forward_due: false, start_as_leader, role_init: false, wire_hold: false }),
             q: Arc::new(Mutex::new(Queues::default())), public: Arc::new(Pub::default()),
             role: Arc::new(AtomicU8::new(ROLE_SYNCING)), env, link, stop: Arc::new(Default::default()), born: std::time::Instant::now(), cfg, copy_error: Mutex::new(None),
         });
@@ -174,6 +176,7 @@ impl PairRun {
         let prev = self.role.swap(role, Ordering::SeqCst);
         let had_prev = c.role_init;
         c.role_init = true;
+        c.role_gen += 1;
         let (pn, nn) = (role_name(prev), role_name(role));
         if log && prev != role {
             self.env.log(if role == ROLE_LEADER { "takeover" } else { "role" }, json!({ "node": c.node, "term": c.term, "from": pn, "to": nn, "reason": reason }));
@@ -202,20 +205,21 @@ impl PairRun {
 
     // ---------- the poll ----------
     fn poll(&self) {
-        let (body, t0, fail_ms) = {
+        let (body, t0, gen) = {
             let mut c = self.core.lock().unwrap();
             if c.polling { return; }
             c.polling = true;
             let report: Vec<u64> = std::mem::take(&mut self.q.lock().unwrap().to_report);
             (json!({ "station": c.station, "node": c.node, "rank": c.rank, "term": c.term, "role": role_name(self.role()), "looksTag": self.env.looks_tag(), "matched": report, "instance": c.instance }),
-             self.mono(), c.s.failover_ms)
+             self.mono(), c.role_gen)
         };
         let reported: Vec<u64> = body["matched"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).collect()).unwrap_or_default();
-        let _ = fail_ms;
         let r = self.link.sync(&body);
         let mut c = self.core.lock().unwrap();
         c.polling = false;
+        if self.stop.load(Ordering::SeqCst) { return; }
         match r {
+            Ok(_) if c.role_gen != gen => { c.last_peer_ok = Some(self.mono()); }
             Ok(resp) => { let rtt = (self.mono() - t0) as i64; self.on_answer(&mut c, &resp, rtt); }
             Err(e) => { c.peer.ok = false; c.peer.error = Some(e); let mut q = self.q.lock().unwrap(); let mut back = reported; back.append(&mut q.to_report); q.to_report = back; }
         }
@@ -815,5 +819,28 @@ mod order_tests {
         assert_eq!(*sent.lock().unwrap(), vec!["NEW".to_string()]);
         assert!(t.logged.lock().unwrap().contains(&"dropped".to_string()));
         b.close();
+    }
+
+    #[test]
+    fn an_answer_from_before_a_handover_does_not_take_the_lead_back() {
+        let t = Arc::new(T::default());
+        let slow = Arc::new(AtomicBool::new(false));
+        let handed = Arc::new(AtomicBool::new(false));
+        let (s, h) = (slow.clone(), handed.clone());
+        let a = start("A", true, &t, L {
+            sync: Box::new(move |_| {
+                let r = if h.load(SeqCst) { says("B", "leader", 2) } else { says("B", "follower", 1) };
+                if s.swap(false, SeqCst) { std::thread::sleep(Duration::from_millis(300)); }
+                Ok(r)
+            }),
+            apply: none(), promote: { let h = handed.clone(); Box::new(move |_| { h.store(true, SeqCst); Ok(json!({ "ok": true })) }) },
+        });
+        assert!(wait(|| a.status()["peer"]["ok"] == true, 2000));
+        slow.store(true, SeqCst);
+        assert!(wait(|| !slow.load(SeqCst), 1000)); // an answer is on its way
+        assert_eq!(a.handover("test")["ok"], true);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!((a.role(), a.status()["takeovers"].as_u64()), (ROLE_FOLLOWER, Some(0)));
+        a.close();
     }
 }
