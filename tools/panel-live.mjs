@@ -267,6 +267,16 @@ test('DELETE: a renumber while the question is open deletes nothing else', async
   must(left.day, 'DELETE NIGHT deleted DAY'); must(!left.night, 'NIGHT is still there');
 }, { edit: d => { d.triggers = {}; } });
 
+test('overlay: SURVIVE LOOK CHANGE has a button', async T => {
+  await T.open('edit', 'library');
+  await press(button('OVERLAYS', $('#libtabs'))); await press($('#liblist .lib-item')); must(await until(() => $('.lib-head')), 'no editor');
+  const id = Object.keys((await T.doc()).overlays)[0], b = button('SURVIVE', $('.lib-head'));
+  must(b, 'right-click only'); await press(b); await sleep(600);
+  must((await T.doc()).overlays[id].survive === true, 'not set');
+  await until(() => button('SURVIVE', $('.lib-head'))); await press(button('SURVIVE', $('.lib-head'))); await sleep(600);
+  must(!(await T.doc()).overlays[id].survive, 'not taken off');
+});
+
 // ---------- SETUP ----------
 test('patch: NEW with a used ID does not replace the channel', async T => {
   await T.open('setup', 'patch'); must(await until(() => $('#pform input')), 'no form');
@@ -308,6 +318,8 @@ test('config: the work lights TEST button follows SAFE', async T => {
   await T.cmd({ op: 'panic', space: 'interview', on: true }); await sleep(900);
   must(button('TEST: WORK LIGHTS OFF'), `SAFE is on and the button reads ${button('TEST: WORK LIGHTS').innerText}`);
 });
+
+// ---------- 3D viewer: its feed only (the page needs WebGL) ----------
 
 // ---------- every page ----------
 const BAD = '<img src=x onerror=alert(1)>';

@@ -693,6 +693,8 @@
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
           kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
             onclick: () => Q.line(archiveLine(o)) }, 'ARCHIVED') : null,
+          kind === 'overlay' ? h('button', { type: 'button', class: 'lib-arch' + (o.survive ? ' sel' : ''), 'aria-pressed': String(!!o.survive), title: 'A look change releases overlays. SURVIVE keeps this one up.',
+            onclick: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) }, 'SURVIVE LOOK CHANGE') : null,
           kind === 'look' || kind === 'overlay' ? h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
             ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
               onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))) : null,

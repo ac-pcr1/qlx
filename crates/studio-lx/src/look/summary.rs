@@ -167,7 +167,7 @@ pub fn show_summary(eng: &LookEngine, doc: &Value, show_seq: u64, warnings: &[St
         let raw = d(doc, "overlays", id);
         let hit = overlay.hit.as_ref().map(|h| json!({ "hold": h.hold, "retrigger": h.retrigger })).unwrap_or(Value::Null);
         (id.clone(), json!({ "name": overlay.name, "space": overlay.space, "number": raw.and_then(|r| r.get("number")).cloned().unwrap_or(Value::Null),
-            "hit": hit, "exclusive": overlay.exclusive, "merge": overlay.merge, "priority": overlay.priority }))
+            "hit": hit, "exclusive": overlay.exclusive, "merge": overlay.merge, "priority": overlay.priority, "survive": overlay.survive }))
     }).collect();
 
     let mut fx: Map<String, Value> = Map::new();
