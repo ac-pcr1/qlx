@@ -931,11 +931,11 @@
   }, 1000);
   const connect = () => {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { Q.connected = true; heard = performance.now(); sendLevelSubscription(); load(); };
+    ws.onopen = () => { Q.connected = true; heard = performance.now(); sendLevelSubscription(); load(true); };
     ws.onmessage = e => {
       heard = performance.now();
       const m = JSON.parse(e.data);
-      if (m.type === 'state') { Q.state = m.state; Q.trackRuns(m.state); if (Q.show && m.state.showSeq !== Q.show.seq) load(); else Q.render(); }
+      if (m.type === 'state') { Q.state = m.state; Q.trackRuns(m.state); if (!Q.show || m.state.showSeq !== Q.show.seq) load(); else Q.render(); }
       else if (m.type === 'show') { setShow(m.show); Q.doc = null; remount(); }
       else if (m.type === 'settings') {
         Q.appSettings = { ...Q.appSettings, ...m.settings };
@@ -959,19 +959,30 @@
     Q.doc = null;
     return { ok: true, ...r };
   };
-  async function load() {
+  let failed = false, loading = false, again = false;
+  async function load(rebuild = false) {
+    again ||= rebuild;
+    if (loading) return; // a state tick with a newer show asks again
+    loading = true;
+    const all = again || failed || !built; again = false;
+    try { await loadNow(all); } finally { loading = false; }
+  }
+  async function loadNow(rebuild) {
     try { Q.pageTable = (await import('/lib/cli/wasm.js')).cli; } catch { /* no numbers shown; names still jump */ }
     const r = await Q.refreshLook();
     if (r.offline) return; // the socket's own reconnect loads again
     if (!r.ok) {
-      document.body.replaceChildren(h('div', { class: 'pad m' },
+      failed = true; built = false; setTimeout(load, 2000);
+      clearBody();
+      document.body.prepend(h('div', { class: 'pad m' },
         h('p', { class: 'bad' }, r.message || 'COULD NOT LOAD SHOW'),
         h('p', { class: 'dim' }, 'CHECK THAT THE LOOK SERVER IS RUNNING, THEN RELOAD.')));
       return;
     }
+    failed = false;
     Q.call('GET', '/api/about').then(a => { if (a.ok) { Q.about = a; Q.render(); } });
     await Q.account?.refresh?.(); // what this browser may do: the Setup PIN's key or an account's
-    if (Q.unsaved().length) { Q.syncBar(); remount(); }
+    if (!rebuild || Q.unsaved().length) { Q.syncBar(); showChanged(); }
     else { built = false; Q.syncBar(); Q.render(true); }
     if (Q.show.firstStart && !session.get('qlx.firstStartSeen')) { session.set('qlx.firstStartSeen', true); Q.demos(true); }
   }
@@ -1485,6 +1496,7 @@
     if (nav) navLayoutObs.observe(nav);
     queueNavLayout();
   };
+  const clearBody = () => { for (const el of [...document.body.childNodes]) if (el.tagName !== 'DIALOG') el.remove(); };
   function build() {
     document.title = `QLX · ${Q.show.name}`;
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
@@ -1497,7 +1509,7 @@
     const typed = builtMode === Q.mode ? $('#cmdline')?.value : '', typing = !!typed && document.activeElement === $('#cmdline');
     builtMode = Q.mode;
     Q.menu.close?.();
-    for (const el of [...document.body.childNodes]) if (el.tagName !== 'DIALOG') el.remove();
+    clearBody();
     document.body.prepend(
       h('div', { id: 'chrome', 'data-mode': Q.mode },
         h('div', { id: 'top', 'data-mode': Q.mode, 'data-fit': topFit },
@@ -1671,7 +1683,7 @@
   let pending = false, force = false;
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
   function render(f) {
-    if (!Q.show) return;
+    if (!Q.show || failed) return;
     if (pressed) { pressed.due = true; pressed.force ||= f; return; }
     if (!SIDE.includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)

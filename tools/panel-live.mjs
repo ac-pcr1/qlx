@@ -147,6 +147,13 @@ test('a feed that goes silent reads NO LINK', async T => {
   must(!shown, 'the engine is frozen and the panel still reads as linked');
   must(await until(() => QLX.connected), 'does not link again');
 });
+test('a load that fails on reconnect recovers', async T => {
+  await T.open();
+  const ok = T.answerWith(/api\/look/, 502, 'bad gateway');
+  await T.stop(); await T.start(); await sleep(2500);
+  ok(); await sleep(3000);
+  must($('#sbstate'), 'the panel stays on the error');
+});
 
 test('HELP opens again after a mode change', async T => {
   await T.open();
