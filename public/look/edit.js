@@ -482,6 +482,7 @@
             let result;
             try {
               result = await Q.send({ op: 'lookchannel', kind, id, space: S.id, changes, revision: detail.revision, confirmedOnAir: air });
+              if (result.offline) throw new Error(result.message);
             } catch { result = { ok: false, message: 'Not acknowledged · review current stored values before retrying', conflict: 'revision' }; }
             current.busy = false;
             current.confirmOnAir = result.conflict === 'onAir';

@@ -12,7 +12,7 @@
   // The same colours as the status bar badge (live, standby, off), each with a mark so colour is never the only cue.
   const MARK = { live: '▲', standby: '◆', off: '▼' };
 
-  async function load() { info = await Q.call('GET', '/api/outputs'); }
+  async function load() { const r = await Q.call('GET', '/api/outputs'); if (!r.offline) info = r; }
   async function run(cmd) {
     if (busy) return;
     busy = true; draw();

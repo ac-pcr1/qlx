@@ -13,7 +13,9 @@
   const A = Q.account = { redrawWith: fn => { redraw = fn; } };
 
   A.refresh = async () => {
-    Q.auth = await Q.call('GET', '/api/auth/whoami');
+    const who = await Q.call('GET', '/api/auth/whoami');
+    if (who.offline) return; // no answer is not a sign-out
+    Q.auth = who;
     Q.setupOk = !!Q.auth.setup;
     if (Q.setupKey && !Q.auth.setup && !Q.auth.user) Q.dropKey();
   };

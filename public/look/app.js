@@ -375,8 +375,11 @@
   };
   Q.call = async (method, path, body) => {
     const operator = Q.operator();
-    const r = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-qlx-mode': Q.mode,
-      ...(operator ? { 'x-qlx-operator': encodeURIComponent(operator) } : {}), ...(Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try {
+      r = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-qlx-mode': Q.mode,
+        ...(operator ? { 'x-qlx-operator': encodeURIComponent(operator) } : {}), ...(Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    } catch { return { ok: false, offline: true, message: 'NO LINK TO SERVER' }; } // an answer like any refusal, so every button says so
     const out = await r.json().catch(() => ({ ok: false, message: `HTTP ${r.status}` }));
     if (r.status === 403 && out.setup === false && Q.setupOk) Q.lock('SETUP LOCKED: UNLOCK AGAIN');
     return out;
@@ -937,7 +940,7 @@
   };
   Q.refreshLook = async () => {
     const r = await Q.call('GET', '/api/look');
-    if (!r?.show) return { ok: false, message: r?.message || 'NO SHOW FROM ENGINE' };
+    if (!r?.show) return { ok: false, offline: r?.offline, message: r?.message || 'NO SHOW FROM ENGINE' };
     Q.loadAppSettings();
     setShow(r.show); Q.state = r.state; Q.version = r.version; Q.trackRuns(r.state);
     if (!Q.show.spaces.some(S => S.id === Q.space)) Q.space = Q.show.spaces[0]?.id;
@@ -948,6 +951,7 @@
   async function load() {
     try { Q.pageTable = (await import('/lib/cli/wasm.js')).cli; } catch { /* no numbers shown; names still jump */ }
     const r = await Q.refreshLook();
+    if (r.offline) return; // the socket's own reconnect loads again
     if (!r.ok) {
       document.body.replaceChildren(h('div', { class: 'pad m' },
         h('p', { class: 'bad' }, r.message || 'COULD NOT LOAD SHOW'),
@@ -961,7 +965,12 @@
     if (Q.show.firstStart && !session.get('qlx.firstStartSeen')) { session.set('qlx.firstStartSeen', true); Q.demos(true); }
   }
   // The show document (setup pages and field forms); fetched when a page needs it, dropped on every show change.
-  Q.loadDoc = async () => (Q.doc ||= await Q.call('GET', '/api/show'));
+  Q.loadDoc = async () => {
+    if (Q.doc) return Q.doc;
+    const doc = await Q.call('GET', '/api/show');
+    if (doc.offline) throw new Error(doc.message); // never kept as the show
+    return (Q.doc = doc);
+  };
 
   // ---------- modes and setup ----------
   // RUN always opens on PLAYBACK, the default state; EDIT and SETTINGS reopen their last page.

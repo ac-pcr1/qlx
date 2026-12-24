@@ -107,11 +107,30 @@ test('OUTPUT panel: opens again after the link drops with it open', async T => {
   if (!$('dialog.outputpanel[open]')) await press($('#sbstate'));
   must($('dialog.outputpanel[open]'), 'the OUTPUT panel does not open');
 });
+test('OUTPUT panel: a failed request does not leave it dead', async T => {
+  await T.open('setup', 'settings');
+  await press($('#sbstate')); await sleep(300);
+  const on = T.offline(/api\/(command|outputs)/);
+  await press(button('OFF', $('dialog.outputpanel'))); await sleep(500); on();
+  if (dialog() !== $('dialog.outputpanel')) await answer('CANCEL');
+  await sleep(2500);
+  must(!button('KILL OUTPUT', $('dialog.outputpanel')).disabled, 'KILL OUTPUT stays disabled');
+});
 test('command line: a typed line survives a reconnect', async T => {
   await T.open();
   fill($('#cmdline'), 'TAKE LOOK NIGHT');
   await T.stop(); await T.start(); must(await until(() => QLX.connected), 'no reconnect'); await sleep(700);
   must($('#cmdline').value === 'TAKE LOOK NIGHT', 'the typed line is gone');
+});
+test('no link: a button and a typed line say so', async T => {
+  await T.open();
+  T.offline(/api\/(command|cmd)/);
+  QLX.feedback('X');
+  await press($(`${board}.safebtn`)); await sleep(200);
+  must(/NO LINK/.test($('#cmdres').innerText), 'WORK LIGHTS gave no answer');
+  QLX.feedback('X');
+  fill($('#cmdline'), 'TAKE LOOK NIGHT'); await key('Enter'); await sleep(300);
+  must(/NO LINK/.test($('#cmdres').innerText), 'the typed line gave no answer');
 });
 
 test('HELP opens again after a mode change', async T => {
