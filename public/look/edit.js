@@ -995,8 +995,7 @@
       usedBy.looks.length || usedBy.overlays.length || usedBy.fx.length
         ? h('div', {}, usedLine('LOOKS', usedBy.looks), usedLine('OVERLAYS', usedBy.overlays), usedLine('FX', usedBy.fx))
         : h('div', { class: 'dim m' }, 'NONE'),
-      h('button', { class: 'big', onclick: () => Q.line(palRef(id)) }, 'PREVIEW TO STAGE'),
-      h('button', { class: 'on big', onclick: () => Q.line(`UPDATE ${palRef(id)}`) }, 'UPDATE PALETTE'));
+      );
     const swatch = (own[0] && Q.valueSwatch(own[0].values)) || Q.show.presets[id]?.colour || 'var(--p2)';
     $('#pdetbody').replaceChildren(
       h('div', { class: 'pdhead' },
@@ -1009,6 +1008,11 @@
           pick(fs);
         } }, 'COLOUR') : null,
         h('button', { id: 'pdvalues', class: palValues ? 'on' : '', onclick: () => { palValues = !palValues; syncPalTools(); } }, 'VALUES')),
+      h('div', { class: 'pdacts' },
+        h('button', { onclick: () => Q.line(palRef(id)) }, 'PREVIEW TO STAGE'),
+        h('button', { class: 'on', onclick: () => Q.line(`UPDATE ${palRef(id)}`) }, 'UPDATE'),
+        h('button', { onclick: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, Q.show.presets[id]?.name) }, 'LABEL…'),
+        h('button', { class: 'danger', onclick: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } }, 'DELETE…')),
       board,
       members);
     $('#pused').replaceChildren(side);
@@ -1029,7 +1033,7 @@
     ref: (a, b) => (KORD[a[1].palette ?? 'all'] ?? 9) - (KORD[b[1].palette ?? 'all'] ?? 9) || (a[1].number ?? Infinity) - (b[1].number ?? Infinity),
     name: Q.byText(([, P]) => P.name), kind: Q.byText(([, P]) => P.palette || 'all'),
   }, { key: 'ref', dir: 1 });
-  // PALETTES: tap a row to apply it to the selection; UPDATE, LABEL and DELETE act on the row last tapped.
+  // PALETTES: tap a row to apply it to the selection; UPDATE, LABEL and DELETE are on that row's detail panel.
   // The home palette is not in the list: HOME PALETTE… opens its editor in place of the list (AC, Dec 6).
   let palPick = null, homeView = false, palKind = 'color';
   const PAL_KIND = { color: 'COLOUR', intensity: 'INTENSITY', all: 'PRESET' };
@@ -1083,7 +1087,6 @@
       const rows = palSort.apply(matched.filter(([, P]) => kindOf(P) === palKind));
       if (rows.length && (!palPick || kindOf(Q.show.presets[palPick]) !== palKind)) palPick = rows[0][0];
       $('#palqcount').textContent = `${rows.length} ${PAL_KIND[palKind]}`;
-      const P0 = !homeView && palPick && Q.show.presets[palPick], ref0 = P0 && palRef(palPick);
       const palMenu = (id, P) => [
         { label: 'APPLY TO SELECTION', run: () => Q.line(palRef(id)) },
         { label: 'UPDATE', run: () => Q.line(`UPDATE ${palRef(id)}`) },
@@ -1091,11 +1094,7 @@
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } },
       ];
       $('#palacts').replaceChildren(
-        h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'),
-        h('span', { class: 'dim m' }, P0 ? palLabel(palPick) : ''),
-        h('button', { disabled: !P0, onclick: () => Q.line(`UPDATE ${ref0}`) }, 'UPDATE'),
-        h('button', { disabled: !P0, onclick: () => ask(`Label for ${palLabel(palPick)}:`, v => `LABEL ${ref0} ${v}`, P0.name) }, 'LABEL…'),
-        h('button', { class: 'danger', disabled: !P0, onclick: async () => { const id = palPick; if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } }, 'DELETE…'));
+        h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'));
       if (homeView) return;
       palDetail();
       const recKind = { color: ['CP', 'a colour palette (CP). Number:'], intensity: ['IP', 'an intensity palette (IP). Number:'], all: ['PRESET', 'a preset. Number:'] }[palKind];
@@ -1104,7 +1103,7 @@
             // Tap posts the noun (CP 5). Fixtures selected: it applies to them. Nothing selected: it opens as the record
             // target (bare UPDATE and LABEL act on it). The row opens either way.
             onclick: () => { palPick = id; Q.line(palRef(id), {}, { quiet: !selectedFixtures().size }); Q.render(); },
-            // Right-click / long press: the toolbar's actions for this palette (UPDATE, LABEL, DELETE stay on the bar).
+            // Right-click / long press: the detail panel's actions for this palette.
             ...Q.contextMenu(() => { palPick = id; Q.render(); return palMenu(id, P); }) },
             h('i', { class: 'psq', style: { background: P.colour || 'var(--p2)' } }),
             h('span', { class: 'pcopy' }, h('b', {}, P.number != null ? palLabel(id) : ''), h('span', {}, U(P.name)))); }),

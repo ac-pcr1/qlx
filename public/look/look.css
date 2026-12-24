@@ -1121,6 +1121,9 @@ table.t tr.unsaved > td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
 .paldet .pdhead button.on{border-color:var(--live);color:var(--live)}
 .paldet .cpdock{max-height:none;width:100%}
 .pdhead{display:flex;align-items:center;gap:10px}
+.pdacts{display:flex;flex-wrap:wrap;gap:6px}
+.pdacts button{flex:1 1 auto;min-height:34px;font:700 11px var(--mono)}
+.paldet[hidden]{display:none}
 .pdhead b{font:700 13px var(--mono);letter-spacing:.04em}
 .psq.lg{width:44px;height:52px;border-radius:6px;flex:none;border:1px solid #0006}
 .pdhead .dim{font:600 12px var(--mono)}
