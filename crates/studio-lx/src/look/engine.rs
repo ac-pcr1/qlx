@@ -147,6 +147,8 @@ pub struct LookEngine {
     pub talent_timeout_min: f64,
     /// The command being run came in over RossTalk or a closure.
     cur_auto: bool,
+    /// The clock at the last tick, to notice it being set back.
+    last_tick: f64,
 }
 
 /// One step of UNDO or REDO: the show document as it was, what the edit was called, and whether it was a Setup edit.
@@ -194,6 +196,7 @@ impl LookEngine {
             manual_after_auto: true,
             talent_timeout_min: 60.0,
             cur_auto: false,
+            last_tick: f64::NEG_INFINITY,
             setup: false,
             on_reset: None,
         }
@@ -388,6 +391,12 @@ impl LookEngine {
 
     pub fn tick(&mut self, now: Option<f64>) -> bool {
         let now = now.unwrap_or_else(|| self.now());
+        // The machine's clock was set back (NTP, by hand): take the running times with it, or every fade that is over
+        // would be "not started yet" and the look before it would come back on stage.
+        if now < self.last_tick {
+            self.runtime.shift((now - self.last_tick).floor());
+        }
+        self.last_tick = now;
         let mut changed = false;
         let tmo = self.talent_timeout_min * 60000.0;
         // What this tick ends, as (space, message): each gets a log row, so a change nobody pressed can be explained.

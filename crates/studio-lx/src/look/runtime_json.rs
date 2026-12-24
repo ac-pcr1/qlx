@@ -131,6 +131,13 @@ impl LookEngine {
             next.insert(id.clone(), spaces.get(id).map(space_of).unwrap_or_default());
         }
         self.runtime = Runtime { seq, spaces: next };
+        // A restart with the clock behind the saved state (not set yet after a power cut): how long ago it was saved is
+        // unknown, so its fades count as done (an hour old). Not on a copy of the leader, whose times are read again at
+        // every poll.
+        if !force {
+            let now = self.now();
+            if let Some(d) = self.runtime.newest().map(|t| now - t).filter(|d| *d < 0.0) { self.runtime.shift((d - 3_600_000.0).floor()); }
+        }
         self.drop_missing();
         true
     }

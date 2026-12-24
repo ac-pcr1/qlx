@@ -317,6 +317,40 @@ fn an_overlay_let_go_by_a_take_fades_the_same_on_the_other_copy() {
     assert_eq!(dmx(&b, "interview", 6), dmx(&a, "interview", 6));
 }
 
+#[test]
+fn a_clock_set_back_does_not_bring_the_old_look_back() {
+    let clock = Clock::new();
+    let mut e = clock.engine(load_sample());
+    e.exec(&json!({ "op": "fire", "look": "day", "fade": 0 }));
+    clock.at(100_000.0);
+    e.exec(&json!({ "op": "fire", "look": "night", "fade": 2 }));
+    e.exec(&json!({ "op": "gm", "space": "interview", "level": 50, "time": 1 }));
+    clock.at(110_000.0);
+    e.tick(None);
+    let night = dmx(&e, "interview", 6);
+    clock.at(50_000.0); // NTP steps the clock back 60 s
+    e.tick(None);
+    assert_eq!(dmx(&e, "interview", 6), night, "still NIGHT at GM 50");
+    // a fade under way carries on
+    e.exec(&json!({ "op": "fire", "look": "day", "fade": 4 }));
+    clock.at(52_000.0);
+    e.tick(None);
+    let half = dmx(&e, "interview", 6);
+    clock.at(20_000.0);
+    e.tick(None);
+    assert_eq!(dmx(&e, "interview", 6), half);
+    clock.at(22_100.0);
+    e.tick(None);
+    clock.at(22_100.0 + 60_000.0);
+    let day = dmx(&e, "interview", 6);
+    // a restart with the clock behind the saved state
+    clock.at(-500_000.0);
+    let mut b = clock.engine(load_sample());
+    b.load_state(&e.state_json(), false);
+    b.tick(None);
+    assert_eq!(dmx(&b, "interview", 6), day);
+}
+
 // silence unused imports in some rustc versions
 #[allow(dead_code)]
 fn _keep() {
