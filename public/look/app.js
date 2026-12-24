@@ -1623,10 +1623,23 @@
     for (const b of document.querySelectorAll('#scopesel button[data-g]')) b.classList.toggle('sel', b.dataset.g === scopeOf(Q.page));
     queueNavLayout();
   }
+  // Live state redraws twice a second. A control replaced between the press and the release gets no click, so nothing
+  // redraws while a button is held (3 s at most); the redraw comes right after the click.
+  const PRESS_HOLD_MS = 3000;
+  let pressed = null, pressTimer = null;
+  const endPress = () => { clearTimeout(pressTimer); const p = pressed; pressed = null; if (p?.due) Q.render(p.force); };
+  addEventListener('pointerdown', e => {
+    if (e.button > 0 || !e.target.closest?.('button, a, summary, label, .rowtap, [role=button]')) return;
+    clearTimeout(pressTimer); pressed = { due: false, force: false, ...pressed }; pressTimer = setTimeout(endPress, PRESS_HOLD_MS);
+  }, true);
+  addEventListener('pointerup', () => { if (pressed) { clearTimeout(pressTimer); pressTimer = setTimeout(endPress, 0); } }, true);
+  addEventListener('pointercancel', endPress, true);
+  addEventListener('blur', e => { if (e.target === window) endPress(); });
   let pending = false, force = false;
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
   function render(f) {
     if (!Q.show) return;
+    if (pressed) { pressed.due = true; pressed.force ||= f; return; }
     if (!SIDE.includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
     if (!built || document.body.classList.contains('phone') !== Q.phone || document.body.classList.contains('phone-edit') !== phoneEdit) {

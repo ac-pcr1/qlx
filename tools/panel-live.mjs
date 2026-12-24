@@ -80,6 +80,18 @@ test('overlay: a second tap takes it out', async T => {
   await press($(`${board}[data-run="ov:interview:bg-red"]`)); await sleep(2000);
   must((await T.state()).spaces.interview.overlays.length === 0, 'still in after the second tap');
 });
+test('KILL OUTPUT: a press across a state tick lands', async T => {
+  await T.open();
+  QLX.feedback('X');
+  await press($('#pfilter .killout'), 700); await sleep(300);
+  must(dialog() || $('#cmdres').innerText !== 'X', 'the press did nothing');
+});
+test('CLEAR PROGRAMMER chip: a press across a state tick lands', async T => {
+  await T.cmd({ op: 'set', space: 'interview', layer: 'programmer', targets: ['fix:fill'], values: { intensity: 40 } });
+  await T.open();
+  await press($('#stat .px'), 700); await sleep(500);
+  must(!(await T.state()).spaces.interview.programmer, 'the press did nothing');
+});
 
 
 // ---------- EDIT ----------
