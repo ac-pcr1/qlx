@@ -886,7 +886,7 @@ fn truthy_str(v: &Value) -> bool { v.as_str().map_or(false, |s| !s.is_empty()) }
 fn autosave_now(sh: &Shared) {
     let Some(id) = sh.locations.autosave() else { *sh.auto_loc.lock().unwrap() = Value::Null; return };
     let label = sh.locations.get(&id).map(|x| x.label.clone()).unwrap_or_else(|| id.to_uppercase());
-    let name = format!("{} (autosave)", sh.files.saved_as().or_else(|| sh.doc.lock().unwrap().get("name").and_then(|v| v.as_str()).map(String::from)).unwrap_or_else(|| "show".into()));
+    let name = format!("{} (autosave)", sh.files.saved_as().or_else(|| sh.doc.lock().unwrap().get("name").and_then(|v| v.as_str()).map(String::from)).unwrap_or_else(|| "show".into()).chars().take(53).collect::<String>()); // a file name holds 64
     let d = sh.doc.lock().unwrap().clone();
     let prev = sh.auto_loc.lock().unwrap().clone();
     let now = crate::util::iso(now_ms());

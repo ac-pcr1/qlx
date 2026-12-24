@@ -182,6 +182,26 @@ fn a_show_copied_into_the_shows_folder_opens_under_any_name() {
 }
 
 #[test]
+fn autosave_of_a_long_named_show_does_not_replace_a_saved_copy() {
+    let d = tmp("long");
+    let away = d.join("away");
+    fs::create_dir_all(&away).unwrap();
+    let long = "A".repeat(70);
+    fs::write(d.join("show.qlx.json"), other(&long).to_string()).unwrap();
+    fs::write(d.join("locations.json"), json!({ "detect": false, "autosave": "away", "locations": [{ "id": "away", "kind": "folder", "path": away }] }).to_string()).unwrap();
+    let (s, _) = server(&d.join("show.qlx.json"));
+    let r = s.request("POST", "/api/locations/save", Some(json!({ "loc": "away", "name": long }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "place", "positions": { "key-l": { "x": 10, "y": 20 } } } })));
+    let t0 = std::time::Instant::now();
+    while s.request("GET", "/api/show/saved", None).1["autosave"]["location"]["ok"] != true && t0.elapsed().as_secs() < 8 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(read(away.join(r["file"].as_str().unwrap()))["fixtures"]["key-l"].get("map").is_none(), "the saved copy is as it was saved");
+    let names: Vec<String> = fs::read_dir(&away).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    assert!(names.iter().any(|n| n.ends_with(" (autosave).qlx.json")), "{names:?}");
+}
+
+#[test]
 fn save_on_a_copy_that_took_the_leaders_show_leaves_its_own_named_show_alone() {
     let port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let (pa, pb) = (port(), port());
