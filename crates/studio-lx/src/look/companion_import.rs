@@ -34,9 +34,19 @@ fn query_of(url: &str) -> Option<HashMap<String, String>> {
 fn actions_down(c: &Value) -> Vec<&Value> {
     let mut v = vec![];
     if let Some(steps) = c["steps"].as_object() {
-        for st in steps.values() { if let Some(a) = st["action_sets"]["down"].as_array() { v.extend(a.iter()); } }
+        for st in steps.values() {
+            if let Some(sets) = st["action_sets"].as_object() {
+                // "down", and the press-and-hold sets (named by their ms) that a hold-guarded key fires from.
+                for (n, a) in sets { if n == "down" || n.parse::<u32>().is_ok() { if let Some(a) = a.as_array() { v.extend(a.iter()); } } }
+            }
+        }
     }
     v
+}
+/// ms of the press-and-hold set that carries the key's press, 0 when it fires on press.
+fn hold_of(c: &Value) -> u32 {
+    c["steps"].as_object().into_iter().flat_map(|s| s.values()).filter_map(|st| st["action_sets"].as_object()).flat_map(|o| o.iter())
+        .filter(|(n, a)| n.parse::<u32>().is_ok() && a.as_array().map_or(false, |a| !a.is_empty())).filter_map(|(n, _)| n.parse::<u32>().ok()).next().unwrap_or(0)
 }
 fn opt<'a>(a: &'a Value, k: &str) -> &'a Value { &a["options"][k]["value"] }
 
@@ -114,7 +124,9 @@ pub fn plan(doc: &Value, file: &Value, target: Option<&Value>, name: &str, appen
                 let mut key: Option<Value> = None;
                 let mut status = "skip";
                 let what: String;
-                if texp && text.contains("pair_text") {
+                if texp && text.contains("attn_text") {
+                    key = Some(json!({ "do": "alert" })); status = "ok"; what = "ALERT".into();
+                } else if texp && text.contains("pair_text") {
                     key = Some(json!({ "do": "pair" })); status = "ok"; what = "PAIR".into();
                 } else if let Some(a) = acts.iter().find(|a| a["definitionId"] == "set_page") {
                     match jump(a, *cn) {
@@ -142,6 +154,9 @@ pub fn plan(doc: &Value, file: &Value, target: Option<&Value>, name: &str, appen
                 }
                 if let Some(mut k) = key {
                     label(&mut k);
+                    // Only what differs from the action's default is kept on the key.
+                    let h = hold_of(c);
+                    if h != super::deck::hold_default(k["do"].as_str().unwrap_or("")) && k["do"] != "page" { k["hold"] = json!(h); }
                     keys.insert(idx.to_string(), k);
                     if status == "ok" { ok += 1 } else { by_pos += 1 }
                 } else { skipped += 1; }

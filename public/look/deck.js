@@ -237,7 +237,7 @@
         const objs = (sect, sp) => Object.entries(doc[sect] || {}).filter(([, o]) => !sp || o.space === sp);
         let inspector = h('div', { class: 'dim m' }, 'SELECT A KEY');
         if (sKey != null) {
-          const act = h('select', { onchange: e => { const v = e.target.value; setKey(v ? { do: v, ...(key?.label ? { label: key.label } : {}), ...(key?.color ? { color: key.color } : {}),
+          const act = h('select', { onchange: e => { const v = e.target.value; setKey(v ? { do: v, ...(key?.label ? { label: key.label } : {}), ...(key?.color ? { color: key.color } : {}), ...(key?.hold != null ? { hold: key.hold } : {}),
             ...(['look', 'overlay', 'fx'].includes(v) ? { id: objs({ look: 'looks', overlay: 'overlays', fx: 'effects' }[v])[0]?.[0] } : v === 'page' ? { page: 0 } : v === 'line' ? { line: '' } : L.PAIR_KEYS.has(v) ? {} : { space: keySpaceOr(key) }) } : null); } },
             h('option', { value: '' }, 'EMPTY'), Object.entries(L.ACTIONS).map(([v, l]) => h('option', { value: v, selected: key?.do === v }, l)));
           const keySpaceOr = k => (k && L.keySpace(show, k)) || Q.space || spaces[0]?.[0];
@@ -265,7 +265,11 @@
               h('button', { class: 'mini', onclick: () => {
                 if (!key.color) return;
                 delete key.color; draftChange(`KEY ${sKey + 1} · DEFAULT COLOUR`);
-              } }, 'DEFAULT')) : null);
+              } }, 'DEFAULT')) : null,
+            key && key.do !== 'page' && key.do !== 'pair' && key.do !== 'alert' ? h('label', {}, 'HOLD') : null,
+            key && key.do !== 'page' && key.do !== 'pair' && key.do !== 'alert' ? h('select', { onchange: e => {
+              const ms = Number(e.target.value); if (ms === -1) delete key.hold; else key.hold = ms; draftChange(`KEY ${sKey + 1} · HOLD ${ms ? ms + ' MS' : 'OFF'}`);
+            } }, [[-1, L.keyHold({ do: key.do }) ? 'DEFAULT · 1 S' : 'DEFAULT · ON PRESS'], [0, 'ON PRESS'], [500, '0.5 S'], [1000, '1 S'], [2000, '2 S']].map(([ms, l]) => h('option', { value: ms, selected: (key.hold ?? -1) === ms }, l))) : null);
         }
         const autoSp = h('select', {}, spaces.map(([sid, S]) => h('option', { value: sid }, U(S.name || sid))));
         const model = h('select', { onchange: async e => {
@@ -327,6 +331,13 @@
             h('a', { class: 'btn', href: `/api/deck/companion-export-all?deck=${encodeURIComponent(sDeck)}`, onclick: e => { e.preventDefault(); Q.files.save({ what: 'EXPORT COMPANION · ALL PAGES', name: 'companion.companionconfig', url: e.currentTarget.getAttribute('href'), type: 'application/octet-stream' }); }, title: 'Companion 5.x import file: every page of this deck (as saved), tally trigger, custom variables. Full Import with Buttons ticked replaces all Companion pages; Buttons tab imports page by page'
               + (Q.state?.pair?.paired ? '. PAIRED: keys follow the leading copy (A and B), tally trigger required' : '') }, 'EXPORT COMPANION · ALL PAGES'),
             Q.more(d.name || sDeck, [{ label: 'COMPANION TALLY TRIGGER', run: () => { location.href = '/api/deck/companion-poll'; } },
+              { label: 'COMPANION ALERT JUMP TRIGGER…', run: async () => {
+                const sf = await Q.prompt('Companion surface id (Surfaces tab):', localStorage.getItem('qlx.alertSurface') || ''); if (!sf || !sf.trim()) return;
+                const pg = await Q.prompt('Alert page (Companion page number):', localStorage.getItem('qlx.alertPage') || '1'); if (!pg) return;
+                const bk = await Q.prompt('Back page when clear (blank = stay):', localStorage.getItem('qlx.alertBack') || '');
+                localStorage.setItem('qlx.alertSurface', sf.trim()); localStorage.setItem('qlx.alertPage', pg.trim()); localStorage.setItem('qlx.alertBack', (bk || '').trim());
+                location.href = `/api/deck/companion-alert-jump?surface=${encodeURIComponent(sf.trim())}&page=${encodeURIComponent(pg.trim())}${bk && bk.trim() ? `&back=${encodeURIComponent(bk.trim())}` : ''}`;
+              } },
               { label: 'EXPORT COMPANION · WITH KEY HEADER', run: () => Q.files.save({ what: 'EXPORT COMPANION · WITH KEY HEADER', name: 'companion.companionconfig', url: `/api/deck/companion-export?deck=${encodeURIComponent(sDeck)}&page=${sPage}&key=1`, type: 'application/octet-stream' }) },
               { label: 'EXPORT COMPANION · ALL PAGES · WITH KEY HEADER', run: () => deckFile(`/api/deck/companion-export-all?deck=${encodeURIComponent(did)}&key=1`, 'EXPORT COMPANION · ALL PAGES · WITH KEY HEADER', guard, did) },
               { label: 'COMPANION TALLY TRIGGER · WITH KEY HEADER', run: () => { location.href = '/api/deck/companion-poll?key=1'; } },
