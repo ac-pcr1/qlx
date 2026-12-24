@@ -22,15 +22,13 @@
 ### Fixtures
 - Cineo Quantum Studio profiles get all 13 personalities' layouts on Eos and station import: HSIK, RGBK, with or without +/-G, 8 and 16-bit, DIM, DIM+CCT. The imported layout stays as is. Slot order other than RGBK +/-G 8-bit and the 16-bit pairing are unverified (docs/FIXTURES.md).
 
+### Recording looks
+- `RECORD LOOK` and `RECORD OVERLAY` take a name of several words or with punctuation (`RECORD LOOK Night Wash`). It was rejected as UNRECOGNIZED. The name is kept as typed; the id is a slug.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
 - Release workflow can leave the Mac jobs out: repository variable `RELEASE_SKIP_MAC=1`, or `skip_mac` on a manual run (docs/RELEASE.md).
-
-### Recording looks
-- `RECORD LOOK` and `RECORD OVERLAY` take a name of several words or with punctuation (`RECORD LOOK Night Wash`). It was rejected as UNRECOGNIZED. The name is kept as typed; the id is a slug.
-
-## 0.7.1 (2026-12-24)
 
 ### sACN
 - Universe discovery (E1.31-2018) is sent every 10 s on each sACN adapter.
