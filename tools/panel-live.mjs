@@ -286,6 +286,27 @@ test('overlay: SURVIVE LOOK CHANGE has a button', async T => {
   must(!(await T.doc()).overlays[id].survive, 'not taken off');
 });
 
+test('one open item: PLAYBACK, RECORD and UPDATE agree on it', async T => {
+  const look = async id => (await T.doc()).looks[id].set.fill, barOpen = () => QLX.bar.open?.id;
+  await T.open('edit', 'programmer');
+  must($('#pupdate')?.disabled, 'UPDATE is offered with nothing open');
+  await QLX.line('LOOK night'); await QLX.go('library'); await sleep(400);
+  must(/LOOK \d+ · night/.test($('#libobj').innerText), `NIGHT is open and PLAYBACK shows ${$('#libobj').innerText.slice(0, 40)}`);
+  await press($$('#liblist .lib-item').find(b => /DAY/.test(b.innerText))); await sleep(500);
+  must(barOpen() === 'day', `PLAYBACK shows DAY, the command bar has ${barOpen()}`);
+  await QLX.line('FIX fill AT 23'); await QLX.go('programmer'); await sleep(500);
+  must(/^UPDATE LOOK \d+ DAY$/.test($('#pupdate').innerText), `the button reads ${$('#pupdate').innerText}`);
+  await press($('#pupdate')); await sleep(400);
+  must((await look('day')).intensity === 23 && (await look('night')).intensity === 30, 'UPDATE did not go to DAY alone');
+  await QLX.line('RECORD LOOK Third'); await sleep(400);
+  must(/THIRD$/.test($('#pupdate').innerText), `after RECORD the button reads ${$('#pupdate').innerText}`);
+  await QLX.setMode('run'); await sleep(200);
+  await QLX.openLibrary('overlay', 'bg-red'); await sleep(600);
+  must(QLX.page === 'library' && barOpen() === 'bg-red' && $('#libtabs .sel').innerText === 'OVERLAYS', 'RUN > EDIT did not open the overlay in the bar');
+  await T.cmd({ op: 'delete', kind: 'overlay', id: 'bg-red' }); await QLX.go('programmer'); await sleep(900);
+  must($('#pupdate').disabled, 'UPDATE is offered for a deleted overlay');
+}, { edit: d => { d.triggers = {}; } });
+
 // ---------- SETUP ----------
 test('patch: NEW with a used ID does not replace the channel', async T => {
   await T.open('setup', 'patch'); must(await until(() => $('#pform input')), 'no form');

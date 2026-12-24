@@ -10,6 +10,14 @@
   // A palette's typed form (CP 5, IP 5, PR 5, PALETTE name) and its label (CP 5, IP 5, PRESET 5, name). No kind = preset.
   const palRef = id => { const P = Q.show.presets[id]; const k = { color: 'CP', intensity: 'IP', all: 'PR' }[P?.palette ?? 'all']; return P && P.number != null ? `${k} ${P.number}` : `PALETTE ${id}`; };
   const palLabel = id => { const P = Q.show.presets[id]; return P?.number != null && (P.palette ?? 'all') === 'all' ? `PRESET ${P.number}` : P?.number != null ? palRef(id) : U(P?.name ?? id); };
+  // The one open item, kept by the command bar: LOOK 2, OVERLAY 3, FX 1 or CP 5. PLAYBACK and FX show it, bare UPDATE,
+  // LABEL and DELETE CHANNEL act on it. { kind, id, item, ref }, or null when it is gone or in another space.
+  const ITEM_SECTION = { look: 'looks', overlay: 'overlays', fx: 'fx', preset: 'presets' };
+  const itemRef = (kind, id) => (kind === 'preset' ? palRef(id) : `${U(kind)} ${libNumber(Q.show[ITEM_SECTION[kind]][id].number)}`);
+  Q.openItem = () => {
+    const { kind, id } = Q.bar?.open || {}, item = Q.show?.[ITEM_SECTION[kind]]?.[id];
+    return item && (kind === 'preset' || item.space === Q.spaceOf()?.id) ? { kind, id, item, ref: itemRef(kind, id) } : null;
+  };
   const groupsOf = S => Object.entries(Q.show.groups).filter(([, G]) => G.members.some(f => Q.show.fixtures[f]?.space === S.id));
   const programName = state => U([Q.name('look', state.look), ...new Set((state.overlays || []).map(o => Q.name('overlay', o.overlay)))].join(' + '));
   const ask = async (text, line, value = '') => { const v = await Q.prompt(text, value); if (v) Q.line(line(v)); };
@@ -98,8 +106,17 @@
     h('button', { class: 'on', onclick: () => ask('Record programmer as look. Name:', v => `RECORD LOOK ${v}`) }, 'RECORD LOOK…'),
     h('button', { onclick: () => ask('Record stage output as look. Name:', v => `RECORD LOOK ${v} STAGE`) }, 'RECORD STAGE…'),
     h('button', { onclick: () => ask('Record programmer as overlay. Name:', v => `RECORD OVERLAY ${v}`) }, 'RECORD OVERLAY…'),
-    h('button', { title: 'Update the open look from the programmer', onclick: () => Q.line('UPDATE') }, 'UPDATE'),
+    h('button', { id: 'pupdate', class: 'pupdate', disabled: true }, 'UPDATE'),
     h('button', { class: 'danger', title: 'Drop manual levels (CLEAR MANUAL)', onclick: () => Q.line('CLEAR MANUAL') }, 'CLEAR MANUAL'));
+  // UPDATE names what it will write. The typed line names it too, so another station's renumber can't move it.
+  function paintUpdate() {
+    const b = $('#pupdate'); if (!b) return;
+    const o = Q.openItem(), text = o && o.kind !== 'fx' ? `UPDATE ${o.ref} ${U(o.item.name)}` : 'UPDATE';
+    b.textContent = text;
+    b.disabled = !o || o.kind === 'fx';
+    b.title = !o ? 'NOTHING OPEN · LOOK n OPENS ONE' : o.kind === 'fx' ? 'AN EFFECT IS EDITED ON EDIT > FX' : `Write the programmer into ${o.ref} · ${U(o.item.name)}`;
+    b.onclick = () => Q.line(`UPDATE ${o.ref}`);
+  }
   // What the programmer holds, on the page itself (the PROG chip in the status rail says the same).
   const PINPROG_SHOWN = 12;
   const fixWord = id => (/^\d+$/.test(id) ? `CH ${id}` : `FIX ${id}`);
@@ -307,6 +324,7 @@
       }
       wheelReadout();
       otherBox();
+      paintUpdate();
     },
   });
 
@@ -397,7 +415,11 @@
   }
 
   // ---------- LIBRARY: looks, overlays, FX ----------
-  let tab = Q.store.get('qlx.lib.tab') || 'look', open = null;
+  // `tab` is only which list is shown. The item in the editor is the command bar's open one (Q.openItem).
+  let tab = Q.store.get('qlx.lib.tab') || 'look';
+  const showTab = kind => { tab = kind; Q.store.set('qlx.lib.tab', kind); };
+  const openHere = () => { const o = Q.openItem(); return o && KIND[o.kind] ? o : null; };
+  const isOpen = (kind, id) => { const o = openHere(); return o?.kind === kind && o.id === id; };
   // ARCHIVED looks (AC, Dec 13): kept in the show, off PLAYBACK buttons. The list hides them until SHOW ARCHIVED.
   let showArchived = Q.store.get('qlx.lib.archived') === 'on';
   // EDIT from a PLAYBACK menu: this page, on that look / overlay / FX, open in its space.
@@ -405,8 +427,7 @@
     const o = Q.show[KIND[kind]?.[0]]?.[id]; if (!o) return;
     if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
     if (Q.space !== o.space) { await Q.setSpace(o.space); if (Q.space !== o.space) return; }
-    tab = kind; open = id; Q.store.set('qlx.lib.tab', kind);
-    Q.go('library');
+    if ((await Q.line(itemRef(kind, id)))?.ok) Q.go('library');
   };
   Q.openLook = id => Q.openLibrary('look', id);
   // LOOK n AS OVERLAY / OVERLAY n AS LOOK (AC, Dec 13): same id, name and levels; EDIT follows it to its new tab.
@@ -414,7 +435,7 @@
   Q.convertLibrary = async (kind, id) => {
     const to = kind === 'look' ? 'overlay' : 'look';
     const r = await Q.send({ op: 'convert', kind, id, to });
-    if (r.ok && Q.page === 'library') { tab = to; open = id; Q.store.set('qlx.lib.tab', to); Q.render(); }
+    if (r.ok && Q.page === 'library') await Q.line(`${KIND[to][1]} ${id}`);
     return r;
   };
   const ARCHIVED_TIP = 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.';
@@ -548,21 +569,22 @@
 
   Q.addPage('library', {
     // A command line that opens a look, overlay or effect (LOOK 5) opens it here too.
-    onOpen({ kind, id }) { if (!KIND[kind]) return; tab = kind; open = id; Q.store.set('qlx.lib.tab', kind); },
+    onOpen({ kind }) { if (KIND[kind]) showTab(kind); },
     // The open look or overlay in this space, which DELETE CHANNEL edits (effects have no channels).
     channelTarget() {
-      return tab !== 'fx' && open && Q.show?.[KIND[tab][0]][open]?.space === Q.spaceOf()?.id ? open : null;
+      const o = openHere();
+      return o && o.kind !== 'fx' ? o.id : null;
     },
     // Delete key: the open look, overlay or effect (asks first).
     async del() {
-      const [sect, word] = KIND[tab], kind = tab, id = open;
-      const o = Q.show[sect][id];
-      if (!o || o.space !== Q.spaceOf()?.id) return false;
-      if (await Q.confirm(`DELETE ${word} ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.send({ op: 'delete', kind, id }); }
+      const o = openHere();
+      if (!o) return false;
+      if (await Q.confirm(`DELETE ${KIND[o.kind][1]} ${U(o.item.name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind: o.kind, id: o.id });
       return true;
     },
     mount(root) {
-      const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { tab = k; open = null; Q.store.set('qlx.lib.tab', k); Q.render(); } }, `${w}S`.replace('FXS', 'FX'))));
+      if (openHere()) showTab(openHere().kind);
+      const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { showTab(k); Q.render(); } }, `${w}S`.replace('FXS', 'FX'))));
       root.append(h('div', { class: 'pad' },
         h('div', { class: 'pstrips lib-strips', id: 'libstrips' }),
         Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount', [
@@ -592,56 +614,55 @@
       const items = libSort.apply(all.filter(([id, o]) => !q || String(o.number ?? '').startsWith(q) || o.name.toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q)) || (o.archived && 'archived'.startsWith(q))));
       $('#libqcount').textContent = (q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 || word === 'FX' ? '' : 'S'}`)
         + (archivedCount && !showArchived ? ` · ${archivedCount} ARCHIVED` : '');
-      const ref = o => `${word} ${libNumber(o.number)}`;
-      const select = (id, o) => { open = id; Q.render(); Q.line(ref(o)); };
-      const archiveLine = o => `${ref(o)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
+      const select = (id, kind = tab) => Q.line(itemRef(kind, id));
+      const archiveLine = (id, o) => `${itemRef('look', id)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
       // DELETE goes by id: its question can wait while another station renumbers, and the number would be another item.
-      const kind = tab;
-      const menu = (id, o) => [
-        { label: 'OPEN', run: () => select(id, o) },
-        { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref(o)}`) },
-        ...(tab === 'look' ? [{ label: o.archived ? 'UNARCHIVE' : 'ARCHIVE', run: () => Q.line(archiveLine(o)) }] : []),
-        ...(tab === 'look' || tab === 'overlay' ? [{ label: tab === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(tab, id) }] : []),
-        { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref(o)} TO ${v}`) },
-        { label: 'LABEL…', run: () => ask(`Label for ${ref(o)}:`, v => `LABEL ${ref(o)} ${v}`, o.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.send({ op: 'delete', kind, id }); } } },
+      const menu = (id, o, kind = tab, ref = itemRef(kind, id)) => [
+        { label: 'OPEN', run: () => select(id, kind) },
+        { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref}`) },
+        ...(kind === 'look' ? [{ label: o.archived ? 'UNARCHIVE' : 'ARCHIVE', run: () => Q.line(archiveLine(id, o)) }] : []),
+        ...(kind === 'look' || kind === 'overlay' ? [{ label: kind === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(kind, id) }] : []),
+        { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref} TO ${v}`) },
+        { label: 'LABEL…', run: () => ask(`Label for ${ref}:`, v => `LABEL ${ref} ${v}`, o.name) },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref} · ${U(o.name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind, id }); } },
       ];
+      const opened = openHere();
       const list = $('#liblist');
-      const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, showArchived, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
+      const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, opened?.kind, opened?.id, showArchived, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
       if (list.dataset.key !== listKey) {
         list.dataset.key = listKey;
         list.replaceChildren(h('table', { class: 't' },
           h('tr', {}, libSort.head('num', '#', 'bignum'), libSort.head('name', 'NAME'), h('th', { 'aria-label': 'Actions' })),
-          items.map(([id, o]) => h('tr', { class: 'rowtap' + (open === id ? ' sel' : '') + (o.archived ? ' archived' : ''), onclick: () => select(id, o),
+          items.map(([id, o]) => h('tr', { class: 'rowtap' + (isOpen(tab, id) ? ' sel' : '') + (o.archived ? ' archived' : ''), onclick: () => select(id),
             ...Q.contextMenu(() => menu(id, o)) },
             h('td', { class: 'bignum' }, libNumber(o.number)),
-            h('td', {}, h('button', { class: 'lib-item', 'aria-current': open === id ? 'true' : null,
-              onclick: e => { e.stopPropagation(); select(id, o); } },
+            h('td', {}, h('button', { class: 'lib-item', 'aria-current': isOpen(tab, id) ? 'true' : null,
+              onclick: e => { e.stopPropagation(); select(id); } },
             h('span', { class: 'rowname' }, U(o.name)),
             live(id) ? h('span', { class: 'tag ' + (tab === 'fx' ? 'hit' : tab === 'look' ? 'air' : 'live') }, tab === 'look' ? 'PROGRAM' : 'UP') : null,
             o.archived ? h('span', { class: 'tag arch', title: ARCHIVED_TIP }, 'ARCHIVED') : null,
             h('small', { class: 'dim' }, id + (o.type ? ` · ${o.type}` : '') + (o.hit ? ' · hit' : '') + (o.tags?.length ? ` · ${o.tags.join(' ')}` : '')))),
             h('td', { class: 'acts', onclick: e => e.stopPropagation() },
-              h('button', { class: 'take', onclick: () => Q.line(`${live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'} ${ref(o)}`) }, live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'),
+              h('button', { class: 'take', onclick: () => Q.line(`${live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'} ${itemRef(tab, id)}`) }, live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'),
               Q.more(o.name, () => menu(id, o))))),
           items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
       }
       const box = $('#libobj');
-      const id = open, o = Q.show[sect][id];
-      const selected = o?.space === S.id;
+      // The editor stays on the open item while another list is looked at.
+      const kind = opened?.kind, id = opened?.id, o = opened?.item, selected = !!opened;
       const key = JSON.stringify([Q.show.seq, S.id, kind, id]);
       const strip = $('#libstrips');
-      const buses = [programName(st), st.onAir, selected ? ref(o) : '', selected ? o.name : '', selected && !!live(id)];
+      const buses = [programName(st), st.onAir, opened?.ref || '', o?.name || '', selected && !!live(id, st, kind)];
       const busKey = JSON.stringify(buses);
       if (strip.dataset.key !== busKey) {
         strip.dataset.key = busKey;
         strip.replaceChildren(
           h('div', { class: 'pstrip program' }, h('span', { class: 'k live' }, 'PROGRAM'), h('b', { title: buses[0] }, buses[0]), h('span', { class: 'tag air' + (st.onAir ? '' : ' ghost') }, 'ON AIR')),
-          h('div', { class: 'pstrip edit-source' }, h('span', { class: 'k' }, 'SELECTED TARGET'), h('b', {}, selected ? `${ref(o)} · ${U(o.name)}` : '—'),
+          h('div', { class: 'pstrip edit-source' }, h('span', { class: 'k' }, 'SELECTED TARGET'), h('b', {}, selected ? `${opened.ref} · ${U(o.name)}` : '—'),
             h('span', { class: 'chg' }, buses[4] ? 'STORED · ACTIVE' : 'STORED')));
       }
       const liveLabel = $('.lib-live', box);
-      if (liveLabel) liveLabel.hidden = !live(id);
+      if (liveLabel) liveLabel.hidden = !live(id, st, kind);
       if (box.dataset.key === key) return;
       box.dataset.key = key;
       if (!selected) { box.replaceChildren(h('p', { class: 'dim m lib-empty' }, 'SELECT AN ITEM TO EDIT')); return; }
@@ -659,7 +680,7 @@
         return;
       }
       if (detail.seq !== seq) return; // the show event will refresh the editor with the matching revision
-      const itemRef = ref(o), actions = menu(id, o).slice(1), raw = kind === 'fx' ? flatEffect(doc?.effects?.[id]) : doc?.[sect]?.[id];
+      const ref = opened.ref, actions = menu(id, o, kind).slice(1), raw = kind === 'fx' ? flatEffect(doc?.effects?.[id]) : doc?.[KIND[kind][0]]?.[id];
       const fields = h('input', { class: 'm', 'aria-label': 'Additional item fields', placeholder: FIELD_HINT[kind] });
       const number = channelNumber('Item number', o.number, { min: 0, max: Number.MAX_SAFE_INTEGER });
       const message = h('p', { class: 'lib-message m', role: 'status' });
@@ -674,14 +695,14 @@
         } catch { message.textContent = 'COULD NOT SAVE — CHECK CONNECTION'; }
         finally { busy = false; }
       };
-      const isCurrent = () => box.isConnected && box.dataset.key === key && tab === kind && open === id && Q.page === 'library' && Q.spaceOf()?.id === S.id && Q.show.seq === seq;
+      const isCurrent = () => box.isConnected && box.dataset.key === key && isOpen(kind, id) && Q.page === 'library' && Q.spaceOf()?.id === S.id && Q.show.seq === seq;
       const onAir = () => {
         const state = Q.spaceState(S.id);
         return !!(state.onAir && live(id, state, kind));
       };
       const reload = () => {
         const currentBox = $('#libobj');
-        if (currentBox && tab === kind && open === id && Q.spaceOf()?.id === S.id) { delete currentBox.dataset.key; Q.render(); }
+        if (currentBox && isOpen(kind, id) && Q.spaceOf()?.id === S.id) { delete currentBox.dataset.key; Q.render(); }
       };
       const renumber = event => {
         event.preventDefault();
@@ -691,22 +712,22 @@
       };
       box.replaceChildren(
         h('div', { class: 'lib-head' },
-          h('div', {}, h('div', { class: 'k' }, `${itemRef} · ${id}`), h('h2', {}, o.name)),
+          h('div', {}, h('div', { class: 'k' }, `${ref} · ${id}`), h('h2', {}, o.name)),
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
           kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
-            onclick: () => Q.line(archiveLine(o)) }, 'ARCHIVED') : null,
+            onclick: () => Q.line(archiveLine(id, o)) }, 'ARCHIVED') : null,
           kind === 'overlay' ? h('button', { type: 'button', class: 'lib-arch' + (o.survive ? ' sel' : ''), 'aria-pressed': String(!!o.survive), title: 'A look change releases overlays. SURVIVE keeps this one up.',
             onclick: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) }, 'SURVIVE LOOK CHANGE') : null,
           kind === 'look' || kind === 'overlay' ? h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
             ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
               onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))) : null,
           Q.more(o.name, actions)),
-        h('p', { class: 'lib-live m', hidden: !live(id) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
+        h('p', { class: 'lib-live m', hidden: !live(id, st, kind) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
         libraryFacts(kind, raw),
-        kind === 'fx' ? libraryEffect(detail, raw) : storedChannels(detail, S, { kind, id, name: o.name, reference: itemRef }, isCurrent, onAir, reload),
+        kind === 'fx' ? libraryEffect(detail, raw) : storedChannels(detail, S, { kind, id, name: o.name, reference: ref }, isCurrent, onAir, reload),
         message,
         h('details', { class: 'lib-fields' }, h('summary', { class: 'm dim' }, 'MORE FIELDS'),
-          h('form', { class: 'row', onsubmit: e => { e.preventDefault(); if (fields.value.trim()) { Q.line(`${itemRef} ${fields.value}`); fields.value = ''; } } },
+          h('form', { class: 'row', onsubmit: e => { e.preventDefault(); if (fields.value.trim()) { Q.line(`${ref} ${fields.value}`); fields.value = ''; } } },
             fields, h('button', { type: 'submit' }, 'SET FIELDS'))));
     },
   });

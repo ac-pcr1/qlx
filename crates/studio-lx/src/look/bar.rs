@@ -52,6 +52,9 @@ pub struct Bar {
     history_size: usize,
     pub selection: Vec<String>,
     pub open: Option<Value>,
+    /// The item the operator opened: what a RECORD of another look or overlay builds on. RECORD opens what it
+    /// recorded (UPDATE goes there) without changing this.
+    base: Option<Value>,
     pub open_revision: u64,
     pub history: Vec<String>,
     pending: Option<Pending>,
@@ -74,7 +77,7 @@ fn strings(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(
 
 impl Bar {
     pub fn new(space: String, mode: &str, by: &str) -> Self {
-        Bar { space, mode: mode.into(), ui: None, by: by.into(), history_size: 100, selection: vec![], open: None, open_revision: 0, history: vec![], pending: None, big_ok: None }
+        Bar { space, mode: mode.into(), ui: None, by: by.into(), history_size: 100, selection: vec![], open: None, base: None, open_revision: 0, history: vec![], pending: None, big_ok: None }
     }
     pub fn space(&self) -> &str { &self.space }
     pub fn mode(&self) -> &str { &self.mode }
@@ -88,7 +91,14 @@ impl Bar {
     pub fn set_open(&mut self, open: Option<Value>) {
         let same = match (&open, &self.open) { (Some(a), Some(b)) => a["kind"] == b["kind"] && a["id"] == b["id"], (None, None) => true, _ => false };
         if !same || open.is_none() { self.open_revision += 1; }
+        self.base = open.clone();
         self.open = open;
+    }
+    /// An item deleted, undone or converted from under the bar is no longer open: back to the one it was recorded from.
+    fn drop_missing(&mut self, view: &Value) {
+        let gone = |o: &Option<Value>| o.as_ref().is_some_and(|o| view[super::program::section_of(o["kind"].as_str().unwrap_or(""))][o["id"].as_str().unwrap_or("")].is_null());
+        if gone(&self.base) { self.base = None; }
+        if gone(&self.open) { self.set_open(self.base.clone()); }
     }
     pub fn clear_selection(&mut self) { self.selection.clear(); }
 
@@ -139,10 +149,12 @@ impl Bar {
             return self.answer_run(host, a, o);
         }
         let view = host.view();
+        self.drop_missing(&view);
         let p = parse(line, &self.ctx(), &view);
         if p["ok"] != true { return json!({ "ok": false, "message": p["message"], "echo": p["echo"], "incomplete": p["incomplete"], "at": p["at"] }); }
         if p["contextualDelete"] == true && o.expected_open.map_or(false, |e| e != self.open_revision) { return self.stale_channel(); }
-        let cmds = p["commands"].as_array().cloned().unwrap_or_default();
+        let mut cmds = p["commands"].as_array().cloned().unwrap_or_default();
+        for c in cmds.iter_mut().filter(|c| c["op"] == "record" && c["mode"] == "record") { self.set_base(&view, c); }
         if let (Some(item), Some(cmd)) = (&o.expected_item, cmds.first()) {
             if cmd["op"] == "lookchannel" && (cmd["kind"] != item["kind"] || cmd["id"] != item["id"]) { return self.stale_channel(); }
         }
@@ -168,6 +180,16 @@ impl Bar {
             return r;
         }
         self.run(host, &cmds, &echo, p["force"] == true, p["contextualDelete"] == true, o.setup, o.confirmed)
+    }
+
+    /// What a RECORD builds on is the item the operator opened, not the one the last RECORD left open.
+    fn set_base(&self, view: &Value, cmd: &mut Value) {
+        let Some(o) = cmd.as_object_mut() else { return };
+        o.remove("base");
+        let look = |k: &Value| k == "look" || k == "overlay";
+        let Some(b) = self.base.as_ref().filter(|b| look(&b["kind"]) && look(&o["kind"]) && o.get("stage").is_none() && b["id"] != o["id"]) else { return };
+        let item = &view[super::program::section_of(b["kind"].as_str().unwrap_or(""))][b["id"].as_str().unwrap_or("")];
+        if item["space"] == o["space"] { o.insert("base".into(), b["id"].clone()); }
     }
 
     fn library_context(&self, host: &dyn BarHost, kind: &str, id: &str, space: &str, expected_open: Option<u64>, show_matches: bool) -> bool {
@@ -252,6 +274,7 @@ impl Bar {
     fn run(&mut self, host: &dyn BarHost, cmds: &[Value], echo: &str, force: bool, guard_open: bool, setup: bool, confirmed: bool) -> Value {
         let mut r = ExecResult { ok: true, message: String::new(), ignored: false, ask: None };
         let mut answered: Vec<String> = vec![];
+        let mut recorded: Option<Value> = None;
         let now = host.now();
         for c in cmds {
             let mut cmd = c.clone();
@@ -270,6 +293,9 @@ impl Bar {
             }
             if r.ok && cmd["confirmBig"] == true { if let Some(k) = big_key(&cmd) { self.big_ok = Some((k, now)); } }
             if !r.ok { break; }
+            if cmd["op"] == "record" && cmd["mode"] == "record" && cmd["space"] == self.space.as_str() && ["look", "overlay", "fx"].iter().any(|k| cmd["kind"] == *k) {
+                recorded = Some(json!({ "kind": cmd["kind"], "id": cmd["id"] }));
+            }
         }
         if !answered.is_empty() && r.ok {
             r.message = format!("{} (! {})", if r.message.is_empty() { "OK".to_string() } else { r.message.clone() }, answered.join(", "));
@@ -287,11 +313,11 @@ impl Bar {
             self.pending = Some(Pending { answers });
             return json!({ "ok": false, "echo": echo, "message": question, "ask": { "question": question, "answers": shown } });
         }
-        // An object deleted from under the bar is no longer open.
-        if let Some(o) = self.open.clone() {
-            let view = host.view();
-            if view[super::program::section_of(o["kind"].as_str().unwrap_or(""))][o["id"].as_str().unwrap_or("")].is_null() { self.set_open(None); }
-        }
-        json!({ "ok": r.ok, "echo": echo, "message": r.message })
+        // The thing just recorded is the open one, so the next UPDATE goes to it.
+        if recorded.is_some() { let base = self.base.take(); self.set_open(recorded.clone()); self.base = base; }
+        self.drop_missing(&host.view());
+        let mut out = json!({ "ok": r.ok, "echo": echo, "message": r.message });
+        if let Some(o) = recorded { out["opened"] = o; }
+        out
     }
 }

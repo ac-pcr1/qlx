@@ -481,6 +481,8 @@
     if (sentSpace && Q.space && sentSpace !== Q.space && r.bar.space === sentSpace) return;
     Q.bar = r.bar;
   };
+  // A line (or an answer) that opened a look, overlay or effect: its page follows.
+  const itemOpened = r => { if (r.opened && r.bar?.space === Q.space) for (const p of Object.values(Q.pages)) p.onOpen?.(r.opened); };
   Q.line = async (line, extra = {}, { quiet = false, shouldSend } = {}) => {
     const fileOp = await Q.files?.line(line);
     if (fileOp) { if (fileOp.ok === false) Q.showResult(fileOp.echo, fileOp); return fileOp; }
@@ -497,7 +499,7 @@
     if (!quiet || r.ok === false) Q.showResult(r.echo ?? line, r.help ? { ...r, message: 'HELP' } : r);
     renderQuestion(r.ask);
     if (Q.space === space && r.bar?.space && r.bar.space !== space) Q.setSpace(r.bar.space, false);
-    if (r.opened && r.bar?.space === Q.space) Q.pages.library?.onOpen(r.opened);
+    itemOpened(r);
     // A run clears the "space changed" highlight — null op until the select moves again.
     Q.spaceCommitted = Q.space;
     Q.render();
@@ -2073,7 +2075,7 @@
       // Remove synchronously so a double tap cannot answer the next question.
       ask.replaceChildren();
       const r = await barRequest({ answer: n }); if (r.bar) Q.bar = r.bar;
-      Q.showResult(r.echo ?? a.line, r); renderQuestion(r.ask); Q.render();
+      Q.showResult(r.echo ?? a.line, r); renderQuestion(r.ask); itemOpened(r); Q.render();
       } }, a.label.toUpperCase())));
   }
 

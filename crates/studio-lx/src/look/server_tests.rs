@@ -640,6 +640,35 @@ fn command_bar_keeps_selection_asks_and_answers() {
 }
 
 #[test]
+fn record_leaves_what_it_recorded_open_for_update() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let line = |l: &str| s.request("POST", "/api/cmd", Some(json!({ "client": "t1", "line": l }))).1;
+    let set = |id: &str| s.request("GET", "/api/show", None).1["looks"][id]["set"].clone();
+    line("LOOK day");
+    let (day, night) = (set("day"), set("night"));
+    line("FIX fill AT 11");
+    let r = line("RECORD LOOK shot1");
+    assert_eq!(r["bar"]["open"], json!({ "kind": "look", "id": "shot1" }), "{r}");
+    assert_eq!(r["opened"]["id"], "shot1", "{r}");
+    line("FIX fill AT 22");
+    line("UPDATE");
+    assert_eq!(set("shot1")["fill"]["intensity"], 22);
+    assert_eq!((set("day"), set("night")), (day, night), "UPDATE went to the look recorded before it");
+    // What RECORD stores still builds on the look the operator opened (DAY), not on the one just recorded.
+    line("CLEAR PROGRAMMER");
+    line("FIX work AT 33");
+    line("RECORD LOOK shot2");
+    assert_eq!(set("shot2")["fill"]["intensity"], 40, "{}", set("shot2"));
+    // Taking the RECORD back leaves DAY open again; deleting DAY elsewhere leaves nothing.
+    assert_eq!(line("UNDO")["bar"]["open"]["id"], "day");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": "night" } })));
+    line("LOOK shot1");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "delete", "kind": "look", "id": "shot1" } })));
+    assert_eq!(line("UPDATE")["message"], "UPDATE WHAT");
+}
+
+#[test]
 fn palette_noun_applies_to_a_selection_or_opens_with_none() {
     let show = sample_copy();
     let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
