@@ -206,6 +206,14 @@ test('talent: a trim drag is kept', async T => {
   const saved = (await T.doc()).talent.mike.trims.fill;
   must(saved === 23 && Number($('input[aria-label="fill trim"]').value) === 23, `dragged to 23, saved ${saved}, shows ${$('input[aria-label="fill trim"]').value}`);
 });
+test('talent: + NEW TALENT lands across a tick and never replaces a person', async T => {
+  await T.open('edit', 'talent');
+  await press($('.talnew'), 700); must(dialog(), 'the press did nothing');
+  fill($('dialog[open] input'), 'Mike'); await key('Enter'); await sleep(700);
+  const t = (await T.doc()).talent;
+  must(t.mike.name === 'Mike Chen', 'Mike Chen was replaced');
+  must(Object.values(t).some(p => p.name === 'Mike'), 'Mike was not added');
+});
 test('recordings: SAVE from the leave question saves and leaves', async T => {
   await T.open('edit', 'recordings');
   await press($('[data-recording="r1"]')); await sleep(100);

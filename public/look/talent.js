@@ -182,7 +182,9 @@
           ...(list.length ? [] : [h('div', { class: 'dim m' }, 'NO MATCHES')])),
         h('button', { type: 'button', class: 'talnew', onclick: async () => {
           const name = await Q.prompt('New talent name'); if (!name) return;
-          const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `talent-${Date.now()}`;
+          const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'talent';
+          let id = base, n = 2;
+          while (Q.show.talent?.[id]) id = `${base}-${n++}`; // the id is only a key: a second Mike is another person
           const r = await savePerson(id, { name, tags: filter === 'all' || filter === 'archived' ? ['evening'] : [filter], trims: { key: 0, fill: 0, back: 0, side: 0 } });
           if (r.ok) { selected = id; Q.render(); }
         } }, '+ NEW TALENT'));
