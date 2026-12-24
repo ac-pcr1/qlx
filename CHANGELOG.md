@@ -28,6 +28,7 @@
 ### Changed
 - sACN feedback table: PRI column only shown where live sources on the universe differ in priority.
 - sACN page: CAPTURE panel moved above the slot card. IMPORT on a snapshot or STEP capture writes looks (one per cue) through the patch; preview first; units 0-255, 0-100, PCT. Unpatched addresses dropped and listed. See docs/design/capture.md.
+- Panel no longer logs a 404 for `/api/demo` on a normal server (fixes the `wasm` browser check).
 - Setup rail: FULL or SHORT on every page (toggle on the rail, SYSTEM > PREFS > RAIL, per browser). PATCH no longer folds it alone; SHORT shows an icon and the TAB number.
 - Setup unlock: password-manager and browser autofill blocked on PIN, name and code fields; NAME field hidden until an account exists.
 

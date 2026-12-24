@@ -1485,8 +1485,8 @@ fn role_needed(method: &str, path: &str) -> Option<Role> {
 
 fn dispatch(sh: &Shared, method: &str, path_full: &str, mut body: Value, ctx: &ReqCtx) -> (u16, Value) {
     let path_only = path_full.split('?').next().unwrap_or("");
+    if method == "GET" && path_only == "/api/demo" { return (200, json!({ "ok": true, "demo": sh.demo })); } // demo.js asks every server
     if sh.demo {
-        if method == "GET" && path_only == "/api/demo" { return (200, json!({ "ok": true, "demo": true })); }
         if !super::demo_mode::allowed(method, path_only) { return (403, json!({ "ok": false, "message": "NOT IN THE DEMO" })); }
         if method == "POST" && path_only == "/api/demo/reset" { super::demo_mode::request_reset(); return (200, json!({ "ok": true, "message": "RESETTING" })); }
         if super::demo_mode::changes(method, path_only) { super::demo_mode::touched(); }
