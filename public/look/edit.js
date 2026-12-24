@@ -553,10 +553,10 @@
     },
     // Delete key: the open look, overlay or effect (asks first).
     async del() {
-      const [sect, word] = KIND[tab];
-      const o = Q.show[sect][open];
+      const [sect, word] = KIND[tab], kind = tab, id = open;
+      const o = Q.show[sect][id];
       if (!o || o.space !== Q.spaceOf()?.id) return false;
-      if (await Q.confirm(`DELETE ${word} ${U(o.name)}?`, 'DELETE', true)) { open = null; Q.line(`DELETE ${word} ${libNumber(o.number)}`); }
+      if (await Q.confirm(`DELETE ${word} ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.send({ op: 'delete', kind, id }); }
       return true;
     },
     mount(root) {
@@ -593,6 +593,8 @@
       const ref = o => `${word} ${libNumber(o.number)}`;
       const select = (id, o) => { open = id; Q.render(); Q.line(ref(o)); };
       const archiveLine = o => `${ref(o)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
+      // DELETE goes by id: its question can wait while another station renumbers, and the number would be another item.
+      const kind = tab;
       const menu = (id, o) => [
         { label: 'OPEN', run: () => select(id, o) },
         { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref(o)}`) },
@@ -600,7 +602,7 @@
         ...(tab === 'look' || tab === 'overlay' ? [{ label: tab === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(tab, id) }] : []),
         { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref(o)} TO ${v}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${ref(o)}:`, v => `LABEL ${ref(o)} ${v}`, o.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.line(`DELETE ${ref(o)}`); } } },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.send({ op: 'delete', kind, id }); } } },
       ];
       const list = $('#liblist');
       const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, showArchived, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
@@ -623,7 +625,7 @@
           items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
       }
       const box = $('#libobj');
-      const kind = tab, id = open, o = Q.show[sect][id];
+      const id = open, o = Q.show[sect][id];
       const selected = o?.space === S.id;
       const key = JSON.stringify([Q.show.seq, S.id, kind, id]);
       const strip = $('#libstrips');
@@ -713,7 +715,7 @@
       const ids = (Q.bar?.targets || []).filter(t => t.startsWith('group:')).map(t => t.slice(6)).filter(id => Q.show.groups[id]);
       if (ids.length !== 1) return false;
       const id = ids[0];
-      if (await Q.confirm(`DELETE GROUP ${U(Q.show.groups[id].name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`);
+      if (await Q.confirm(`DELETE GROUP ${U(Q.show.groups[id].name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind: 'group', id });
       return true;
     },
     // Left: the space's groups; tap a row to select it (shift-tap adds). Right: the space's channels; tap one to add
@@ -746,7 +748,7 @@
         { label: 'SELECT', run: () => Q.line(groupRef(id)) },
         { label: 'UPDATE FROM SELECTION', run: () => Q.line(`UPDATE ${groupRef(id)}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${groupRef(id)}:`, v => `LABEL ${groupRef(id)} ${v}`, G.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`); } },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind: 'group', id }); } },
       ];
       $('#gqcount').textContent = gq ? `${groups.length} OF ${all.length}` : `${all.length} GROUPS`;
       $('#gtab').replaceChildren(h('tr', {}, gsort.head('num', '#', 'bignum'), gsort.head('name', 'NAME'), gsort.head('size', 'MEMBERS'), h('th', {})),
@@ -1034,7 +1036,7 @@
     async del() {
       if (homeView || !palPick || !Q.show.presets[palPick]) return false;
       const id = palPick;
-      if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.line(`DELETE ${palRef(id)}`); palPick = null; }
+      if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; }
       return true;
     },
     mount(root) {
@@ -1083,14 +1085,14 @@
         { label: 'APPLY TO SELECTION', run: () => Q.line(palRef(id)) },
         { label: 'UPDATE', run: () => Q.line(`UPDATE ${palRef(id)}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, P.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.line(`DELETE ${palRef(id)}`); palPick = null; } } },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } },
       ];
       $('#palacts').replaceChildren(
         h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'),
         h('span', { class: 'dim m' }, P0 ? palLabel(palPick) : ''),
         h('button', { disabled: !P0, onclick: () => Q.line(`UPDATE ${ref0}`) }, 'UPDATE'),
         h('button', { disabled: !P0, onclick: () => ask(`Label for ${palLabel(palPick)}:`, v => `LABEL ${ref0} ${v}`, P0.name) }, 'LABEL…'),
-        h('button', { class: 'danger', disabled: !P0, onclick: async () => { if (await Q.confirm(`DELETE ${palLabel(palPick)}?`, 'DELETE', true)) { Q.line(`DELETE ${ref0}`); palPick = null; } } }, 'DELETE…'));
+        h('button', { class: 'danger', disabled: !P0, onclick: async () => { const id = palPick; if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } }, 'DELETE…'));
       if (homeView) return;
       palDetail();
       const recKind = { color: ['CP', 'a colour palette (CP). Number:'], intensity: ['IP', 'an intensity palette (IP). Number:'], all: ['PRESET', 'a preset. Number:'] }[palKind];

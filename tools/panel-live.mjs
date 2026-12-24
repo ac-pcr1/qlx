@@ -255,6 +255,17 @@ test("FIND text survives another station's edit", async T => {
   await type('y');
   must($('#gq').value === 'key', `FIND holds "${$('#gq').value}", the command line "${$('#cmdline').value}"`);
 });
+test('DELETE: a renumber while the question is open deletes nothing else', async T => {
+  await T.open('edit', 'library'); await sleep(300);
+  const { looks } = (await T.get('api/look')).show;
+  const row = $$('#liblist tr').find(r => r.innerText.includes('NIGHT'));
+  await press(row.querySelector('button.more')); await press(button('DELETE', $('.rowmenu'))); must(dialog(), 'no question');
+  await T.cmd({ op: 'move', kind: 'look', id: 'night', number: 77 });
+  await T.cmd({ op: 'move', kind: 'look', id: 'day', number: looks.night.number }); await sleep(700);
+  await answer('DELETE'); await sleep(700);
+  const left = (await T.doc()).looks;
+  must(left.day, 'DELETE NIGHT deleted DAY'); must(!left.night, 'NIGHT is still there');
+}, { edit: d => { d.triggers = {}; } });
 
 // ---------- SETUP ----------
 
