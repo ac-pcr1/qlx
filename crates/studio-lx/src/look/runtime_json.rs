@@ -72,7 +72,7 @@ pub fn runtime_json(rt: &Runtime) -> Value {
         spaces.insert(id.clone(), json!({
             "base": base,
             "prev": r.prev.as_ref().map_or(Value::Null, |p| json!({ "look": p })),
-            "overlays": r.overlays.iter().map(|i| json!({ "overlay": i.overlay, "at": i.at, "p0": i.p0, "rel": i.rel })).collect::<Vec<_>>(),
+            "overlays": r.overlays.iter().map(|i| { let mut o = json!({ "overlay": i.overlay, "at": i.at, "p0": i.p0, "rel": i.rel }); if let Some(s) = i.out { o["out"] = json!(s); } o }).collect::<Vec<_>>(),
             "bus": r.bus.iter().map(|i| { let mut o = json!({ "id": i.id, "recipe": i.recipe, "at": i.at, "p0": i.p0, "rel": i.rel, "anchor": anchor_json(&i.anchor), "level": i.level }); if let Some(x) = &i.rate { o["rate"] = rate_json(x); }
                 if let Some((a, s, l)) = i.let_go { o["letGo"] = json!([a, s, l]); } o }).collect::<Vec<_>>(),
             "play": r.play.as_ref().map(|p| json!({ "id": p.id, "at": p.at, "rel": p.rel.map(|(a, s, l)| json!([a, s, l])), "prev": p.prev.as_ref().map(|(i, a)| json!([i, a])) })), "busSeq": r.bus_seq, "fxgm": gm_json(&r.fxgm),
@@ -93,7 +93,7 @@ fn space_of(v: &Value) -> SpaceRuntime {
             from: b.get("from").filter(|x| x.is_object()).map(state_of), fade: fo(b, "fade"), via: s(b, "via"),
         }),
         prev: v.get("prev").filter(|p| p.is_object()).map(|p| p.get("look").and_then(|x| x.as_str()).map(String::from)),
-        overlays: list("overlays").iter().map(|i| OverlayInst { overlay: s(i, "overlay"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), out: None }).collect(),
+        overlays: list("overlays").iter().map(|i| OverlayInst { overlay: s(i, "overlay"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), out: fo(i, "out") }).collect(),
         bus: list("bus").iter().map(|i| BusInst { id: s(i, "id"), recipe: s(i, "recipe"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), let_go: i.get("letGo").and_then(|x| Some((x[0].as_f64()?, x[1].as_f64()?, x[2].as_f64()?))), anchor: anchor_of(&i["anchor"]), rate: i.get("rate").and_then(rate_of), level: i.get("level").and_then(|x| x.as_f64()).unwrap_or(1.0) }).collect(),
         play: v.get("play").filter(|p| p.is_object()).map(|p| super::recordings::PlayInst {
             id: s(p, "id"),
