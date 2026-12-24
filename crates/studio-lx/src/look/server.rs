@@ -784,8 +784,15 @@ fn lock_watchdog(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
     let mut stuck = 0u32;
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
         thread::sleep(std::time::Duration::from_secs(2));
-        let free = !matches!(sh.engine.try_lock(), Err(std::sync::TryLockError::WouldBlock))
-            && !matches!(sh.doc.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+        // A few looks, not one: the output loop takes the engine every 25 ms, and a 2 s sleep can land on it every time.
+        let (mut eng, mut doc) = (false, false);
+        for _ in 0..40 {
+            eng = eng || !matches!(sh.engine.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+            doc = doc || !matches!(sh.doc.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+            if eng && doc { break; }
+            thread::sleep(std::time::Duration::from_millis(7));
+        }
+        let free = eng && doc;
         if free {
             if stuck >= 3 { eprintln!("WATCHDOG: engine/show lock is free again"); }
             stuck = 0;
