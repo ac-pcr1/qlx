@@ -326,6 +326,66 @@ test('DELETE: a renumber while the question is open deletes nothing else', async
   must(left.day, 'DELETE NIGHT deleted DAY'); must(!left.night, 'NIGHT is still there');
 }, { edit: d => { d.triggers = {}; } });
 
+// EDIT > PLAYBACK's editor, with enough channels for a second page.
+const manyChannels = d => {
+  d.spaces.interview.universes[60] = {};
+  for (let i = 0; i < 40; i++) d.fixtures[String(900 + i)] = { ...d.fixtures.fill, label: `Extra ${i}`, universe: 60, address: 1 + i * 12 };
+};
+const openLook = async (T, name) => {
+  await T.open('edit', 'library');
+  await press($$('#liblist .lib-item').find(b => b.innerText.includes(name))); must(await until(() => $('.lib-head') && $('#libobj .ch-val')), 'no editor');
+  await sleep(700);
+};
+const pageText = () => $('#libobj .ch-pagination span').innerText;
+test("PLAYBACK editor: another station's edit elsewhere leaves a half-typed level, MORE FIELDS and the page alone", async T => {
+  await openLook(T, 'DAY');
+  await press($$('#libobj .ch-pagination button')[1]); const at = pageText(); must(/^2/.test(at), `page ${at}`);
+  $('.lib-fields').open = true; fill($('.lib-fields input'), 'TIME 5');
+  await press($('#libobj .ch-val')); $('#libobj .ch input').value = ''; await type('4');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  await type('5');
+  must($('#libobj .ch input')?.value === '45' && !$('#cmdline').value, `the cell holds "${$('#libobj .ch input')?.value}", the command line "${$('#cmdline').value}"`);
+  must($('.lib-fields input').value === 'TIME 5' && $('.lib-fields').open, 'MORE FIELDS was erased');
+  must(pageText() === at, `the grid went to ${pageText()}`);
+  await key('Enter'); await sleep(200);
+  must(/1 STAGED/.test($('.lib-draft-actions').innerText), 'the level was not staged');
+}, { edit: manyChannels });
+test('PLAYBACK editor: a change to the open item waits for a half-typed level, then shows, and the draft says so', async T => {
+  await openLook(T, 'DAY');
+  await press($$('#libobj .ch-pagination button')[1]); const at = pageText();
+  $('.lib-fields').open = true; fill($('.lib-fields input'), 'TIME 5');
+  await press($('#libobj .ch-val')); $('#libobj .ch input').value = ''; await type('4');
+  await T.cmd({ op: 'label', kind: 'look', id: 'day', name: 'Noon' }); await sleep(900);
+  await type('5');
+  must($('#libobj .ch input')?.value === '45', `the cell holds "${$('#libobj .ch input')?.value}", the command line "${$('#cmdline').value}"`);
+  await key('Enter'); await sleep(1200);
+  must($('.lib-head h2').innerText === 'Noon', `the editor still reads ${$('.lib-head h2').innerText}`);
+  must(/1 STAGED/.test($('.lib-draft-actions').innerText) && /CHANGED/.test($('.lib-draft-status').innerText), `draft: ${$('.lib-draft-actions').innerText} ${$('.lib-draft-status').innerText}`);
+  must($('.lib-fields input').value === 'TIME 5' && pageText() === at, 'MORE FIELDS or the page was lost');
+  $('.lib-fields input').focus();
+  await T.cmd({ op: 'label', kind: 'look', id: 'day', name: 'Dusk' }); await sleep(900);
+  must($('.lib-head h2').innerText === 'Dusk' && document.activeElement === $('.lib-fields input'), 'a redraw took the focus from MORE FIELDS');
+}, { edit: manyChannels });
+test('PLAYBACK editor: a draft goes out on the revision of the show as it is now', async T => {
+  // An engine that sends no revision with the item gets one from its seq here: this tests the panel's side.
+  const real = minidom.fetch; let sent = null;
+  minidom.fetch = async (u, o) => {
+    if (/api\/command/.test(u) && /lookchannel/.test(o?.body)) sent = JSON.parse(o.body);
+    const r = await real(u, o); if (!/api\/library/.test(u)) return r;
+    const d = await r.json(); d.revision ??= `test:${d.seq}`; return new Response(JSON.stringify(d), { headers: { 'content-type': 'application/json' } });
+  };
+  await openLook(T, 'DAY');
+  await press($('#libobj .ch-val')); fill($('#libobj .ch input'), '45'); await key('Enter'); await sleep(200);
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
+  must(!/CHANGED/.test($('.lib-draft-status').innerText), 'an edit elsewhere marks the draft as behind');
+  await press(button('RE-RECORD', $('.lib-draft-actions')));
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Later' }); await sleep(900); // with the question open
+  const seq = QLX.show.seq;
+  await answer('CONFIRM'); await sleep(500);
+  const c = sent?.cmds?.[0] || sent?.cmd;
+  must(c, 'CONFIRM sent nothing');
+  must(c.revision.endsWith(`:${seq}`), `sent ${c.revision}, the show was at ${seq}`);
+});
 test('overlay: SURVIVE LOOK CHANGE has a button', async T => {
   await T.open('edit', 'library');
   await press(button('OVERLAYS', $('#libtabs'))); await press($('#liblist .lib-item')); must(await until(() => $('.lib-head')), 'no editor');
@@ -366,11 +426,16 @@ test('PLAYBACK: a channel edit re-records, and a stale one does not', async T =>
   await T.open('edit', 'library'); await QLX.line('LOOK day'); must(await until(() => rerecord()), 'no editor');
   await stage('44'); await answer('CONFIRM'); await sleep(900);
   must(await level() === 44, `FILL is ${await level()}: ${$('.lib-draft-status')?.innerText}`);
-  await until(() => rerecord()); await stage('55');
+  // Another station's change elsewhere does not hold the draft back; a change to this look does.
+  await until(() => rerecord()); await stage('50');
   await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(900);
   await answer('CONFIRM'); await sleep(900);
-  must(await level() === 44, 'a draft from before another station\'s change was stored');
-  must(/SHOW CHANGED/.test($('.lib-draft-status').innerText) && !rerecord().disabled, 'the draft is gone, or does not say why it was not stored');
+  must(await level() === 50, `after an edit elsewhere FILL is ${await level()}: ${$('.lib-draft-status')?.innerText}`);
+  await until(() => rerecord()); await stage('55');
+  await T.cmd({ op: 'label', kind: 'look', id: 'day', name: 'Noon' }); await sleep(900);
+  await answer('CONFIRM'); await sleep(900);
+  must(await level() === 50, 'a draft from before another station\'s change to this look was stored');
+  must(/CHANGED/.test($('.lib-draft-status').innerText) && !rerecord().disabled, 'the draft is gone, or does not say why it was not stored');
 });
 
 test('FX has one home: RUN > EDIT, the list and a typed line open the same effect on EDIT > FX', async T => {

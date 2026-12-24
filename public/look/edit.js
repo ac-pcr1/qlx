@@ -432,12 +432,14 @@
   const storedParams = params => params.map(p => ({ param: p.name, value: p.value, ref: p.palette }));
   const asTile = (id, fields, info = {}) => ({ id, number: Q.chNo(id), label: channelTitle(id), fields, ...info });
 
-  function storedChannels(detail, S, target, isCurrent, onAir, reload) {
+  // detail.base: what the editor showed when the draft began. The show's revision moves with every edit anywhere in it, so
+  // a draft is behind only when the item itself has changed; a save still sends the revision last read.
+  function storedChannels(detail, S, target, isCurrent, onAir, reload, kept) {
     const stored = new Map(detail.channels.map(({ fixture, params }) => [fixture, storedParams(params)]));
     const { id, kind, name, reference } = target;
     const key = JSON.stringify([S.id, kind, id]);
     const focus = { id: null };
-    const grid = Q.channelGrid({ title: 'CHANNELS', note: '◆ Draft · — Not stored · 0% Stored zero' });
+    const grid = kept || Q.channelGrid({ title: 'CHANNELS', note: '◆ Draft · — Not stored · 0% Stored zero' });
     const changesCount = h('span', { class: 'm', role: 'status' });
     const status = h('p', { class: 'lib-draft-status m dim', role: 'status' });
     const editHint = 'Enter stages in the selected target · Esc cancels';
@@ -446,8 +448,8 @@
     const gridArea = h('div', { class: 'lib-grid-area' });
     const stage = (fixture, level) => {
       if (!gridArea.isConnected || !isCurrent() || drafts()?.busy) return { ok: false, message: 'Target changed or is saving' };
-      const current = drafts() || { values: new Map(), revision: detail.revision };
-      if (!current.values.size) current.revision = detail.revision;
+      const current = drafts() || { values: new Map(), base: detail.base };
+      if (!current.values.size) current.base = detail.base;
       if (level !== null && level === savedLevel(fixture)) current.values.delete(fixture);
       else current.values.set(fixture, level);
       current.message = '';
@@ -466,12 +468,12 @@
     const review = h('button', { class: 'on', type: 'button', onclick: () => {
       const current = drafts();
       if (!current?.values.size || current.busy || !isCurrent()) return;
-      const stale = current.revision !== detail.revision;
+      const stale = current.base !== detail.base;
       const air = onAir() || current.confirmOnAir === true;
       const changes = [...current.values].map(([fixture, level]) => ({ fixture, level }));
       const dialog = h('dialog', { class: 'lib-review', 'aria-label': `Review re-record for ${name}` },
         h('h2', {}, `Re-record ${reference} · ${name}?`),
-        stale ? h('p', {}, 'The show changed since this draft was started. Compare the draft with the current stored values below before confirming.') : null,
+        stale ? h('p', {}, 'This item changed since this draft was started. Compare the draft with the current stored values below before confirming.') : null,
         h('p', {}, air ? 'This target is active on air. Re-recording can affect output.' : 'Only this stored target changes. No TAKE or Programmer write.'),
         h('ul', {}, changes.map(({ fixture, level }) => h('li', {}, `CH ${Q.chNo(fixture)} · ${channelTitle(fixture)} · ${Q.channelValue('intensity', savedLevel(fixture))} → ${level === null ? 'remove entire channel' : Q.channelValue('intensity', level)}`))),
         h('menu', {},
@@ -487,7 +489,7 @@
             } catch { result = { ok: false, message: 'Not acknowledged · review current stored values before retrying', conflict: 'revision' }; }
             current.busy = false;
             current.confirmOnAir = result.conflict === 'onAir';
-            if (result.ok) { current.values.clear(); current.revision = null; }
+            if (result.ok) current.values.clear();
             current.message = result.message;
             if (result.ok || result.conflict) reload();
             else draw();
@@ -508,7 +510,7 @@
           source: dirty ? `Draft · stored ${Q.channelValue('intensity', before)}${level === null ? ' · channel removal' : ''}` : 'Selected target · stored' });
       });
       changesCount.textContent = values.size ? `${values.size} STAGED` : 'NO DRAFT';
-      status.textContent = draft?.message || (values.size && draft.revision !== detail.revision ? 'SHOW CHANGED · REVIEW AGAINST CURRENT STORED VALUES' : '');
+      status.textContent = draft?.message || (values.size && draft.base !== detail.base ? 'ITEM CHANGED · REVIEW AGAINST CURRENT STORED VALUES' : '');
       review.disabled = discard.disabled = !values.size || !!draft?.busy;
       grid.set({ key, tiles, editHint, onEdit: (fixture, param, value) => stage(fixture, value), onInspect: () => {
         focus.id = grid.inspected;
@@ -519,8 +521,20 @@
     // The draft's buttons sit together under the channels they act on.
     gridArea.append(grid.root, h('div', { class: 'lib-draft-actions' }, remove, unstage, changesCount, review, discard), status);
     draw();
-    return gridArea;
+    return { node: gridArea, grid, refresh: draw };
   }
+
+  // The open item's editor: { box, item, content, detail, grid, more, refresh }. A show change reads the item again; the
+  // editor is drawn again only when what it shows changed, and then keeps its grid (page, search) and MORE FIELDS.
+  let editor = null, fresh = null;
+  // A value half typed into a channel or the number, or an open list: a redraw waits for it.
+  const typingIn = (box, o) => {
+    const f = document.activeElement;
+    return box.contains(f) && (f.tagName === 'SELECT' || (f.tagName === 'INPUT' && (!!f.closest('.ch') || (f.type === 'number' && f.valueAsNumber !== o.number))));
+  };
+  const shownIn = (detail, o, raw, facts, S) => JSON.stringify([o, raw, facts.textContent, { ...detail, seq: 0, revision: 0 },
+    S.fixtures.map(f => [f, Q.chNo(f), channelTitle(f), Q.show.fixtures[f].params.includes('intensity')])],
+  (k, v) => (k === 'params' && Array.isArray(v) ? [...v].sort((a, b) => a.name.localeCompare(b.name)) : v));
 
   Q.addPage('library', {
     // A command line that opens a look or overlay (LOOK 5) opens it here too; an effect has its own page.
@@ -602,7 +616,7 @@
       const box = $('#libobj');
       // The editor stays on the open item while another list is looked at.
       const kind = opened?.kind, id = opened?.id, o = opened?.item, selected = !!opened;
-      const key = JSON.stringify([Q.show.seq, S.id, kind, id]);
+      const item = JSON.stringify([S.id, kind, id]), key = `${Q.show.seq} ${item}`;
       const strip = $('#libstrips');
       const buses = [programName(st), st.onAir, opened?.ref || '', o?.name || '', selected && !!live(id, st, kind)];
       const busKey = JSON.stringify(buses);
@@ -615,24 +629,41 @@
       }
       const liveLabel = $('.lib-live', box);
       if (liveLabel) liveLabel.hidden = !live(id, st, kind);
-      if (box.dataset.key === key) return;
-      box.dataset.key = key;
-      if (!selected) { box.replaceChildren(h('p', { class: 'dim m lib-empty' }, 'SELECT AN ITEM TO EDIT')); return; }
-      const seq = Q.show.seq;
-      const loading = h('p', { class: 'dim m lib-empty', role: 'status' }, 'LOADING CHANNELS…');
-      box.replaceChildren(loading);
-      const query = new URLSearchParams({ kind, id });
-      const [detail, doc] = await Promise.all([
-        Q.call('GET', `/api/library?${query}`).catch(() => ({ ok: false, message: 'COULD NOT LOAD CHANNELS' })),
-        Q.loadDoc().catch(() => null),
-      ]);
-      if (!box.isConnected || box.dataset.key !== key || seq !== Q.show.seq) return;
-      if (!detail.ok) {
-        loading.replaceChildren(detail.message, ' ', h('button', { onclick: () => { delete box.dataset.key; Q.render(); } }, 'RETRY'));
+      const drawn = () => editor?.box === box && editor.item === item;
+      if (box.dataset.key !== key) {
+        box.dataset.key = key; fresh = null;
+        if (!selected) { editor = null; Q.region(box, 'none', () => h('p', { class: 'dim m lib-empty' }, 'SELECT AN ITEM TO EDIT')); return; }
+        const seq = Q.show.seq;
+        if (!drawn()) { editor = null; Q.region(box, `loading ${item}`, () => h('p', { class: 'dim m lib-empty', role: 'status' }, 'LOADING CHANNELS…')); }
+        const query = new URLSearchParams({ kind, id });
+        const [detail, doc] = await Promise.all([
+          Q.call('GET', `/api/library?${query}`).catch(() => ({ ok: false, message: 'COULD NOT LOAD CHANNELS' })),
+          Q.loadDoc().catch(() => null),
+        ]);
+        if (!box.isConnected || box.dataset.key !== key || seq !== Q.show.seq) return;
+        if (!detail.ok) {
+          if (drawn()) { delete box.dataset.key; return; } // the next tick asks again
+          Q.region(box, `error ${item}`, () => h('p', { class: 'dim m lib-empty', role: 'status' }, detail.message, ' ', h('button', { onclick: () => { delete box.dataset.key; Q.render(); } }, 'RETRY')));
+          return;
+        }
+        if (detail.seq !== seq) return; // the show event will refresh the editor with the matching revision
+        fresh = { detail, raw: doc?.[KIND[kind][0]]?.[id] };
+      }
+      if (!fresh) return;
+      const { detail, raw } = fresh, facts = libraryFacts(kind, raw), content = shownIn(detail, o, raw, facts, S);
+      if (drawn() && editor.content === content) {
+        fresh = null;
+        editor.detail.revision = detail.revision;
+        editor.refresh?.();
         return;
       }
-      if (detail.seq !== seq) return; // the show event will refresh the editor with the matching revision
-      const ref = opened.ref, actions = menu(id, o, kind).slice(1), raw = doc?.[KIND[kind][0]]?.[id];
+      if (drawn() && typingIn(box, o)) return;
+      fresh = null;
+      detail.base = content;
+      const kept = drawn() ? editor : null, me = editor = { box, item, content, detail };
+      // Read when pressed: a renumber can come in while a redraw waits, and the old number would be another item.
+      const now = () => Q.show[KIND[kind][0]][id] || o;
+      const ref = opened.ref, actions = () => menu(id, now(), kind).slice(1);
       const fields = h('input', { class: 'm', 'aria-label': 'Additional item fields', placeholder: FIELD_HINT[kind] });
       const number = channelNumber('Item number', o.number, { min: 0, max: Number.MAX_SAFE_INTEGER });
       const message = h('p', { class: 'lib-message m', role: 'status' });
@@ -647,7 +678,7 @@
         } catch { message.textContent = 'COULD NOT SAVE — CHECK CONNECTION'; }
         finally { busy = false; }
       };
-      const isCurrent = () => box.isConnected && box.dataset.key === key && isOpen(kind, id) && Q.page === 'library' && Q.spaceOf()?.id === S.id && Q.show.seq === seq;
+      const isCurrent = () => box.isConnected && editor === me && isOpen(kind, id) && Q.page === 'library' && Q.spaceOf()?.id === S.id;
       const onAir = () => {
         const state = Q.spaceState(S.id);
         return !!(state.onAir && live(id, state, kind));
@@ -658,29 +689,35 @@
       };
       const renumber = event => {
         event.preventDefault();
-        if (number.valueAsNumber === o.number) return;
+        if (number.valueAsNumber === now().number) return;
         if (number.valueAsNumber <= 0) { message.textContent = 'NUMBER MUST BE ABOVE 0'; return; }
         send({ op: 'move', kind, id, number: number.valueAsNumber });
       };
-      box.replaceChildren(
+      const channels = () => {
+        const { node, ...stored } = storedChannels(detail, S, { kind, id, name: o.name, reference: ref }, isCurrent, onAir, reload, kept?.grid);
+        Object.assign(me, stored);
+        return node;
+      };
+      me.more = kept?.more || h('details', { class: 'lib-fields' }, h('summary', { class: 'm dim' }, 'MORE FIELDS'),
+        h('form', { class: 'row', onsubmit: e => { e.preventDefault(); if (fields.value.trim()) { Q.line(`${itemRef(kind, id)} ${fields.value}`); fields.value = ''; } } },
+          fields, h('button', { type: 'submit' }, 'SET FIELDS')));
+      Q.region(box, content, () => [
         h('div', { class: 'lib-head' },
           h('div', {}, h('div', { class: 'k' }, `${ref} · ${id}`), h('h2', {}, o.name)),
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
           kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
-            onclick: () => Q.line(archiveLine(id, o)) }, 'ARCHIVED') : null,
+            onclick: () => Q.line(archiveLine(id, now())) }, 'ARCHIVED') : null,
           kind === 'overlay' ? h('button', { type: 'button', class: 'lib-arch' + (o.survive ? ' sel' : ''), 'aria-pressed': String(!!o.survive), title: 'A look change releases overlays. SURVIVE keeps this one up.',
-            onclick: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) }, 'SURVIVE LOOK CHANGE') : null,
+            onclick: () => Q.send({ op: 'fields', kind, id, set: { survive: !now().survive }, space: o.space }) }, 'SURVIVE LOOK CHANGE') : null,
           h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
             ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
               onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))),
           Q.more(o.name, actions)),
         h('p', { class: 'lib-live m', hidden: !live(id, st, kind) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
-        libraryFacts(kind, raw),
-        storedChannels(detail, S, { kind, id, name: o.name, reference: ref }, isCurrent, onAir, reload),
+        facts,
+        channels(),
         message,
-        h('details', { class: 'lib-fields' }, h('summary', { class: 'm dim' }, 'MORE FIELDS'),
-          h('form', { class: 'row', onsubmit: e => { e.preventDefault(); if (fields.value.trim()) { Q.line(`${ref} ${fields.value}`); fields.value = ''; } } },
-            fields, h('button', { type: 'submit' }, 'SET FIELDS'))));
+        me.more]);
     },
   });
 
