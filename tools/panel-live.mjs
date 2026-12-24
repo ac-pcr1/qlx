@@ -92,6 +92,19 @@ test('CLEAR PROGRAMMER chip: a press across a state tick lands', async T => {
   await press($('#stat .px'), 700); await sleep(500);
   must(!(await T.state()).spaces.interview.programmer, 'the press did nothing');
 });
+test("GM: after a move the board still follows the show and another station's GM", async T => {
+  await T.open();
+  const fader = () => $(`${board}.gm:not(.fxgm) input`);
+  await drag(fader(), [90, 80, 70]); fader().focus(); await sleep(300);
+  must((await T.state()).spaces.interview.gm === 70, 'the move did not land');
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }, { op: 'gm', space: 'interview', level: 40 }); await sleep(1500);
+  must(button('LATE', $(board.trim())), `the look buttons read ${$(`${board}.lk`).innerText}`);
+  must(fader().value === '40', `GM is at 40 and the fader sits at ${fader().value}`);
+  const move = drag(fader(), [45, 50, 55, 60, 65, 70, 75], 200); await sleep(500);
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Later' }); await move; await sleep(900);
+  must((await T.state()).spaces.interview.gm === 75, 'an edit from another station took the fader out of the hand');
+  must(button('LATER', $(board.trim())), 'the board was not redrawn after the drag');
+});
 test('BLACKOUT: usable after the link drops with its question open', async T => {
   await T.open();
   await press($(`${board}.blackout`)); must(dialog(), 'no question');

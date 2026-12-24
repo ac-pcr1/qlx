@@ -29,7 +29,7 @@
   };
   // Live state ticks rebuild the boards; replacing a control between pointerdown and click swallows the press.
   // Hold the DOM steady while a finger or mouse is down on the board, then redraw after the click lands.
-  let boardPointer = null, redrawAfterPress = false, boardReleaseTimer = null;
+  let boardPointer = null, boardPressed = null, redrawAfterPress = false, boardReleaseTimer = null;
 
   // Look button menu (AC, Dec 13): right-click, or a long press on touch (context-menu.js). A shortcut only: every
   // item is also on EDIT > PLAYBACK (the row's ⋯ menu, the ARCHIVED button and the TYPE switch), so nothing needs right-click (KVM).
@@ -355,13 +355,13 @@
       fxOff.textContent = fxN ? `FX OFF · ${fxN}` : 'FX OFF';
     }
     const fxgmInput = el.querySelector('.fxgm input[type=range]');
-    if (fxgmInput && document.activeElement !== fxgmInput) fxgmInput.value = String(st.fxgm ?? 100);
+    if (fxgmInput && !faderHeld(fxgmInput, `fxgm:${sid}`)) fxgmInput.value = String(st.fxgm ?? 100);
     const fxgmLabel = el.querySelector('.fxgm b.m');
     if (fxgmLabel) fxgmLabel.textContent = pct(st.fxgm ?? 100);
 
     const gmInput = el.querySelector('.gm:not(.fxgm) input[type=range]');
     const gmLabel = el.querySelector('.gm:not(.fxgm) b.m');
-    if (gmInput && document.activeElement !== gmInput) gmInput.value = String(st.gm ?? 100);
+    if (gmInput && !faderHeld(gmInput, `gm:${sid}`)) gmInput.value = String(st.gm ?? 100);
     if (gmLabel) gmLabel.textContent = pct(st.gm ?? 100);
 
     el.classList.toggle('blackout', !!st.blackout);
@@ -582,8 +582,13 @@
   }
   // A fader drag sends at most every 80 ms, and the last value always. op: 'gm' or 'fxgm' (effects master).
   const gmT = {};
+  // A fader is the operator's while it is pressed, and for a moment after each move (arrow keys, the state on its way
+  // back). Focus alone is not a hold: it stays on the fader long after the move.
+  const movedAt = {}, FADER_HOLD_MS = 700;
+  const faderHeld = (input, key) => boardPressed === input || performance.now() - (movedAt[key] ?? -Infinity) < FADER_HOLD_MS;
   function gm(space, level, last = false, op = 'gm') {
     const key = `${op}:${space}`;
+    movedAt[key] = performance.now();
     const previous = gmT[key];
     clearTimeout(previous?.t);
     if (last && previous?.level === level) {
@@ -608,11 +613,11 @@
     if (!boards?.contains(event.target)) return;
     if (!event.target.closest?.('button, input[type=range]')) return;
     clearTimeout(boardReleaseTimer);
-    boardPointer = event.pointerId;
+    boardPointer = event.pointerId; boardPressed = event.target;
   };
   const finishBoardPress = () => {
     clearTimeout(boardReleaseTimer);
-    boardPointer = null;
+    boardPointer = boardPressed = null;
     if (redrawAfterPress) { redrawAfterPress = false; Q.render(); }
   };
   const endBoardPress = event => {
@@ -635,7 +640,7 @@
       removeEventListener('resize', onResize);
       removeEventListener('pointerdown', beginBoardPress, true);
       for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, endBoardPress, true);
-      boardPointer = null; redrawAfterPress = false;
+      boardPointer = boardPressed = null; redrawAfterPress = false;
     },
     render() {
       // One space: no ALL SPACES button, the board is that space.
@@ -665,14 +670,6 @@
       const n = spaces.length, cols = Math.max(1, Math.min(n, Math.floor((innerWidth - 24) / 560) || 1));
       box.style.gridTemplateColumns = Q.full ? `repeat(${cols}, minmax(0, 1fr))` : '';
       box.style.gridTemplateRows = Q.full && n ? `repeat(${Math.ceil(n / cols)}, minmax(0, 1fr))` : '';
-      // Don't rebuild under a finger on the GM fader.
-      if (box.contains(document.activeElement) && document.activeElement.type === 'range') {
-        for (const S of spaces) {
-          const el = box.querySelector(`.board[data-space="${CSS.escape(S.id)}"]`);
-          if (el && el.dataset.structure === boardStructure(S)) paintBoard(el, S);
-        }
-        return;
-      }
       const canPaint = spaces.length === box.childElementCount && spaces.every((S, i) => {
         const el = box.children[i];
         return el?.dataset.space === S.id && el.dataset.structure === boardStructure(S);
@@ -681,8 +678,15 @@
         for (const [i, S] of spaces.entries()) paintBoard(box.children[i], S);
         return;
       }
-      // Replacing a control between pointerdown and click can swallow the press.
-      if (boardPointer !== null) { redrawAfterPress = true; return; }
+      // Replacing a control between pointerdown and click can swallow the press, or take the fader out of the hand.
+      if (boardPointer !== null) {
+        redrawAfterPress = true;
+        for (const S of spaces) {
+          const el = box.querySelector(`.board[data-space="${CSS.escape(S.id)}"]`);
+          if (el && el.dataset.structure === boardStructure(S)) paintBoard(el, S);
+        }
+        return;
+      }
       box.replaceChildren(...spaces.map(board));
     },
     onLevels() {
