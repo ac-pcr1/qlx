@@ -265,7 +265,9 @@ pub fn play_over(show: &Show, library: &Library, space_id: &str, rt: &SpaceRunti
     }
     let (Some(def), Some(data), Some(space)) = (show.recordings.get(&p.id), library.get(&p.id), show.spaces.get(space_id)) else { return };
     let k = level(def, &data, p, now);
-    if k <= 0.0 {
+    // The one it replaced shows under it while it fades in, from the first frame, and not again in its fade out.
+    let prev = p.prev.as_ref().filter(|_| p.rel.is_none() && fade(now - p.at, def.fade_in) < 1.0);
+    if k <= 0.0 && prev.is_none() {
         return;
     }
     let gm = gm_level(rt, now) / 100.0;
@@ -282,9 +284,10 @@ pub fn play_over(show: &Show, library: &Library, space_id: &str, rt: &SpaceRunti
             }
         }
     };
-    if let Some((id, at)) = p.prev.as_ref().filter(|_| k < 1.0 && p.rel.is_none()) {
+    if let Some((id, at)) = prev {
         if let (Some(d), Some(x)) = (show.recordings.get(id), library.get(id)) {
-            draw(frames, x.at(position(d, &x, *at, now)), 1.0);
+            // As far as it had faded in itself, or it would jump to full here.
+            draw(frames, x.at(position(d, &x, *at, now)), fade(now - at, d.fade_in));
         }
     }
     draw(frames, data.at(position(def, &data, p.at, now)), k);

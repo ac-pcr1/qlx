@@ -202,6 +202,22 @@ fn a_recording_cannot_strobe_while_strobe_is_locked() {
 }
 
 #[test]
+fn a_second_recording_does_not_jump_the_first_to_full() {
+    let (rig, mut e, u) = rig(json!({ "intro": rec(json!({ "fadeIn": 4 })), "other": rec(json!({ "number": 6, "fadeIn": 1, "fadeOut": 4 })) }));
+    let look = out(&e, u);
+    play(&mut e, "intro");
+    rig.at(11_000.0);
+    let before = out(&e, u);
+    play(&mut e, "other");
+    assert_eq!(out(&e, u), before, "first frame");
+    // OTHER ends at 15 s and fades out over the look, not over INTRO
+    rig.at(17_000.0);
+    let near = |a: u8, b: f64| (a as f64 - b).abs() <= 1.0;
+    let f = out(&e, u);
+    assert!(f.iter().zip(&look).skip(1).all(|(v, l)| near(*v, (*l as f64 + 10.0) / 2.0)), "{:?}", &f[..12]);
+}
+
+#[test]
 fn a_copy_of_the_running_state_draws_the_same_frame() {
     let (rig, mut a, u) = rig(json!({ "intro": rec(json!({ "loop": true })) }));
     play(&mut a, "intro");
