@@ -17,6 +17,13 @@ fn import(name: &'static str, file: impl Into<Vec<u8>>) -> Option<Result<Value, 
 }
 
 #[test]
+fn deeply_nested_xml_does_not_overflow_the_stack() {
+    // An abort here takes the whole test run down, as it did the controller.
+    let x = format!("<MA>{}", "<a>".repeat(400_000));
+    assert!(import("m.xml", x).is_some());
+}
+
+#[test]
 fn a_dimmer_curve_with_a_short_point_does_not_stop_the_load() {
     let mut d: Value = serde_json::from_str(include_str!("../../../../test/fixtures/sample-show.qlx.json")).unwrap();
     d["fixtures"]["key-l"]["curve"] = json!([[0, 0], [50], [], [100, 100]]);
