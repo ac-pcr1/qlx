@@ -1727,6 +1727,12 @@
   addEventListener('pointercancel', endPress, true);
   addEventListener('blur', e => { if (e.target === window) endPress(); });
   let pending = false, force = false;
+  // A screen keeps its place: the scroll of each list is put back when the operator comes back to it.
+  const places = new Map();
+  const keepScroll = () => {
+    const root = $('#page'); if (!root?.dataset.p) return;
+    places.set(`${root.dataset.p}|${Q.space}`, [root, ...root.querySelectorAll('[id]')].filter(e => e.scrollTop > 0).map(e => [e.id, e.scrollTop]));
+  };
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
   function render(f) {
     if (!Q.show || failed) return;
@@ -1734,6 +1740,7 @@
     if (!SIDE.includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
     if (!built || document.body.classList.contains('phone') !== Q.phone || document.body.classList.contains('phone-edit') !== phoneEdit) {
+      keepScroll();
       Q.pages[$('#page')?.dataset.p]?.leave?.();
       build();
     }
@@ -1751,7 +1758,10 @@
     const pg = sx && !(Q.needsPin(Q.page) && !Q.setupOk) ? sectionPage(sx) : SIDE.includes(Q.page) ? (Q.needsPin(Q.page) && !Q.setupOk ? unlockPage : Q.pages[Q.page])
       : Q.phone && Q.pages.phone ? Q.pages.phone : Q.needsPin(Q.page) && !Q.setupOk ? unlockPage : Q.pages[Q.page];
     if (!pg) { root.replaceChildren(h('div', { class: 'pad dim m' }, `NO PAGE ${Q.page}`)); return; }
+    let back = null;
     if (f || root.dataset.p !== pg.id) {
+      keepScroll();
+      back = places.get(`${pg.id}|${Q.space}`);
       Q.pages[root.dataset.p]?.leave?.();
       if (root.dataset.p !== pg.id) Q.wantLevels(null);
       root.dataset.p = pg.id; root.replaceChildren();
@@ -1763,6 +1773,7 @@
     else if (!pg.keepsSelects && document.activeElement?.tagName === 'SELECT' && root.contains(document.activeElement)) { renderStat(); renderBar(); return; }
     pg.render?.(root, Q);
     renderStat(); renderBar(); decorate();
+    for (const [id, top] of back || []) { const el = id === 'page' ? root : document.getElementById(id); if (el) el.scrollTop = top; }
   }
 
   // ---------- SETUP rail ----------
