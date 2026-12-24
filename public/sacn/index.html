@@ -25,14 +25,6 @@
     <div id="us"></div>
     <div class="hd" style="margin-top:14px">SYNC</div>
     <div id="sync" class="dim">—</div>
-    <div class="hd" style="margin-top:14px">REC</div>
-    <div id="rec">
-      <div class="seg" id="recbtn"><button id="rsnap">SNAPSHOT</button><button id="rstep">STEP</button><button id="rtl">TIMELINE</button></div>
-      <div class="seg" id="recrun" hidden><button id="radd">+ CUE</button><button id="rstop">STOP</button></div>
-      <div id="recmsg" class="dim">—</div>
-      <label class="dim">RECORDINGS GO TO <select id="recspace"></select></label>
-      <div id="reclist"></div>
-    </div>
   </aside>
   <main>
     <div class="bar">
@@ -40,6 +32,15 @@
       <div class="seg" id="fmt"><button data-f="pct">%</button><button data-f="dec">DMX</button><button data-f="hex">HEX</button></div>
       <div class="seg" id="view"><button data-v="lvl">LEVEL</button><button data-v="pri">PRIORITY</button><button data-v="src">SOURCE</button></div>
     </div>
+    <section id="cap" aria-label="Capture">
+      <div class="caphd"><b>CAPTURE</b>
+        <div class="seg" id="recbtn"><button id="rsnap">SNAPSHOT</button><button id="rstep">STEP</button><button id="rtl" hidden>TIMELINE</button></div>
+        <div class="seg" id="recrun" hidden><button id="radd">+ CUE</button><button id="rstop">STOP</button></div>
+        <span id="recmsg" class="dim">—</span>
+        <label class="dim">RECORDINGS GO TO <select id="recspace"></select></label></div>
+      <div id="reclist" class="tblwrap"></div>
+      <div id="capimp" hidden></div>
+    </section>
     <div id="slot" class="slotcard">
       <span class="k">ADDRESS</span><span class="v" data-k="address">—</span>
       <span class="k">LEVEL</span><span class="v" data-k="level">—</span>

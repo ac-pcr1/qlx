@@ -246,6 +246,9 @@
     const el = $('#fbtab'); if (!el) return;
     const focus = hov >= 0 ? hov : pin;
     const rows = [];
+    // PRI only where live sources on this universe differ; otherwise it is one value already in the universe header.
+    const su = snap?.universes.find(x => x.universe === sel);
+    const showPri = !!su && new Set(su.sources.filter(x => x.live).map(x => x.priority)).size > 1;
     if (L) {
       for (let k = 0; k < 512; k++) {
         const w = L.wn[k], v = L.lv[k];
@@ -262,13 +265,13 @@
             cell(level, 'num'),
             cell(esc(s?.name || (cid ? shortCid(cid) : '—'))),
             cell(esc(fx ? `${fx.label} · #${fx.id}` : '—')),
-            num(w === 255 ? '—' : L.pr[k]),
+            ...(showPri ? [num(w === 255 ? '—' : L.pr[k])] : []),
           ],
         });
         if (rows.length >= 64) break;
       }
     }
-    liveTable(el, 'fb', [['ADDR', 'num'], ['LEVEL', 'num'], ['SOURCE'], ['FIXTURE'], ['PRI', 'num']], rows);
+    liveTable(el, showPri ? 'fb-pri' : 'fb', [['ADDR', 'num'], ['LEVEL', 'num'], ['SOURCE'], ['FIXTURE'], ...(showPri ? [['PRI', 'num']] : [])], rows);
   }
   function render() {
     if (!snap) return;
@@ -298,14 +301,11 @@
   loadPatch();
   setInterval(loadPatch, 15000);
 
-  // ---- REC: capture the merged levels (docs/design/capture.md). Universe: the selected one, else every live one. ----
-  const rec = { st: null };
+  // ---- CAPTURE: record the merged levels, import into the show (docs/design/capture.md). Universe: the selected one, else every live one. ----
+  const rec = { st: null, imp: null };
   let saved = ''; // the last SAVE AS RECORDING answer, kept over the 2 s poll
-  async function recPost(body) {
-    saved = '';
-    const r = await fetch('/api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, message: 'NO ANSWER' }));
-    rec.st = r; recDraw(r.message);
-  }
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, message: 'NO ANSWER' }));
+  async function recPost(body) { saved = ''; const r = await post('/api/capture', body); rec.st = r; recDraw(r.message); }
   const recUs = () => (sel ? { universes: [sel] } : {});
   function recDraw(msg) {
     const st = rec.st; if (!st) return;
@@ -313,34 +313,66 @@
     $('#recbtn').hidden = !!run; $('#recrun').hidden = !run;
     $('#radd').hidden = !run || run.mode !== 'step';
     $('#recmsg').textContent = msg || saved || (run ? `RECORDING ${run.mode.toUpperCase()}` : st.monitor === false ? 'SACN MONITOR OFF' : `LIVE ${(st.live || []).join(', ') || 'NONE'}`);
-    $('#reclist').innerHTML = (st.captures || []).map(c => `<div class="dim"><b>${esc(c.name)}</b> ${esc(c.mode.toUpperCase())} U${(c.universes || []).join(',')} ` +
-      `${c.mode === 'timeline' ? `${c.events} EV ${(c.durationMs / 1000).toFixed(1)} S` : `${c.cues} CUE`}${c.open ? ' REC' : ''} ` +
-      `<a href="/api/capture?id=${esc(c.id)}" download="${esc(c.name)}.json">JSON</a> <a href="#" data-del="${esc(c.id)}">DEL</a>` +
-      `${c.open || c.mode === 'step' ? '' : ` <a href="#" data-save="${esc(c.id)}">SAVE AS RECORDING</a>`}</div>`).join('');
+    const list = st.captures || [];
+    const box = $('#reclist'); const key = JSON.stringify(list);
+    if (box.dataset.k === key) return;
+    box.dataset.k = key;
+    box.innerHTML = list.length ? `<table class="t"><thead><tr><th>NAME</th><th>MODE</th><th>UNIV</th><th class="num">SIZE</th><th></th></tr></thead><tbody>` + list.map(c =>
+      `<tr><td>${esc(c.name)}${c.open ? ' <span class="warn">REC</span>' : ''}</td><td>${esc(c.mode.toUpperCase())}</td><td>${(c.universes || []).join(',')}</td>` +
+      `<td class="num">${c.mode === 'timeline' ? `${c.events} EV ${(c.durationMs / 1000).toFixed(1)} S` : `${c.cues} CUE`}</td>` +
+      `<td class="acts">${c.mode === 'timeline' || c.open ? '' : `<a href="#" data-imp="${esc(c.id)}">IMPORT</a> `}${c.open || c.mode === 'step' ? '' : `<a href="#" data-save="${esc(c.id)}">SAVE AS RECORDING</a> `}<a href="/api/capture?id=${esc(c.id)}" download="${esc(c.name)}.json">JSON</a> <a href="#" data-del="${esc(c.id)}">DEL</a></td></tr>`).join('') + '</tbody></table>' : '';
+  }
+  // IMPORT: preview first (nothing written), then IMPORT writes one look per cue.
+  async function impPreview(msg) {
+    const i = rec.imp; if (!i) return;
+    const r = await post('/api/capture/import', { id: i.id, unit: i.unit, cue: i.cue || undefined, apply: false });
+    const el = $('#capimp'); el.hidden = false;
+    const cap = (rec.st?.captures || []).find(c => c.id === i.id);
+    const head = `<div class="caphd"><b>IMPORT ${esc(cap?.name || '')}</b>` +
+      `<span class="seg" id="iunit">${[['255', '0-255'], ['100', '0-100'], ['pct', 'PCT']].map(([v, l]) => `<button data-u="${v}"${i.unit === v ? ' class="sel"' : ''}>${l}</button>`).join('')}</span>` +
+      `${cap && cap.cues > 1 ? `<select id="icue"><option value="">ALL ${cap.cues} CUES</option>${Array.from({ length: cap.cues }, (_, n) => `<option value="${n + 1}"${i.cue === n + 1 ? ' selected' : ''}>CUE ${n + 1}</option>`).join('')}</select>` : ''}</div>`;
+    if (!r.ok) { el.innerHTML = head + `<div class="bad">${esc(r.message || 'FAILED')}</div><div class="caphd"><button id="icancel">CLOSE</button></div>`; wireImp(); return; }
+    const pv = r.preview; let n = 0;
+    const rows = pv.cues.map(c => c.looks.map(l => { n++; return `<div><b>${esc(l.id.toUpperCase())}</b> ${esc(l.name)} · ${esc(l.space.toUpperCase())} · ${l.fixtures} FIXTURES</div>` +
+      `<div class="dim">${l.rows.slice(0, 8).map(x => `${esc(x.label)} ${x.level}`).join(' · ')}${l.rows.length > 8 ? ` · +${l.rows.length - 8}` : ''}</div>`; }).join('') +
+      (c.skipped.length ? `<div class="warn">CUE ${c.n} SKIPPED: ${c.skipped.map(x => `${esc(x.f)} ${esc(x.why)}`).join(', ')}</div>` : '') +
+      (c.unmappedCount ? `<div class="warn">CUE ${c.n} UNPATCHED, DROPPED: ${c.unmappedCount} ADDR (${esc(c.unmapped.join(' · '))})</div>` : '')).join('');
+    el.innerHTML = head + `<div class="dim">LEVELS ${esc(pv.unit)} · ${esc(pv.rounding)}</div>` + rows +
+      `<div class="caphd"><button id="iapply">IMPORT ${n} LOOK${n === 1 ? '' : 'S'}</button><button id="icancel">CANCEL</button><span id="imsg" class="dim">${esc(msg || '')}</span></div>`;
+    wireImp();
+  }
+  function wireImp() {
+    $('#icancel').onclick = () => { rec.imp = null; $('#capimp').hidden = true; };
+    $('#iunit')?.addEventListener('click', e => { const u = e.target.dataset?.u; if (u) { rec.imp.unit = u; impPreview(); } });
+    const c = $('#icue'); if (c) c.onchange = () => { rec.imp.cue = Number(c.value) || 0; impPreview(); };
+    const a = $('#iapply'); if (a) a.onclick = async () => {
+      const i = rec.imp; a.disabled = true;
+      const r = await post('/api/capture/import', { id: i.id, unit: i.unit, cue: i.cue || undefined, apply: true });
+      if (r.ok) { $('#capimp').innerHTML = `<div class="ok">${esc(r.message)}</div><div class="caphd"><button id="icancel">CLOSE</button></div>`; wireImp(); }
+      else { a.disabled = false; $('#imsg').textContent = r.message || 'FAILED'; }
+    };
   }
   $('#rsnap').onclick = () => recPost({ op: 'snapshot', ...recUs() });
   $('#rstep').onclick = () => recPost({ op: 'step', ...recUs() });
   $('#rtl').onclick = () => recPost({ op: 'timeline', ...recUs() });
   $('#radd').onclick = () => recPost({ op: 'stepadd' });
   $('#rstop').onclick = () => recPost({ op: 'stop' });
+  $('#reclist').onclick = e => {
+    const t = e.target.dataset || {};
+    if (t.del) { e.preventDefault(); recPost({ op: 'delete', id: t.del }); }
+    if (t.imp) { e.preventDefault(); rec.imp = { id: t.imp, unit: 'pct', cue: 0 }; impPreview(); }
+    if (t.save) {
+      e.preventDefault();
+      const was = (rec.st?.captures || []).find(c => c.id === t.save);
+      const name = window.prompt('Name for the recording:', was?.name || '');
+      if (name === null) return;
+      post('/api/capture', { op: 'save', id: t.save, name, space: $('#recspace').value }).then(r => { saved = r.message; recDraw(r.message); });
+    }
+  };
   // SAVE AS RECORDING: into the space picked above the list; the look engine can then TAKE it (EDIT > RECORDINGS).
   fetch('/api/show').then(r => r.json()).then(show => {
     $('#recspace').innerHTML = Object.entries(show.spaces || {}).map(([id, s]) => `<option value="${esc(id)}">${esc(s.name || id)}</option>`).join('');
   }).catch(() => {});
-  $('#reclist').onclick = e => {
-    const { del, save } = e.target.dataset || {};
-    if (!del && !save) return;
-    e.preventDefault();
-    if (del) { recPost({ op: 'delete', id: del }); return; }
-    const was = (rec.st?.captures || []).find(c => c.id === save);
-    const name = window.prompt('Name for the recording:', was?.name || '');
-    if (name === null) return;
-    saveRec({ op: 'save', id: save, name, space: $('#recspace').value });
-  };
-  async function saveRec(body) {
-    const r = await fetch('/api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, message: 'NO ANSWER' }));
-    saved = r.message; recDraw(r.message);
-  }
   async function recPoll() { const r = await fetch('/api/capture').then(x => x.json()).catch(() => null); if (r) { rec.st = r; recDraw(); } }
   recPoll(); setInterval(recPoll, 2000);
 })();

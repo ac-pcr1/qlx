@@ -42,6 +42,8 @@ pub mod rdm_session;
 mod output_usb_tests;
 pub mod sacn_monitor;
 pub mod capture;
+pub mod levels;
+pub mod capture_import;
 #[cfg(feature = "dev-tools")]
 pub mod devnotes;
 pub mod player;

@@ -77,3 +77,38 @@ Uses, in order of value:
 2. Cue-triggered STEP: the cue fire event adds the cue (with its Eos number and label) instead of a key press, and
    the cue's timing fills the cue's fade.
 3. Live import-from-console option for the Eos importer (patch, groups, palettes, cue lists with labels).
+
+## Snapshot import into the show (built Dec 21)
+Goal: a SNAPSHOT (or one STEP cue) becomes a look in the show, so a running console's picture can be taken over.
+
+Flow: sACN page, CAPTURE panel above the slot card (SNAPSHOT / STEP / TIMELINE / STOP and the capture list). IMPORT on a
+snapshot or STEP row opens a preview (units, ALL CUES or one cue); IMPORT n LOOKS writes. One look per cue (and per space
+if fixtures span spaces), id `cap-<capture>-<n>`, `source: "capture <name> cue <n>"`, tag `captured`. One undo step
+(Setup lock required). API: `POST /api/capture/import { id, unit: 255|100|pct, cue?, space?, apply }`; `apply:false` previews.
+Code: `look/capture_import.rs`, `look/levels.rs`.
+
+Mapping (levels are merged on the wire: priority, then HTP):
+- Address with a patched fixture: slots of that fixture's mode are decoded back to params (intensity, colour, pan/tilt...).
+  Inverse of `profile::render_fixture`. 16-bit slots join coarse + fine. Slots with `points` use the nearest point.
+  Slots with `fixed` are skipped. Emitter, bicolour and xy modes: decoded to the raw slot params only (no reverse colour
+  maths); listed as RAW in the preview.
+- Fixture dark (intensity 0, or all emitters 0 with no dimmer slot): left out. Mode without a dimmer slot: intensity = brightest
+  emitter, emitters rescaled to it. Bicolour (warm/cool) modes: not decoded, listed as SKIPPED. Non-intensity params at home are left out.
+- Address with no patched fixture: dropped, counted and listed in the preview (AC, Dec 21).
+- Priority is not imported. The look plays at the show's own priority.
+- Universes the show does not own: listed, not imported.
+
+Level units (one Rust converter; the API returns the preview already converted, no JS twin):
+- DMX: 0-255 integer.
+- 100: 0-100 integer. `n100 = round_half_up(dmx * 100 / 255)`.
+- PCT: 0-100 with one decimal. `pct = round_half_up(dmx * 1000 / 255) / 10`.
+- Back to DMX: `dmx = round_half_up(v * 255 / 100)`, clamped 0-255. 100 -> 255, 50 -> 128, 1 -> 3.
+- Round trip DMX -> 100 -> DMX is lossy (255 steps vs 101). Stored capture levels stay DMX; conversion happens only on
+  view and on import. Look values in the show are 0-100 (PCT, as the engine uses). Import always stores PCT; the units
+  choice sets display and rounding of the preview only. Hex stays a view option.
+
+Tests: converter edges and every-byte PCT round trip; import round trip through `render_fixture` (dimmer + cct, RGB with no dimmer).
+
+TIMELINE button hidden on the sACN page (Dec 21, AC): not useful for a full show (200 000 event cap is minutes of busy play). Code, API and LABS > PLAYER replay stay.
+
+Not built: bicolour decode, xy/hue colour-model reverse, import of TIMELINE captures, CLI words.
