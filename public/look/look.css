@@ -994,7 +994,7 @@ table.t tr.refused td{color:#ff8a80}
 .pad.patchpage{height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px}
 .patchhead{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
 .patchhead .catchbar{margin-top:0}
-.patchwork{flex:1 0 clamp(200px,34vh,420px);min-height:200px;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:12px;align-items:stretch}
+.patchwork{flex:1 0 clamp(260px,46vh,560px);min-height:200px;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:12px;align-items:stretch}
 .patchscroll,#pform{min-height:0;overflow:auto}
 .pmap{display:grid;grid-template-columns:2.4rem minmax(0,1fr);gap:6px;align-items:stretch}
 .prows{display:grid;grid-template-rows:repeat(16,1fr);font:600 9px var(--mono);color:var(--dim)}
@@ -1787,3 +1787,20 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .busgrid>:has(>.fxcolours){grid-column:1/-1}
 .fxcolours .fxcolour{max-width:640px}
 .fxcolour input[type=number]{width:72px;flex:none}
+/* PATCH fit check and bulk reassign (docs/design/patch-editor.md) */
+#patchtab td.tick,#patchtab th.tick{width:28px;padding:0 4px;text-align:center}
+#patchtab td.tick input{width:18px;height:18px;margin:0;accent-color:var(--sel)}
+#patchtab tr.ticked td{background:#12263d}
+.form .sub{margin-top:6px;padding-top:4px;border-top:1px solid var(--ln);font:700 10px var(--mono);letter-spacing:.1em;color:var(--dim)}
+.form .sub:first-child{margin-top:0;border-top:0}
+.fitbox{min-height:44px;padding:6px 8px;border:1px solid var(--ln);border-left:3px solid var(--sel);border-radius:4px;background:var(--p1);font:600 11px/1.5 var(--mono)}
+.fitbox.bad{border-left-color:var(--air)}
+.fitline.bad{color:#ff8a80}
+.fitline.warn{color:#e8b14a}
+.fitacts{flex-wrap:wrap;gap:6px;margin-top:6px}
+.fitacts button{min-height:34px}
+.bulkscroll{max-height:34vh;overflow:auto}
+.bulkplan td,.bulkplan th{padding:3px 6px;font:11px var(--mono);text-align:left}
+.bulkplan tr.moved td{background:#2a2410}
+.bulkplan tr.bad td{background:#3a2325}
+.bulkplan .verdict.bad{color:#ff8a80}

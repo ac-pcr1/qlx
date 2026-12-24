@@ -5,12 +5,12 @@ SETTINGS > SHOW > PATCH. Pure logic: `public/lib/patchfit.js`. Check: `node tool
 ## Layout
 
 - Left: fixture list. Checkbox column, ALL / NONE on the find row. Row click selects one; Ctrl/Shift click or the box adds to the selection.
-- Right: one inspector, sections IDENTITY / TYPE / PLACEMENT / FIT / OUTPUT / MAP. One fixture selected: the fixture form. Two or more: the BULK form.
+- Right: one inspector. FIT box first, then IDENTITY / TYPE / PLACEMENT / OUTPUT / MAP. One fixture selected: the fixture form. Two or more: the BULK form.
 - Map, universe tabs, address bar, legend and NATIVE PATCH REVIEW unchanged.
 
 ## One fixture: change PROFILE or MODE
 
-Live FIT line under PLACEMENT, from the form values (nothing saved yet):
+Live FIT box at the top of the form, from the form values (nothing saved yet):
 
 | Case | FIT line | Choices |
 |---|---|---|

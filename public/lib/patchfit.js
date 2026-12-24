@@ -13,7 +13,7 @@ import { normMode, modeParams } from './profile.js';
 
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const key = (u, a) => `${u}/${a}`;
-export const sayPlace = (u, a, w) => `U${u}/${String(a).padStart(3, '0')}–${String(a + w - 1).padStart(3, '0')}`;
+export const sayPlace = (u, a, w) => `U${u}/${String(a).padStart(3, '0')}${w > 1 ? `–${String(a + w - 1).padStart(3, '0')}` : ''}`;
 
 export function footprintOf(doc, profile, mode) {
   const m = doc?.profiles?.[profile]?.modes?.[mode];
@@ -123,7 +123,9 @@ export function lostParams(doc, id, profile, mode) {
   const f = doc?.fixtures?.[id];
   const was = f ? paramsOf(doc, f.profile, f.mode) : new Set();
   const now = paramsOf(doc, profile, mode);
-  const lost = [...was].filter(p => !now.has(p)), gained = [...now].filter(p => !was.has(p));
+  // x / y (colour as CIE xy) follow the emitters; they are not shown as parameters of their own.
+  const shown = p => p !== 'x' && p !== 'y';
+  const lost = [...was].filter(p => !now.has(p) && shown(p)), gained = [...now].filter(p => !was.has(p) && shown(p));
   const used = { looks: [], overlays: [], presets: [], homes: [] };
   if (!lost.length) return { lost, gained, used, count: 0 };
   const touches = block => isObj(block) && isObj(block[id]) && lost.some(p => p in block[id]);

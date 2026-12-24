@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Patch
+- Changing a fixture's PROFILE or MODE shows a FIT box before SAVE: overlaps (which fixture, which addresses), past 512, universe not in the space, no room.
+- NEXT FREE fills the form with the first gap that fits (same universe, then the space's others). EDIT ADDRESS and DISCARD beside it. SAVE is refused while a problem remains.
+- Parameters the new mode drops are counted against looks, overlays, presets and home; SAVE confirms.
+- ALSO field edits a fixture's extra addresses.
+- Tick several fixtures (box, Ctrl/Shift click, ALL) to reassign profile and mode together: preview of WAS / NOW / MOVED, one all-or-nothing save.
+
 ## 0.8.0 (2026-12-24)
 
 ### Release
