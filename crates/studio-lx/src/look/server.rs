@@ -1614,7 +1614,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             }
             (200, o)
         }
-        "POST /api/show/save" => (200, sh.files.save_show_to(&doc.lock().unwrap(), sh.files.saved_as().as_deref(), "saved")),
+        "POST /api/show/save" => (200, sh.files.save_show_to(doc, sh.files.saved_as().as_deref(), "saved")),
         // The desktop shell or a browser wrote a copy on the person's computer: remember where (full path when known).
         "POST /api/show/copied" => {
             let place = body["where"].as_str().unwrap_or("THIS COMPUTER").chars().take(40).collect::<String>().to_uppercase();
@@ -1633,7 +1633,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if exists && body["overwrite"].as_bool() != Some(true) && Some(&slug) != sh.files.saved_as().as_ref() {
                 return (200, json!({ "ok": false, "exists": true, "message": format!("{} EXISTS IN THE SHOWS FOLDER", slug.to_uppercase()) }));
             }
-            (200, sh.files.save_show_to(&doc.lock().unwrap(), Some(&slug), &format!("saved as {name}")))
+            (200, sh.files.save_show_to(doc, Some(&slug), &format!("saved as {name}")))
         }
         "POST /api/show/saveto" => {
             if !ctx.local {
@@ -1648,7 +1648,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if file.exists() && body["overwrite"].as_bool() != Some(true) {
                 return (200, json!({ "ok": false, "exists": true, "file": file.display().to_string(), "message": format!("{}.QLX.JSON IS ALREADY THERE", slug.to_uppercase()) }));
             }
-            match write_json_atomic(&file, &doc.lock().unwrap()) {
+            let d = doc.lock().unwrap().clone(); // the folder can be a slow one: edits don't wait for it
+            match write_json_atomic(&file, &d) {
                 Ok(()) => { sh.files.note_copy("THIS MACHINE", &file.display().to_string()); (200, json!({ "ok": true, "file": file.display().to_string(), "message": format!("SAVED A COPY: {}", file.display()), "saved": sh.files.save_info() })) }
                 Err(e) => (200, json!({ "ok": false, "message": format!("NOT SAVED: {e}") })),
             }
@@ -2779,11 +2780,11 @@ fn run_place(
     eng.set_show(loaded.show);
     *show_seq.lock().unwrap() += 1;
     *warnings.lock().unwrap() = loaded.warnings;
+    *doc.lock().unwrap() = loaded.doc.clone();
     files.changed(&loaded.doc);
     if let Some(m) = files.save_info()["message"].as_str() {
         message = format!("{message} · {m}");
     }
-    *doc.lock().unwrap() = loaded.doc;
     ExecResult { ok: true, message, ignored: false, ask: None }
 }
 
@@ -2992,10 +2993,9 @@ fn swap_in(eng: &mut LookEngine, loaded: ShowLoad, doc: &Arc<Mutex<Value>>, show
     eng.set_show(loaded.show);
     *show_seq.lock().unwrap() += 1;
     *warnings.lock().unwrap() = loaded.warnings;
+    *doc.lock().unwrap() = loaded.doc.clone();
     files.changed(&loaded.doc);
-    let m = files.save_info()["message"].as_str().map(String::from);
-    *doc.lock().unwrap() = loaded.doc;
-    m
+    files.save_info()["message"].as_str().map(String::from)
 }
 
 /// SAVE AS RECORDING: keep a capture's levels, then add its settings to the show.
@@ -3246,9 +3246,9 @@ fn replace_doc(sh: &Shared, new_doc: Value, why: &str) -> Value {
     eng.set_show(loaded.show);
     *sh.show_seq.lock().unwrap() += 1;
     *sh.warnings.lock().unwrap() = loaded.warnings;
+    *sh.doc.lock().unwrap() = loaded.doc.clone();
     sh.files.changed(&loaded.doc);
     let msg = format!("{why}: {} FIXTURES, {} LOOKS", eng.show.fixtures.len(), eng.show.looks.len());
-    *sh.doc.lock().unwrap() = loaded.doc;
     json!({ "ok": true, "message": msg })
 }
 

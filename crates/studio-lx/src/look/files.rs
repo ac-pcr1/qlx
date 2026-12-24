@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
@@ -19,9 +20,13 @@ pub fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, text + "\n").map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    // A name of its own, so two writes of one file at a time never mix.
+    static N: AtomicU64 = AtomicU64::new(0);
+    let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&tmp, text + "\n").and_then(|_| fs::rename(&tmp, path)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -94,6 +99,8 @@ pub struct ShowFiles {
     rev: Mutex<Rev>,
     info: Mutex<Value>,
     last_doc: Mutex<Option<Value>>,
+    /// Held while the show file is written, so an older copy of the show never lands on a newer one.
+    writing: Mutex<()>,
 }
 
 impl ShowFiles {
@@ -115,6 +122,7 @@ impl ShowFiles {
             rev: Mutex::new(rev),
             info: Mutex::new(Value::Null),
             last_doc: Mutex::new(None),
+            writing: Mutex::new(()),
         };
         *f.info.lock().unwrap() = f.fields(json!({ "at": at, "ok": true, "message": null }));
         f
@@ -167,8 +175,10 @@ impl ShowFiles {
         self.rev.lock().unwrap().name.clone()
     }
 
-    /// An edit changed the show: count it, write the show file.
+    /// An edit changed the show: count it, write the show file. The live document must already be `doc`, so a SAVE at the
+    /// same moment writes this show too.
     pub fn changed(&self, doc: &Value) {
+        let _writing = self.writing.lock().unwrap();
         if let Some(prev) = self.last_doc.lock().unwrap().replace(doc.clone()) {
             if removed_by(&prev, doc) >= 10 {
                 self.snapshot(&prev, "before big delete", false, None);
@@ -190,9 +200,14 @@ impl ShowFiles {
 
     /// The show just loaded or replaced is what is on disk: nothing pending, SAVE writes `name` (or only the show file).
     pub fn mark_saved(&self, name: Option<String>) {
+        let rev = self.rev.lock().unwrap().rev;
+        self.mark_saved_at(rev, name);
+    }
+
+    fn mark_saved_at(&self, rev: u64, name: Option<String>) {
         {
             let mut r = self.rev.lock().unwrap();
-            r.saved = r.rev;
+            r.saved = rev;
             r.name = name;
             r.saved_at = Some(iso(now_ms()));
         }
@@ -222,8 +237,18 @@ impl ShowFiles {
         }
     }
 
-    pub fn save_show_to(&self, doc: &Value, name: Option<&str>, why: &str) -> Value {
-        let written = write_json_atomic(&self.show_path, doc).and_then(|_| match name {
+    /// SAVE and SAVE AS. `live` is held only to copy the show: the shows folder can be a slow network share, and edits
+    /// (and the output behind them) must not wait for it.
+    pub fn save_show_to(&self, live: &Mutex<Value>, name: Option<&str>, why: &str) -> Value {
+        let (doc, rev, wrote) = {
+            let _writing = self.writing.lock().unwrap();
+            let doc = live.lock().unwrap().clone();
+            let rev = self.rev.lock().unwrap().rev;
+            let wrote = write_json_atomic(&self.show_path, &doc);
+            (doc, rev, wrote)
+        };
+        let doc = &doc;
+        let written = wrote.and_then(|_| match name {
             Some(n) => write_json_atomic(&self.lib().join(format!("{n}.qlx.json")), doc),
             None => Ok(()),
         });
@@ -234,7 +259,7 @@ impl ShowFiles {
             *self.info.lock().unwrap() = i.clone();
             return json!({ "ok": false, "message": i["message"] });
         }
-        self.mark_saved(name.map(String::from));
+        self.mark_saved_at(rev, name.map(String::from));
         let mut info = self.save_info();
         info["at"] = info["savedAt"].clone();
         *self.info.lock().unwrap() = info.clone();
@@ -350,6 +375,24 @@ impl ShowFiles {
         (!s.is_empty()).then(|| self.lib().join(format!("{s}.qlx.json")))
     }
 
+    /// The live show file's own place, when the shows folder is the data folder: never a show to save to by name.
+    pub fn is_live(&self, p: &Path) -> bool {
+        let abs = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        abs(p) == abs(&self.show_path)
+    }
+
+    /// A file of the shows folder by its own name (a show copied in keeps its spaces and capitals), else by the name
+    /// typed: the path, and the name SAVE writes back to (none for the live file).
+    pub fn lib_pick(&self, file: &str) -> Option<(PathBuf, Option<String>)> {
+        let own = file.strip_suffix(".qlx.json").filter(|n| !n.is_empty() && !n.starts_with('.') && !n.contains(['/', '\\', ':']));
+        let (path, name) = match own.map(|n| (self.lib().join(file), n.to_string())).filter(|(p, _)| p.is_file()) {
+            Some(x) => x,
+            None => (self.lib_file(file).filter(|p| p.is_file())?, lib_slug(file)),
+        };
+        let live = self.is_live(&path);
+        Some((path, (!live).then_some(name)))
+    }
+
     pub fn list_library(&self) -> Value {
         let live = fs::canonicalize(&self.show_path).unwrap_or_else(|_| self.show_path.clone());
         let mut rows: Vec<(String, Value)> = fs::read_dir(&self.lib()).map(|r| r.flatten().filter_map(|e| {
@@ -374,24 +417,6 @@ fn removed_by(a: &Value, b: &Value) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The live show file's own place, when the shows folder is the data folder: never a show to save to by name.
-    pub fn is_live(&self, p: &Path) -> bool {
-        let abs = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        abs(p) == abs(&self.show_path)
-    }
-
-    /// A file of the shows folder by its own name (a show copied in keeps its spaces and capitals), else by the name
-    /// typed: the path, and the name SAVE writes back to (none for the live file).
-    pub fn lib_pick(&self, file: &str) -> Option<(PathBuf, Option<String>)> {
-        let own = file.strip_suffix(".qlx.json").filter(|n| !n.is_empty() && !n.starts_with('.') && !n.contains(['/', '\\', ':']));
-        let (path, name) = match own.map(|n| (self.lib().join(file), n.to_string())).filter(|(p, _)| p.is_file()) {
-            Some(x) => x,
-            None => (self.lib_file(file).filter(|p| p.is_file())?, lib_slug(file)),
-        };
-        let live = self.is_live(&path);
-        Some((path, (!live).then_some(name)))
-    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("qlx-files-{}-{name}", std::process::id()));
@@ -433,7 +458,7 @@ mod tests {
         let doc = json!({ "name": "A", "looks": {} });
         f.changed(&doc);
         assert_eq!(f.save_info()["pending"], 1);
-        let r = f.save_show_to(&doc, Some("alpha"), "saved");
+        let r = f.save_show_to(&Mutex::new(doc.clone()), Some("alpha"), "saved");
         assert_eq!(r["ok"], true);
         assert_eq!(r["message"], "SAVED: ALPHA");
         assert!(d.join("shows/alpha.qlx.json").is_file());

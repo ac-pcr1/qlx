@@ -182,6 +182,39 @@ fn a_show_copied_into_the_shows_folder_opens_under_any_name() {
 }
 
 #[test]
+fn saves_and_edits_at_the_same_time_leave_the_last_edit_on_disk() {
+    let d = tmp("race");
+    let (s, _) = server(&d.join("show.qlx.json"));
+    assert_eq!(s.request("POST", "/api/show/saveas", Some(json!({ "name": "Mine" }))).1["ok"], true);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let bad: Vec<String> = std::thread::scope(|t| {
+        let savers: Vec<_> = (0..3).map(|_| t.spawn(|| {
+            let mut bad = vec![];
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                let r = s.request("POST", "/api/show/save", None).1;
+                if r["ok"] != true { bad.push(r.to_string()); }
+            }
+            bad
+        })).collect();
+        let mut bad = vec![];
+        for i in 0..150 {
+            let r = s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "place", "positions": { "key-l": { "x": i % 90, "y": 20 } } } }))).1;
+            if r["ok"] != true || r["message"].as_str().unwrap_or("").contains("NOT SAVED") { bad.push(r.to_string()); }
+            let on_disk = fs::read_to_string(d.join("show.qlx.json")).unwrap();
+            match serde_json::from_str::<Value>(&on_disk) {
+                Err(e) => bad.push(format!("edit {i}: half a file on disk: {e}")),
+                Ok(v) if v["fixtures"]["key-l"]["map"]["x"] != i % 90 => bad.push(format!("edit {i}: an older show on disk")),
+                _ => {}
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        for h in savers { bad.extend(h.join().unwrap()); }
+        bad
+    });
+    assert!(bad.is_empty(), "{} problems, first: {}", bad.len(), bad[0]);
+}
+
+#[test]
 fn autosave_of_a_long_named_show_does_not_replace_a_saved_copy() {
     let d = tmp("long");
     let away = d.join("away");
