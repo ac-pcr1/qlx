@@ -76,8 +76,16 @@ pub fn file_ok(f: &str) -> bool {
     !f.is_empty() && f.ends_with(".qlx.json") && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
 }
 
+/// `<iso>__<why>.qlx.json` with a why this module writes. The folder may hold other shows and the show's own history:
+/// those are never listed as backups nor pruned.
+fn is_backup(f: &str) -> bool {
+    file_ok(f) && stamp_ms(f) > 0.0 && f.split_once("__").map_or(false, |(_, w)| {
+        w == "scheduled.qlx.json" || w == "manual.qlx.json" || w.starts_with("named-") || w.ends_with(".named.qlx.json")
+    })
+}
+
 fn files_in(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|f| file_ok(f)).collect()).unwrap_or_default();
+    let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|f| is_backup(f)).collect()).unwrap_or_default();
     v.sort();
     v
 }
@@ -101,20 +109,28 @@ pub fn prune(dir: &Path, keep: usize, keep_days: i64, now: f64) -> Vec<String> {
 pub fn write(doc: &Value, dir: &Path, copy_to: Option<&Path>, why: &str, force: bool, keep: usize, keep_days: i64, now: f64) -> Result<Option<String>, String> {
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let hash = doc_hash(doc);
+    let copy = |name: &str| -> Result<(), String> {
+        let Some(c) = copy_to else { return Ok(()) };
+        fs::create_dir_all(c).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
+        write_json_atomic(&c.join(name), doc).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
+        prune(c, keep, keep_days, now);
+        Ok(())
+    };
     if !force {
         if let Some(newest) = files_in(dir).into_iter().filter(|f| !f.ends_with(".named.qlx.json")).last() {
             let same = fs::read_to_string(dir.join(&newest)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map_or(false, |d| doc_hash(&d) == hash);
-            if same { prune(dir, keep, keep_days, now); return Ok(None); }
+            if same {
+                prune(dir, keep, keep_days, now);
+                // The second folder may have been down, or set, since that backup was written.
+                if copy_to.map_or(false, |c| !c.join(&newest).is_file()) { copy(&newest)?; }
+                return Ok(None);
+            }
         }
     }
     let name = format!("{}__{}.qlx.json", iso(now).replace([':', '.'], "-"), slug(why));
     write_json_atomic(&dir.join(&name), doc)?;
     prune(dir, keep, keep_days, now);
-    if let Some(c) = copy_to {
-        fs::create_dir_all(c).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
-        write_json_atomic(&c.join(&name), doc).map_err(|e| format!("COPY TO {}: {e}", c.display()))?;
-        prune(c, keep, keep_days, now);
-    }
+    copy(&name)?;
     Ok(Some(name))
 }
 

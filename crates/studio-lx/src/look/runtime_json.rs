@@ -72,13 +72,15 @@ pub fn runtime_json(rt: &Runtime) -> Value {
         spaces.insert(id.clone(), json!({
             "base": base,
             "prev": r.prev.as_ref().map_or(Value::Null, |p| json!({ "look": p })),
-            "overlays": r.overlays.iter().map(|i| json!({ "overlay": i.overlay, "at": i.at, "p0": i.p0, "rel": i.rel })).collect::<Vec<_>>(),
+            "overlays": r.overlays.iter().map(|i| { let mut o = json!({ "overlay": i.overlay, "at": i.at, "p0": i.p0, "rel": i.rel }); if let Some(s) = i.out { o["out"] = json!(s); } o }).collect::<Vec<_>>(),
             "bus": r.bus.iter().map(|i| { let mut o = json!({ "id": i.id, "recipe": i.recipe, "at": i.at, "p0": i.p0, "rel": i.rel, "anchor": anchor_json(&i.anchor), "level": i.level }); if let Some(x) = &i.rate { o["rate"] = rate_json(x); }
                 if let Some((a, s, l)) = i.let_go { o["letGo"] = json!([a, s, l]); } o }).collect::<Vec<_>>(),
             "play": r.play.as_ref().map(|p| json!({ "id": p.id, "at": p.at, "rel": p.rel.map(|(a, s, l)| json!([a, s, l])), "prev": p.prev.as_ref().map(|(i, a)| json!([i, a])) })), "busSeq": r.bus_seq, "fxgm": gm_json(&r.fxgm),
             "manual": r.manual.iter().map(entry_json).collect::<Vec<_>>(),
             "programmer": r.programmer.iter().map(entry_json).collect::<Vec<_>>(),
             "parked": r.parked.iter().map(entry_json).collect::<Vec<_>>(), "talentAssign": r.talent_assign.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<String, Value>>(), "talentRecent": r.talent_recent.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<String, Value>>(),
+            "talentAt": r.talent_at.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<String, Value>>(),
+            "autoTakeAt": r.auto_take_at, "kept": r.kept,
             "onAir": r.on_air, "gm": gm_json(&r.gm), "blackout": r.blackout, "safe": r.safe,
         }));
     }
@@ -93,7 +95,7 @@ fn space_of(v: &Value) -> SpaceRuntime {
             from: b.get("from").filter(|x| x.is_object()).map(state_of), fade: fo(b, "fade"), via: s(b, "via"),
         }),
         prev: v.get("prev").filter(|p| p.is_object()).map(|p| p.get("look").and_then(|x| x.as_str()).map(String::from)),
-        overlays: list("overlays").iter().map(|i| OverlayInst { overlay: s(i, "overlay"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), out: None }).collect(),
+        overlays: list("overlays").iter().map(|i| OverlayInst { overlay: s(i, "overlay"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), out: fo(i, "out") }).collect(),
         bus: list("bus").iter().map(|i| BusInst { id: s(i, "id"), recipe: s(i, "recipe"), at: f(i, "at"), p0: f(i, "p0"), rel: fo(i, "rel"), let_go: i.get("letGo").and_then(|x| Some((x[0].as_f64()?, x[1].as_f64()?, x[2].as_f64()?))), anchor: anchor_of(&i["anchor"]), rate: i.get("rate").and_then(rate_of), level: i.get("level").and_then(|x| x.as_f64()).unwrap_or(1.0) }).collect(),
         play: v.get("play").filter(|p| p.is_object()).map(|p| super::recordings::PlayInst {
             id: s(p, "id"),
@@ -112,8 +114,31 @@ fn space_of(v: &Value) -> SpaceRuntime {
         safe: v.get("safe") == Some(&json!(true)),
         talent_assign: v.get("talentAssign").and_then(|x| x.as_object()).map(|m| m.iter().filter_map(|(k, x)| x.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default(),
         talent_recent: v.get("talentRecent").and_then(|x| x.as_object()).map(|m| m.iter().filter_map(|(k, x)| x.as_array().map(|a| (k.clone(), a.iter().filter_map(|y| y.as_str().map(String::from)).collect()))).collect()).unwrap_or_default(),
-        ..SpaceRuntime::default()
+        talent_at: v.get("talentAt").and_then(|x| x.as_object()).map(|m| m.iter().filter_map(|(k, x)| x.as_f64().map(|n| (k.clone(), n))).collect()).unwrap_or_default(),
+        auto_take_at: fo(v, "autoTakeAt"),
+        kept: list("kept").iter().filter_map(|k| Some((k[0].as_bool()?, k[1].as_str()?.to_string(), k[2].as_u64()?))).collect(),
     }
+}
+
+/// Every time in a space's state: when each layer started, and when it was released.
+fn times(rt: &mut SpaceRuntime) -> Vec<&mut f64> {
+    let mut t: Vec<&mut f64> = vec![];
+    t.extend(rt.base.iter_mut().map(|b| &mut b.at));
+    t.extend(rt.gm.iter_mut().chain(rt.fxgm.iter_mut()).map(|g| &mut g.at));
+    for i in rt.overlays.iter_mut() { t.push(&mut i.at); t.extend(i.rel.iter_mut()); }
+    for i in rt.bus.iter_mut() { t.push(&mut i.at); t.push(&mut i.anchor.at); t.extend(i.rel.iter_mut()); t.extend(i.let_go.iter_mut().map(|l| &mut l.0)); }
+    for p in rt.play.iter_mut() { t.push(&mut p.at); t.extend(p.rel.iter_mut().map(|r| &mut r.0)); t.extend(p.prev.iter_mut().map(|x| &mut x.1)); }
+    for l in [&mut rt.manual, &mut rt.programmer, &mut rt.parked] { t.extend(l.iter_mut().filter_map(|e| e.at.as_mut())); }
+    t
+}
+
+/// A saved state from after `now` (this machine's clock was fast then, or is behind at start): its fades would wait at
+/// their first frame until the clock got there. Move it back as a whole, far enough that every fade is over.
+fn settle_future(spaces: &mut HashMap<String, SpaceRuntime>, now: f64) {
+    const OVER_MS: f64 = 3_600_000.0;
+    let latest = spaces.values_mut().flat_map(times).map(|t| *t).fold(f64::NEG_INFINITY, f64::max);
+    if latest <= now { return; }
+    for t in spaces.values_mut().flat_map(times) { *t -= latest - now + OVER_MS; }
 }
 
 impl LookEngine {
@@ -130,7 +155,15 @@ impl LookEngine {
         for id in self.show.spaces.keys() {
             next.insert(id.clone(), spaces.get(id).map(space_of).unwrap_or_default());
         }
+        if !force { settle_future(&mut next, self.now()); }
         self.runtime = Runtime { seq, spaces: next };
+        // A restart with the clock behind the saved state (not set yet after a power cut): how long ago it was saved is
+        // unknown, so its fades count as done (an hour old). Not on a copy of the leader, whose times are read again at
+        // every poll.
+        if !force {
+            let now = self.now();
+            if let Some(d) = self.runtime.newest().map(|t| now - t).filter(|d| *d < 0.0) { self.runtime.shift((d - 3_600_000.0).floor()); }
+        }
         self.drop_missing();
         true
     }
@@ -200,5 +233,37 @@ mod tests {
         let mut c = engine();
         c.runtime.seq = 99;
         assert!(!c.load_state(&st, false) && c.load_state(&st, true));
+    }
+
+    /// A standby (or a restart) in the middle of a look change shows what the leader shows, and keeps the same hits and
+    /// talent timers.
+    #[test]
+    fn a_takeover_mid_look_change_gives_the_same_output() {
+        use std::sync::{Arc, Mutex};
+        let clock = Arc::new(Mutex::new(1.0e12));
+        let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/sample-show.qlx.json"));
+        let mut show = super::super::load_show_file(p).unwrap().show;
+        show.overlays.get_mut("bg-red").unwrap().out = 0.0;
+        show.overlays.get_mut("bg-red").unwrap().survive = false;
+        let eng = |show: &super::super::show::Show| { let c = clock.clone(); LookEngine::with_now(show.clone(), Box::new(move || *c.lock().unwrap())) };
+        let mut a = eng(&show);
+        let on = |e: &mut LookEngine, c: Value, by: &str| assert!(e.exec_raw_logged(&c, "T", by).ok, "{c}");
+        on(&mut a, json!({ "op": "fire", "look": "day", "fade": 0 }), "rosstalk 10.0.0.9");
+        *clock.lock().unwrap() += 100.0;
+        on(&mut a, json!({ "op": "overlay", "overlay": "bg-red", "on": true }), "panel");
+        a.rt("interview").talent_assign.insert("host".into(), "x".into());
+        a.rt("interview").talent_at.insert("host".into(), 1.0e12);
+        let mut b = eng(&show);
+        assert!(b.load_state(&a.state_json(), true));
+        let (ra, rb) = (a.rt("interview").clone(), b.rt("interview").clone());
+        assert!(!ra.kept.is_empty());
+        assert_eq!((ra.kept, ra.auto_take_at, ra.talent_at), (rb.kept, rb.auto_take_at, rb.talent_at));
+        *clock.lock().unwrap() += 5000.0;
+        on(&mut a, json!({ "op": "fire", "look": "day", "fade": 4 }), "panel"); // the overlay leaves over the look's 4 s
+        *clock.lock().unwrap() += 1000.0;
+        assert!(b.load_state(&a.state_json(), true));
+        let now = a.now();
+        let frames = |e: &LookEngine| super::super::output::all_frames(&e.show, &e.resolved(Some(now)));
+        assert_eq!(super::super::failsim::frame_diff(&frames(&a), &frames(&b)).1, 0);
     }
 }

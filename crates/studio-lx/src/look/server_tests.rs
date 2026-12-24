@@ -366,17 +366,20 @@ fn control_room_inputs_rosstalk_closure_osc() {
     let p = |k: &str| about["ports"][k].as_u64().unwrap() as u16;
 
     let mut tcp = std::net::TcpStream::connect(("127.0.0.1", p("rosstalk"))).unwrap();
-    tcp.write_all(b"TAKE day\r\nBOGUS 1\nGPI 99\n").unwrap();
+    // The last one is what EDIT > TALENT shows under TRIGGERS (RossTalk).
+    tcp.write_all(b"TAKE day\r\nBOGUS 1\nGPI 99\nCMD SPACE interview TALENT DESK_A JANE\n").unwrap();
     let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     u.send_to(b"CLOSE 77", ("127.0.0.1", p("closures"))).unwrap();
     u.send_to(&encode_osc("/qlx/overlay", &[json!("goal"), json!(1)]), ("127.0.0.1", p("osc"))).unwrap();
     u.send_to(&encode_osc("/qlx/nope", &[]), ("127.0.0.1", p("osc"))).unwrap();
+    u.send_to(&encode_osc("/qlx/cmd", &[json!("TAKE LOOK nope")]), ("127.0.0.1", p("osc"))).unwrap();
+    u.send_to(&encode_osc("/qlx/cmd", &[json!("nowhere"), json!("SAFE")]), ("127.0.0.1", p("osc"))).unwrap();
 
     let mut log = vec![];
     for _ in 0..50 {
         std::thread::sleep(std::time::Duration::from_millis(50));
         log = s.request("GET", "/api/log", None).1.as_array().unwrap().clone();
-        if log.len() >= 6 { break; }
+        if log.len() >= 10 { break; }
     }
     let by_input = |i: &str| log.iter().find(|e| e["input"] == i).unwrap_or_else(|| panic!("no log entry {i}: {log:?}")).clone();
     assert_eq!(by_input("RossTalk \"TAKE day\"")["ok"], true);
@@ -385,6 +388,9 @@ fn control_room_inputs_rosstalk_closure_osc() {
     assert_eq!(by_input("Closure 77 close")["message"], "NOT MAPPED");
     assert_eq!(by_input("OSC /qlx/overlay \"goal\" 1")["by"].as_str().unwrap().starts_with("osc "), true);
     assert_eq!(by_input("OSC /qlx/nope")["message"], "UNKNOWN OSC /qlx/nope");
+    assert_eq!(by_input("CLI \"TAKE LOOK nope\"")["message"], "NO LOOK NOPE");
+    assert_eq!(by_input("CLI \"TALENT DESKA JANE\"")["ok"], true);
+    assert_eq!(by_input("CLI \"SAFE\"")["message"], "NO SPACE NOWHERE");
     let (_, st) = s.request("GET", "/api/state", None);
     assert!(st["spaces"]["interview"]["look"].is_string() || st["spaces"].is_object());
     let (_, h) = s.request("GET", "/api/health", None);
@@ -408,7 +414,7 @@ fn two_copies_pair_forward_hand_over_and_fail_over() {
         let mut o = LookServerOpts::for_tests(sample_copy());
         o.port = port;
         o.setup_pin = Some("1234".into());
-        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 500, "pollMs": 100 });
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 3000, "pollMs": 100 });
         start_look_server(o).expect("start")
     };
     let a = mk("A", pa, pb);
@@ -846,6 +852,10 @@ fn https_serves_the_panel_api_and_ca_with_a_chain_a_tablet_can_trust() {
     // A client cannot claim to be a loopback browser through the bridge.
     let spoof = https_get(port, &ca_der, "/api/about", "X-Qlx-Tls-Peer: 1.2.3.4\r\nX-Forwarded-Proto: http\r\n");
     assert!(spoof.starts_with("HTTP/1.1 200"));
+    // Nor by hiding the header behind a bare newline: this caller is on this machine, and still reads as that.
+    let hidden = https_get(port, &ca_der, "/api/show/library", "X-A: b\nX-Qlx-Tls-Peer: 203.0.113.9\r\n");
+    let hidden: serde_json::Value = serde_json::from_str(hidden.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(hidden["local"], true, "the caller's own peer address was believed");
     s.close();
 }
 
@@ -1070,6 +1080,89 @@ fn api_look_and_state_answer_with_sacn_monitor_on() {
         let st = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or_else(|_| panic!("{path} hung (engine lock taken twice?)"));
         assert_eq!(st, 200, "{path}");
     }
+}
+
+/// A server sending sACN to a loopback socket.
+fn sending(show: &PathBuf) -> (super::server::LookServer, std::net::UdpSocket) {
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let mut o = LookServerOpts::for_tests(show);
+    o.sacn = Some(super::sacn::SacnConfig { unicast: super::sacn::parse_unicast("127.0.0.1").unwrap(), iface: None, port: Some(rx.local_addr().unwrap().port()), art_port: None });
+    o.sacn_monitor = Some(false);
+    o.setup_pin = Some("1234".into());
+    (start_look_server(o).expect("start"), rx)
+}
+
+/// Read packets for `ms`; the data of the last one of universe `u`, and how many were stream terminated.
+fn listen(rx: &std::net::UdpSocket, u: u16, ms: u64) -> (Option<Vec<u8>>, usize) {
+    let (end, mut last, mut term, mut b) = (std::time::Instant::now() + Duration::from_millis(ms), None, 0, [0u8; 1500]);
+    rx.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    while std::time::Instant::now() < end {
+        let Ok((n, _)) = rx.recv_from(&mut b) else { continue };
+        if n != 638 || u16::from_be_bytes([b[113], b[114]]) != u { continue; }
+        if b[112] & 0x40 != 0 { term += 1 } else { last = Some(b[126..638].to_vec()) }
+    }
+    (last, term)
+}
+
+#[test]
+fn kill_terminate_after_kill_stop_ends_the_stream() {
+    let (s, rx) = sending(&sample_copy());
+    let key = s.unlock_setup("1234").unwrap();
+    let kill = |how: &str| s.request_as("POST", "/api/outputs/kill", Some(json!({ "how": how })), super::server::ReqCtx { setup: Some(key.clone()), ..Default::default() }).1;
+    assert!(listen(&rx, 6, 300).0.is_some());
+    assert_eq!(kill("stop")["ok"], true);
+    assert_eq!(listen(&rx, 6, 200).1, 0);
+    assert_eq!(kill("terminate")["ok"], true);
+    assert_eq!(listen(&rx, 6, 200), (None, 3));
+    kill("terminate");
+    assert_eq!(listen(&rx, 6, 200), (None, 0), "once is enough");
+}
+
+#[test]
+fn a_panic_with_the_engine_locked_does_not_stop_the_output() {
+    let (s, rx) = sending(&sample_copy());
+    assert!(listen(&rx, 6, 300).0.is_some());
+    let eng = s.engine.clone();
+    for _ in 0..3 {
+        let e = eng.clone();
+        let _ = std::thread::spawn(move || { let _g = e.lock(); std::thread::sleep(Duration::from_millis(60)); panic!("test: a request failed with the engine locked"); }).join();
+    }
+    listen(&rx, 6, 100);
+    assert!(listen(&rx, 6, 300).0.is_some(), "output goes on");
+    assert_eq!(s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "fire", "look": "day", "fade": 0 } }))).1["ok"], true, "and so do commands");
+    let day = listen(&rx, 6, 300).0.unwrap();
+    assert!(day.iter().any(|v| *v > 0));
+    // A frame that cannot be drawn: the last one is held.
+    let fixtures = std::mem::take(&mut eng.lock().unwrap().show.fixtures);
+    listen(&rx, 6, 200);
+    assert_eq!(listen(&rx, 6, 300).0.as_ref(), Some(&day), "the last good frame is held");
+    eng.lock().unwrap_or_else(|e| e.into_inner()).show.fixtures = fixtures;
+    listen(&rx, 6, 200);
+    assert_eq!(listen(&rx, 6, 300).0, Some(day));
+}
+
+#[test]
+fn safe_wins_over_the_labs_player() {
+    let show = sample_copy();
+    let full = crate::util::b64_encode(&[200u8; 512]);
+    fs::write(show.parent().unwrap().join("show.captures.json"), json!({ "captures": [{ "id": "c1", "name": "C", "mode": "snapshot", "open": false, "cues": [{ "n": 1, "levels": { "6": full } }] }] }).to_string()).unwrap();
+    let (s, rx) = sending(&show);
+    let under = listen(&rx, 6, 300).0.unwrap();
+    let (_, r) = s.request("POST", "/api/player", Some(json!({ "op": "load", "id": "c1" })));
+    assert_eq!(r["ok"], true, "{r}");
+    s.request("POST", "/api/player", Some(json!({ "op": "go" })));
+    listen(&rx, 6, 100);
+    assert_eq!(listen(&rx, 6, 200).0.unwrap(), vec![200u8; 512]);
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "panic", "space": "all", "on": true } })));
+    listen(&rx, 6, 100);
+    let safe = listen(&rx, 6, 200).0.unwrap();
+    assert_ne!(safe, vec![200u8; 512], "SAFE takes the universe back");
+    assert_eq!(safe[99], 255, "work light on");
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "panic", "space": "all", "on": false } })));
+    listen(&rx, 6, 100);
+    assert_eq!(listen(&rx, 6, 200).0.unwrap(), vec![200u8; 512]);
+    assert_eq!(under[99], 0);
 }
 
 #[test]
@@ -1344,7 +1437,7 @@ fn the_other_copy_of_a_pair_gets_a_recordings_levels() {
     let mk = |node: &str, port: u16, peer: u16, show: PathBuf| {
         let mut o = LookServerOpts::for_tests(show);
         o.port = port;
-        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 500, "pollMs": 100 });
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": key, "failoverMs": 3000, "pollMs": 100 });
         start_look_server(o).expect("start")
     };
     let (show_a, show_b) = (copy_with_capture(), sample_copy());
@@ -1416,4 +1509,202 @@ fn the_sacn_sender_id_is_the_same_after_a_restart() {
     let kept = fs::read_to_string(show.parent().unwrap().join("sacn-cid.json")).unwrap();
     let hex: String = first.iter().map(|b| format!("{b:02x}")).collect();
     assert!(kept.contains(&hex), "{kept}");
+}
+
+#[test]
+fn both_copies_starting_keep_the_newer_state_not_the_lower_letters() {
+    let (pa, pb) = (free_port(), free_port());
+    let (fa, fb) = (sample_copy(), sample_copy());
+    // B ran the show while A was off: its saved state is newer
+    let state = |look: &str, n: usize| {
+        let show = super::load_show_file(&fa).unwrap().show;
+        let mut e = super::engine::LookEngine::new(show);
+        for _ in 0..n { assert!(e.exec(&json!({ "op": "fire", "look": look, "fade": 0 })).ok); }
+        e.state_json().to_string()
+    };
+    let looks: Vec<String> = super::load_show_file(&fa).unwrap().show.looks.values().filter(|l| l.space == "interview").map(|l| l.id.clone()).take(2).collect();
+    fs::write(fa.with_file_name("show.state.json"), state(&looks[0], 2)).unwrap();
+    fs::write(fb.with_file_name("show.state.json"), state(&looks[1], 9)).unwrap();
+    let mk = |f: &PathBuf, node: &str, port: u16, peer: u16| {
+        let mut o = LookServerOpts::for_tests(f);
+        o.port = port;
+        o.persist = true;
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 500, "pollMs": 100 });
+        start_look_server(o).expect("start")
+    };
+    let a = mk(&fa, "A", pa, pb);
+    let b = mk(&fb, "B", pb, pa);
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    wait_for("one leads", || [role(&a), role(&b)].iter().filter(|r| *r == "leader").count() == 1 && [role(&a), role(&b)].iter().any(|r| r == "follower"));
+    let look = |s: &super::server::LookServer| s.request("GET", "/api/state", None).1["spaces"]["interview"]["look"].clone();
+    assert_eq!((look(&a), look(&b)), (json!(looks[1]), json!(looks[1])));
+    a.close();
+    b.close();
+}
+
+/// Two paired copies with the Setup PIN 1234, A leading; `(a, b, setup key of B)`.
+fn paired_ab() -> (super::server::LookServer, super::server::LookServer, String) {
+    let (pa, pb) = (free_port(), free_port());
+    let mk = |node: &str, port: u16, peer: u16| {
+        let mut o = LookServerOpts::for_tests(sample_copy());
+        o.port = port;
+        o.setup_pin = Some("1234".into());
+        o.pair_cli = json!({ "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 1500, "pollMs": 100 });
+        start_look_server(o).expect("start")
+    };
+    let (a, b) = (mk("A", pa, pb), mk("B", pb, pa));
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    wait_for("A leads, B follows", || role(&a) == "leader" && role(&b) == "follower");
+    let k = b.unlock_setup("1234").unwrap();
+    (a, b, k)
+}
+
+#[test]
+fn a_show_edit_on_the_standby_reaches_the_leader() {
+    let (a, b, setup) = paired_ab();
+    let look = a.doc.lock().unwrap()["looks"].as_object().unwrap().keys().next().unwrap().clone();
+    let (_, r) = b.request("POST", "/api/command", Some(json!({ "cmd": { "op": "label", "kind": "look", "id": look, "name": "Renamed On B" } })));
+    assert_eq!(r["ok"], true, "{r}");
+    let name = |s: &super::server::LookServer| s.doc.lock().unwrap()["looks"][&look]["name"].clone();
+    wait_for("the leader runs the edit", || name(&a) == json!("Renamed On B"));
+    wait_for("the standby copies it", || name(&b) == json!("Renamed On B"));
+    // a Setup command keeps the PIN checked on the standby, and is refused without it
+    let cmd = json!({ "cmd": { "op": "reset", "confirm": true } });
+    let (_, r) = b.request("POST", "/api/command", Some(cmd.clone()));
+    assert_eq!((r["ok"].clone(), r["message"].clone()), (json!(false), json!("SETUP PIN")));
+    let ctx = super::server::ReqCtx { setup: Some(setup), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    let (_, r) = b.request_as("POST", "/api/command", Some(cmd), ctx);
+    assert_eq!(r["ok"], true, "{r}");
+    wait_for("the leader resets", || a.engine.lock().unwrap().log.iter().any(|e| e["cmd"]["op"] == "reset" && e["ok"] == true));
+    a.close();
+    b.close();
+}
+
+#[test]
+fn output_commands_on_the_standby_act_on_the_standby() {
+    let (a, b, setup) = paired_ab();
+    let ctx = super::server::ReqCtx { setup: Some(setup), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    let line = |l: &str| b.request_as("POST", "/api/cmd", Some(json!({ "client": "t", "line": l })), ctx.clone()).1;
+    let mode = |s: &super::server::LookServer| s.request("GET", "/api/outputs", None).1["mode"].clone();
+    let r = line("OUTPUT BACKUP");
+    assert_eq!(r["ok"], true, "{r}");
+    wait_for("B sends as backup", || mode(&b) == json!("backup"));
+    assert_eq!(mode(&a), json!("on"), "the leader's output is its own");
+    // KILL is pair-wide
+    let kill = json!({ "cmd": { "op": "output", "action": "kill", "how": "stop", "confirm": true } });
+    let (_, r) = b.request_as("POST", "/api/command", Some(kill), ctx.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    let killed = |s: &super::server::LookServer| !s.request("GET", "/api/outputs", None).1["kill"].is_null();
+    wait_for("both are killed", || killed(&a) && killed(&b));
+    a.close();
+    b.close();
+}
+
+/// A copy paired through its pair file (so SETUP can change it), sending sACN to `sacn` on loopback.
+fn pair_copy(node: &str, port: u16, peer: u16, sacn: u16, monitor: Option<u16>) -> super::server::LookServer {
+    let show = sample_copy();
+    let cfg = json!({ "enabled": true, "node": node, "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 500, "pollMs": 50 });
+    fs::write(show.with_file_name("show.pair.json"), cfg.to_string()).unwrap();
+    let mut o = LookServerOpts::for_tests(show);
+    o.port = port;
+    o.setup_pin = Some("1234".into());
+    o.sacn = Some(super::sacn::SacnConfig { unicast: super::sacn::parse_unicast("127.0.0.1").unwrap(), iface: None, port: Some(sacn), art_port: Some(9) });
+    o.sacn_monitor = Some(monitor.is_some());
+    o.monitor_port = monitor;
+    start_look_server(o).expect("start")
+}
+
+/// A TCP relay to `to` that can be cut: the control link between two copies.
+fn relay(to: u16, cut: std::sync::Arc<std::sync::atomic::AtomicBool>) -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || for c in l.incoming() {
+        let Ok(mut c) = c else { continue };
+        if cut.load(std::sync::atomic::Ordering::SeqCst) { continue; }
+        let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", to)) else { continue };
+        let (mut c2, mut s2) = (c.try_clone().unwrap(), s.try_clone().unwrap());
+        std::thread::spawn(move || { let _ = std::io::copy(&mut c2, &mut s2); });
+        std::thread::spawn(move || { let _ = std::io::copy(&mut s, &mut c); let _ = c.shutdown(std::net::Shutdown::Both); });
+    });
+    port
+}
+
+/// A link cut with B leading and both copies' OUTPUTS target at `priority`: nothing may change while both are on the wire.
+fn cut_link_with_target_priority(priority: i64) {
+    let udp = || std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (pa, pb, ma, mb) = (free_port(), free_port(), udp(), udp());
+    let cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let a = pair_copy("A", pa, relay(pb, cut.clone()), mb, Some(ma));
+    let b = pair_copy("B", pb, relay(pa, cut.clone()), ma, Some(mb));
+    let role = |s: &super::server::LookServer| s.request("GET", "/api/pair", None).1["role"].as_str().unwrap_or("").to_string();
+    let ctx = |s: &super::server::LookServer| super::server::ReqCtx { setup: Some(s.unlock_setup("1234").unwrap()), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    wait_for("A leads, B follows", || role(&a) == "leader" && role(&b) == "follower");
+    for s in [&a, &b] {
+        let (_, r) = s.request_as("POST", "/api/outputs", Some(json!({ "set": { "id": "t_route", "set": { "priority": priority } } })), ctx(s));
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    assert_eq!(a.request_as("POST", "/api/pair/handover", Some(json!({})), ctx(&a)).1["ok"], true);
+    wait_for("B leads", || role(&b) == "leader" && role(&a) == "follower");
+    std::thread::sleep(std::time::Duration::from_millis(3500)); // B's startup grace, and the old streams time out
+    cut.store(true, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!((role(&a), role(&b)), ("follower".into(), "leader".into()), "the link is cut, both are on the wire");
+    }
+    a.close();
+    b.close();
+}
+
+/// The standby, 10 below the target's priority, is still above the show's: it is not a leader.
+#[test]
+fn a_cut_link_keeps_the_leader_with_a_target_priority_above_the_show() { cut_link_with_target_priority(190); }
+
+/// The leader sends below the show's priority: it is still the leader.
+#[test]
+fn a_cut_link_keeps_the_leader_with_a_target_priority_below_the_show() { cut_link_with_target_priority(40); }
+
+#[test]
+fn a_failing_show_copy_does_not_lock_up_against_test_failover() {
+    use std::io::{Read, Write};
+    // a leader whose show this copy refuses, with a new reason each time
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let peer = l.local_addr().unwrap().port();
+    std::thread::spawn(move || for (n, c) in l.incoming().enumerate() {
+        let Ok(mut c) = c else { continue };
+        c.set_read_timeout(Some(std::time::Duration::from_millis(30))).ok();
+        let mut b = vec![];
+        let _ = c.read_to_end(&mut b);
+        let body = json!({ "station": "qlx", "node": "A", "rank": 1, "role": "leader", "term": 1, "instance": "x",
+            "snapshot": { "tag": format!("t{n}"), "looks": { "spaces": { format!("s{n}"): { "name": "S", "universes": { "0": {} } } } } } }).to_string();
+        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let mut o = LookServerOpts::for_tests(sample_copy());
+    o.port = free_port();
+    o.setup_pin = Some("1234".into());
+    o.pair_cli = json!({ "node": "B", "peer": format!("127.0.0.1:{peer}"), "key": "pairkey-0123456789abcdef", "failoverMs": 3000, "pollMs": 50 });
+    let b = std::sync::Arc::new(start_look_server(o).expect("start"));
+    let ctx = super::server::ReqCtx { setup: Some(b.unlock_setup("1234").unwrap()), pair_key: None, host: None, proto: None, addr: String::new(), local: true, ..Default::default() };
+    wait_for("the copy fails", || b.request("GET", "/api/pair", None).1["copyError"].is_string());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let b2 = b.clone();
+    std::thread::spawn(move || {
+        let t = std::time::Instant::now();
+        while t.elapsed().as_secs() < 4 { b2.request_as("POST", "/api/pair/failtest", Some(json!({})), ctx.clone()); }
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(20)).expect("locked up");
+}
+
+#[test]
+fn a_peer_with_no_usable_pair_key_raises_the_pair_alert() {
+    // lx.conf as shipped has an empty QLX_PAIR_KEY; a short one is not usable either
+    for key in ["", "short"] {
+        let mut o = LookServerOpts::for_tests(sample_copy());
+        o.pair_cli = json!({ "node": "A", "peer": format!("127.0.0.1:{}", free_port()), "key": key });
+        let s = start_look_server(o).expect("start");
+        let p = s.request("GET", "/api/pair", None).1;
+        assert_eq!((p["paired"].clone(), p["ignored"].clone()), (json!(false), json!("PAIR KEY NEEDED \u{b7} RUNNING ALONE")), "{p}");
+        assert_eq!(s.request("GET", "/api/companion", None).1["pair_alert"], 1);
+        s.close();
+    }
 }

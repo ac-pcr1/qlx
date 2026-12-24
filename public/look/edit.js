@@ -92,13 +92,13 @@
       },
     });
   }
-  // RECORD actions: first in the side column, so they're in view without scrolling.
+  // RECORD actions: under the programmer's contents (what gets recorded), stuck to the bottom of the column so they
+  // stay in view. CLEAR PROG is on the IN PROGRAMMER card.
   const recordBar = () => h('div', { class: 'precord' },
     h('button', { class: 'on', onclick: () => ask('Record programmer as look. Name:', v => `RECORD LOOK ${v}`) }, 'RECORD LOOK…'),
     h('button', { onclick: () => ask('Record stage output as look. Name:', v => `RECORD LOOK ${v} STAGE`) }, 'RECORD STAGE…'),
     h('button', { onclick: () => ask('Record programmer as overlay. Name:', v => `RECORD OVERLAY ${v}`) }, 'RECORD OVERLAY…'),
     h('button', { title: 'Update the open look from the programmer', onclick: () => Q.line('UPDATE') }, 'UPDATE'),
-    h('button', { class: 'danger', title: 'Empty the programmer in this space (CLEAR PROGRAMMER)', onclick: () => Q.line('CLEAR PROGRAMMER') }, 'CLEAR PROG'),
     h('button', { class: 'danger', title: 'Drop manual levels (CLEAR MANUAL)', onclick: () => Q.line('CLEAR MANUAL') }, 'CLEAR MANUAL'));
   // What the programmer holds, on the page itself (the PROG chip in the status rail says the same).
   const PINPROG_SHOWN = 12;
@@ -232,6 +232,7 @@
       })));
   }
   Q.addPage('programmer', {
+    keepsSelects: true,
     mount(root) {
       // Right-click / long press on a channel: command lines (CH n, CH n AT FULL, CH n AT OUT), all typeable on the bar.
       const chMenu = id => {
@@ -249,17 +250,18 @@
         h('div', { class: 'col chcol' },
           h('div', { class: 'row findrow' }, h('div', { class: 'seg', id: 'chview' }), h('div', { id: 'selmode' }),
             h('button', { class: 'mini', id: 'chclearsel', title: 'Deselect everything (the programmer keeps its values)', onclick: () => Q.clearSelection() }, 'CLEAR SELECTION')),
-          programmerGrid.root),
-        h('div', { class: 'col pside' },
-          recordBar(),
-          h('div', { class: 'pinprog', id: 'pinprog' }),
-          levelBox(),
-          colourRow(),
-          h('div', { class: 'pother', id: 'pother', hidden: true }),
+          programmerGrid.root,
           h('details', { class: 'pgroups', open: Q.store.get('qlx.prog.groups') === '1', ontoggle: e => Q.store.set('qlx.prog.groups', e.target.open ? '1' : '0') },
             h('summary', { class: 'hd' }, 'GROUPS', h('span', { class: 'r', id: 'pgcount' })),
             h('div', { class: 'row findrow' }, Q.findBox('pgq', 'FIND A GROUP')),
-            h('div', { class: 'glist', id: 'pglist' })),
+            h('div', { class: 'glist', id: 'pglist' }))),
+        // Task order: set values, check what the programmer holds, record it.
+        h('div', { class: 'col pside' },
+          levelBox(),
+          colourRow(),
+          h('div', { class: 'pother', id: 'pother', hidden: true }),
+          h('div', { class: 'pinprog', id: 'pinprog' }),
+          recordBar(),
           h('details', { class: 'pvals' }, h('summary', { class: 'hd' }, 'PROGRAMMER AND MANUAL VALUES', h('span', { class: 'r', id: 'pstage' })), h('table', { class: 't', id: 'ltab' })))));
       layers = null; layersKey = ''; palSig = ''; otherSig = '';
     },
@@ -402,7 +404,7 @@
   Q.openLibrary = async (kind, id) => {
     const o = Q.show[KIND[kind]?.[0]]?.[id]; if (!o) return;
     if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
-    if (Q.space !== o.space) Q.setSpace(o.space);
+    if (Q.space !== o.space) { await Q.setSpace(o.space); if (Q.space !== o.space) return; }
     tab = kind; open = id; Q.store.set('qlx.lib.tab', kind);
     Q.go('library');
   };
@@ -482,6 +484,7 @@
             let result;
             try {
               result = await Q.send({ op: 'lookchannel', kind, id, space: S.id, changes, revision: detail.revision, confirmedOnAir: air });
+              if (result.offline) throw new Error(result.message);
             } catch { result = { ok: false, message: 'Not acknowledged · review current stored values before retrying', conflict: 'revision' }; }
             current.busy = false;
             current.confirmOnAir = result.conflict === 'onAir';
@@ -514,7 +517,8 @@
         unstage.disabled = !values.has(focus.id) || !!draft?.busy;
       } });
     }
-    gridArea.append(h('div', { class: 'lib-draft-actions' }, changesCount, review, discard), status, grid.root, h('div', { class: 'lib-channel-actions' }, remove, unstage));
+    // The draft's buttons sit together under the channels they act on.
+    gridArea.append(grid.root, h('div', { class: 'lib-draft-actions' }, remove, unstage, changesCount, review, discard), status);
     draw();
     return gridArea;
   }
@@ -551,10 +555,10 @@
     },
     // Delete key: the open look, overlay or effect (asks first).
     async del() {
-      const [sect, word] = KIND[tab];
-      const o = Q.show[sect][open];
+      const [sect, word] = KIND[tab], kind = tab, id = open;
+      const o = Q.show[sect][id];
       if (!o || o.space !== Q.spaceOf()?.id) return false;
-      if (await Q.confirm(`DELETE ${word} ${U(o.name)}?`, 'DELETE', true)) { open = null; Q.line(`DELETE ${word} ${libNumber(o.number)}`); }
+      if (await Q.confirm(`DELETE ${word} ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.send({ op: 'delete', kind, id }); }
       return true;
     },
     mount(root) {
@@ -591,6 +595,8 @@
       const ref = o => `${word} ${libNumber(o.number)}`;
       const select = (id, o) => { open = id; Q.render(); Q.line(ref(o)); };
       const archiveLine = o => `${ref(o)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
+      // DELETE goes by id: its question can wait while another station renumbers, and the number would be another item.
+      const kind = tab;
       const menu = (id, o) => [
         { label: 'OPEN', run: () => select(id, o) },
         { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref(o)}`) },
@@ -598,7 +604,7 @@
         ...(tab === 'look' || tab === 'overlay' ? [{ label: tab === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(tab, id) }] : []),
         { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref(o)} TO ${v}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${ref(o)}:`, v => `LABEL ${ref(o)} ${v}`, o.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.line(`DELETE ${ref(o)}`); } } },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.send({ op: 'delete', kind, id }); } } },
       ];
       const list = $('#liblist');
       const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, showArchived, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
@@ -621,7 +627,7 @@
           items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
       }
       const box = $('#libobj');
-      const kind = tab, id = open, o = Q.show[sect][id];
+      const id = open, o = Q.show[sect][id];
       const selected = o?.space === S.id;
       const key = JSON.stringify([Q.show.seq, S.id, kind, id]);
       const strip = $('#libstrips');
@@ -689,6 +695,8 @@
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
           kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
             onclick: () => Q.line(archiveLine(o)) }, 'ARCHIVED') : null,
+          kind === 'overlay' ? h('button', { type: 'button', class: 'lib-arch' + (o.survive ? ' sel' : ''), 'aria-pressed': String(!!o.survive), title: 'A look change releases overlays. SURVIVE keeps this one up.',
+            onclick: () => Q.send({ op: 'fields', kind, id, set: { survive: !o.survive }, space: o.space }) }, 'SURVIVE LOOK CHANGE') : null,
           kind === 'look' || kind === 'overlay' ? h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
             ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
               onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))) : null,
@@ -711,7 +719,7 @@
       const ids = (Q.bar?.targets || []).filter(t => t.startsWith('group:')).map(t => t.slice(6)).filter(id => Q.show.groups[id]);
       if (ids.length !== 1) return false;
       const id = ids[0];
-      if (await Q.confirm(`DELETE GROUP ${U(Q.show.groups[id].name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`);
+      if (await Q.confirm(`DELETE GROUP ${U(Q.show.groups[id].name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind: 'group', id });
       return true;
     },
     // Left: the space's groups; tap a row to select it (shift-tap adds). Right: the space's channels; tap one to add
@@ -744,7 +752,7 @@
         { label: 'SELECT', run: () => Q.line(groupRef(id)) },
         { label: 'UPDATE FROM SELECTION', run: () => Q.line(`UPDATE ${groupRef(id)}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${groupRef(id)}:`, v => `LABEL ${groupRef(id)} ${v}`, G.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`); } },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.send({ op: 'delete', kind: 'group', id }); } },
       ];
       $('#gqcount').textContent = gq ? `${groups.length} OF ${all.length}` : `${all.length} GROUPS`;
       $('#gtab').replaceChildren(h('tr', {}, gsort.head('num', '#', 'bignum'), gsort.head('name', 'NAME'), gsort.head('size', 'MEMBERS'), h('th', {})),
@@ -988,8 +996,7 @@
       usedBy.looks.length || usedBy.overlays.length || usedBy.fx.length
         ? h('div', {}, usedLine('LOOKS', usedBy.looks), usedLine('OVERLAYS', usedBy.overlays), usedLine('FX', usedBy.fx))
         : h('div', { class: 'dim m' }, 'NONE'),
-      h('button', { class: 'big', onclick: () => Q.line(palRef(id)) }, 'PREVIEW TO STAGE'),
-      h('button', { class: 'on big', onclick: () => Q.line(`UPDATE ${palRef(id)}`) }, 'UPDATE PALETTE'));
+      );
     const swatch = (own[0] && Q.valueSwatch(own[0].values)) || Q.show.presets[id]?.colour || 'var(--p2)';
     $('#pdetbody').replaceChildren(
       h('div', { class: 'pdhead' },
@@ -1002,6 +1009,11 @@
           pick(fs);
         } }, 'COLOUR') : null,
         h('button', { id: 'pdvalues', class: palValues ? 'on' : '', onclick: () => { palValues = !palValues; syncPalTools(); } }, 'VALUES')),
+      h('div', { class: 'pdacts' },
+        h('button', { onclick: () => Q.line(palRef(id)) }, 'PREVIEW TO STAGE'),
+        h('button', { class: 'on', onclick: () => Q.line(`UPDATE ${palRef(id)}`) }, 'UPDATE'),
+        h('button', { onclick: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, Q.show.presets[id]?.name) }, 'LABEL…'),
+        h('button', { class: 'danger', onclick: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } }, 'DELETE…')),
       board,
       members);
     $('#pused').replaceChildren(side);
@@ -1022,7 +1034,7 @@
     ref: (a, b) => (KORD[a[1].palette ?? 'all'] ?? 9) - (KORD[b[1].palette ?? 'all'] ?? 9) || (a[1].number ?? Infinity) - (b[1].number ?? Infinity),
     name: Q.byText(([, P]) => P.name), kind: Q.byText(([, P]) => P.palette || 'all'),
   }, { key: 'ref', dir: 1 });
-  // PALETTES: tap a row to apply it to the selection; UPDATE, LABEL and DELETE act on the row last tapped.
+  // PALETTES: tap a row to apply it to the selection; UPDATE, LABEL and DELETE are on that row's detail panel.
   // The home palette is not in the list: HOME PALETTE… opens its editor in place of the list (AC, Dec 6).
   let palPick = null, homeView = false, palKind = 'color';
   const PAL_KIND = { color: 'COLOUR', intensity: 'INTENSITY', all: 'PRESET' };
@@ -1032,7 +1044,7 @@
     async del() {
       if (homeView || !palPick || !Q.show.presets[palPick]) return false;
       const id = palPick;
-      if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.line(`DELETE ${palRef(id)}`); palPick = null; }
+      if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; }
       return true;
     },
     mount(root) {
@@ -1076,19 +1088,14 @@
       const rows = palSort.apply(matched.filter(([, P]) => kindOf(P) === palKind));
       if (rows.length && (!palPick || kindOf(Q.show.presets[palPick]) !== palKind)) palPick = rows[0][0];
       $('#palqcount').textContent = `${rows.length} ${PAL_KIND[palKind]}`;
-      const P0 = !homeView && palPick && Q.show.presets[palPick], ref0 = P0 && palRef(palPick);
       const palMenu = (id, P) => [
         { label: 'APPLY TO SELECTION', run: () => Q.line(palRef(id)) },
         { label: 'UPDATE', run: () => Q.line(`UPDATE ${palRef(id)}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, P.name) },
-        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.line(`DELETE ${palRef(id)}`); palPick = null; } } },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.send({ op: 'delete', kind: 'preset', id }); palPick = null; } } },
       ];
       $('#palacts').replaceChildren(
-        h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'),
-        h('span', { class: 'dim m' }, P0 ? palLabel(palPick) : ''),
-        h('button', { disabled: !P0, onclick: () => Q.line(`UPDATE ${ref0}`) }, 'UPDATE'),
-        h('button', { disabled: !P0, onclick: () => ask(`Label for ${palLabel(palPick)}:`, v => `LABEL ${ref0} ${v}`, P0.name) }, 'LABEL…'),
-        h('button', { class: 'danger', disabled: !P0, onclick: async () => { if (await Q.confirm(`DELETE ${palLabel(palPick)}?`, 'DELETE', true)) { Q.line(`DELETE ${ref0}`); palPick = null; } } }, 'DELETE…'));
+        h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'));
       if (homeView) return;
       palDetail();
       const recKind = { color: ['CP', 'a colour palette (CP). Number:'], intensity: ['IP', 'an intensity palette (IP). Number:'], all: ['PRESET', 'a preset. Number:'] }[palKind];
@@ -1097,7 +1104,7 @@
             // Tap posts the noun (CP 5). Fixtures selected: it applies to them. Nothing selected: it opens as the record
             // target (bare UPDATE and LABEL act on it). The row opens either way.
             onclick: () => { palPick = id; Q.line(palRef(id), {}, { quiet: !selectedFixtures().size }); Q.render(); },
-            // Right-click / long press: the toolbar's actions for this palette (UPDATE, LABEL, DELETE stay on the bar).
+            // Right-click / long press: the detail panel's actions for this palette.
             ...Q.contextMenu(() => { palPick = id; Q.render(); return palMenu(id, P); }) },
             h('i', { class: 'psq', style: { background: P.colour || 'var(--p2)' } }),
             h('span', { class: 'pcopy' }, h('b', {}, P.number != null ? palLabel(id) : ''), h('span', {}, U(P.name)))); }),

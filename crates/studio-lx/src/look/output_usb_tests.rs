@@ -105,6 +105,55 @@ fn usb_targets_in_the_outputs_list() {
     assert!(sender_targets(&off, &nic()).is_empty());
 }
 
+fn usb(id: &str, port: &str, proto: &str, u: u16) -> SendTarget {
+    SendTarget { id: id.into(), ip: None, protocol: proto.into(), universes: Some([u].into()), priority: None, dest: None, serial: Some(port.into()) }
+}
+
+#[test]
+fn a_port_is_closed_before_another_row_or_protocol_opens_it() {
+    // A real serial port opens once: this one refuses a second open while the first link is alive.
+    struct Link(Arc<Mutex<bool>>);
+    impl usbdmx::SerialLink for Link {
+        fn write_all(&mut self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
+        fn set_break(&mut self, _: bool) -> std::io::Result<()> { Ok(()) }
+    }
+    impl Drop for Link { fn drop(&mut self) { *self.0.lock().unwrap() = false; } }
+    let busy = Arc::new(Mutex::new(false));
+    let mut out = SacnOut::new(SacnConfig { unicast: None, iface: None, port: Some(1), art_port: Some(1) }).unwrap();
+    out.usb_opener = Arc::new(move |name: &str, _| {
+        let mut b = busy.lock().unwrap();
+        if *b { return Err(format!("{name}: Device or resource busy")); }
+        *b = true;
+        Ok(Box::new(Link(busy.clone())) as Box<dyn usbdmx::SerialLink>)
+    });
+    for (id, proto) in [("u1", "usbpro"), ("u1", "usbopen"), ("u2", "usbopen")] {
+        out.set_targets(vec![usb(id, "COM7", proto, 6)]);
+        let (got, st) = out.target_stats().remove(0);
+        assert!(got == id && st.ready, "{id} {proto}: {:?}", st.last_error);
+    }
+}
+
+#[test]
+fn closing_rdm_leaves_a_killed_or_standby_line_dark() {
+    for (killed, backup) in [(true, false), (false, true)] {
+        let e = eng();
+        let frames = e.frames();
+        let u = *frames.values().flat_map(|f| f.keys()).min().unwrap();
+        let (log, fail) = (fake::Log::default(), Arc::new(Mutex::new(false)));
+        let mut out = SacnOut::new(SacnConfig { unicast: None, iface: None, port: Some(1), art_port: Some(1) }).unwrap();
+        out.usb_opener = fake::opener(&log, &fail, &[]);
+        out.set_targets(vec![usb("u1", "COM7", "usbpro", u)]);
+        out.killed = killed;
+        out.backup = backup;
+        out.tick(&e.show, &frames);
+        let (kind, port, link) = out.rdm_take("u1").unwrap();
+        let n = log.writes().len();
+        out.rdm_give("u1", kind, &port, link);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(log.writes().len(), n, "killed {killed}, backup {backup}: nothing goes out");
+    }
+}
+
 fn wait<F: Fn() -> bool>(f: F) -> bool {
     for _ in 0..300 { if f() { return true; } std::thread::sleep(Duration::from_millis(10)); }
     false

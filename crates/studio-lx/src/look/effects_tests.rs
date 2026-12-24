@@ -581,6 +581,18 @@ fn stop_all_fx_with_cut_cuts() {
 }
 
 #[test]
+fn a_random_chase_survives_a_phase_just_under_a_whole_cycle() {
+    let l = load_with(json!({ "ch": { "space": "interview", "generator": "chase", "targets": ["bg-1", "bg-2"], "spread": 100, "period": 1,
+        "settings": { "direction": "random", "steps": [{ "intensity": 100 }, { "intensity": 0 }, { "intensity": 50 }] } } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    let mut st = SpaceState::new();
+    // bg-2 sits at 0.5: this phase is one rounding step short of it
+    let inst = BusInst { id: "1".into(), recipe: "ch".into(), at: 0.0, p0: 0.0, rel: None, let_go: None, anchor: FxAnchor { at: 0.0, cycles: 0.5 - f64::EPSILON / 4.0, hz: 1.0 }, rate: None, level: 1.0 };
+    apply_bus(&l.show, &mut st, &[inst], 0.0, 100.0);
+    assert!(st["bg-2"]["intensity"].is_finite());
+}
+
+#[test]
 fn starter_effects_load_and_include_a_wave_and_a_punch() {
     let mut doc = sample_doc();
     doc.as_object_mut().unwrap().remove("triggers");
@@ -679,4 +691,26 @@ fn a_punch_over_warm_white_fades_back_without_changing_colour_on_the_way() {
     let warm = super::colour::xy_to_hs(x, y);
     near(st["bg-1"]["hue"], warm.hue, 3.0);
     near(st["bg-1"]["sat"], warm.sat, 3.0);
+}
+
+#[test]
+fn safe_stops_effects_so_nothing_flashes() {
+    // A fixture with no work-look value once kept pulsing under SAFE.
+    let mut l = load_with(json!({ "p": { "space": "interview", "generator": "pulse", "period": 0.4, "targets": ["bg-1"],
+        "settings": { "param": "intensity", "shape": "square", "low": 0, "high": 100 } } }));
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    l.show.spaces.get_mut("interview").unwrap().safe.clear();
+    let clock = Arc::new(Mutex::new(1.0e12));
+    let c = clock.clone();
+    let mut e = LookEngine::with_now(l.show, Box::new(move || *c.lock().unwrap()));
+    assert!(e.exec(&json!({ "op": "fx", "space": "interview", "fx": "p", "on": true })).ok);
+    let samples = |e: &LookEngine| (0..8).map(|_| {
+        *clock.lock().unwrap() += 110.0;
+        format!("{:?}", e.space("interview").get("bg-1").and_then(|o| o.get("intensity").copied()))
+    }).collect::<std::collections::HashSet<_>>().len();
+    assert!(samples(&e) > 1, "the effect runs");
+    assert!(e.exec(&json!({ "op": "panic", "space": "interview", "on": true })).ok);
+    assert_eq!(samples(&e), 1, "nothing flashes under SAFE");
+    assert!(e.exec(&json!({ "op": "panic", "space": "interview", "on": false })).ok);
+    assert!(samples(&e) > 1, "the effect is back");
 }

@@ -2,15 +2,33 @@
 //! capture is loaded and has output, its universes replace the look engine's frames for those universes (only
 //! universes the show owns are sent). RELEASE hands them back. Per machine, not sent to the peer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
+use super::recordings::held_strobes;
+use super::resolve::Runtime;
+use super::show::Show;
 use crate::util::{b64_decode, now_ms};
 
 pub type Frame = [u8; 512];
 type Levels = BTreeMap<u16, Frame>;
+
+/// Lay the player's levels over the engine's frames. A space on SAFE keeps its own, and strobe slots stay open while the
+/// show locks strobe.
+pub fn play_over(show: &Show, rt: &Runtime, levels: &Levels, frames: &mut HashMap<String, HashMap<u16, Vec<u8>>>) {
+    if levels.is_empty() { return; }
+    for (id, sp) in frames.iter_mut() {
+        if rt.spaces.get(id).map_or(false, |r| r.safe) { continue; }
+        let held = show.spaces.get(id).map(|s| held_strobes(show, s)).unwrap_or_default();
+        for (u, data) in levels {
+            let Some(f) = sp.get_mut(u) else { continue };
+            let own = std::mem::replace(f, data.to_vec());
+            for (_, i) in held.iter().filter(|(x, _)| x == u) { if let (Some(to), Some(v)) = (f.get_mut(*i), own.get(*i)) { *to = *v; } }
+        }
+    }
+}
 
 fn decode(v: &Value) -> Levels {
     let mut o = Levels::new();

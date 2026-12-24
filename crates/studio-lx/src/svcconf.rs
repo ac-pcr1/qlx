@@ -58,6 +58,16 @@ mod tests {
         }
     }
 
+    /// systemd's sandbox must leave open what the server needs: netlink lists the network cards (without it a copy started
+    /// with --iface sends nothing), /dev/tty* is USB DMX.
+    #[test]
+    fn the_systemd_unit_allows_network_cards_and_serial_ports() {
+        let unit = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/linux/qlx.service")).unwrap();
+        let families = unit.lines().find_map(|l| l.strip_prefix("RestrictAddressFamilies=")).expect("RestrictAddressFamilies");
+        for f in ["AF_INET", "AF_INET6", "AF_UNIX", "AF_NETLINK"] { assert!(families.split_whitespace().any(|x| x == f), "{f}"); }
+        assert!(!unit.lines().any(|l| l.trim() == "PrivateDevices=yes"));
+    }
+
     #[test]
     fn quotes_empty_peer_and_key() {
         let c = parse("# note\nLX_SHOW=\"/d/show.qlx.json\"\nLX_NODE=b\nLX_PEER=\nQLX_PAIR_KEY='s3cret-s3cret-s3cret'\nnot a pair\n");

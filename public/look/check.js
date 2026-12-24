@@ -27,6 +27,7 @@ async function showFor() {
   if (!loading) loading = (async () => {
     try {
       const doc = await Q.call('GET', '/api/show');
+      if (doc.ok === false) throw new Error(doc.message);
       const { show } = compileShow(migrateShow(doc).doc);
       cli.setShow(show); compiled = show; compiledSeq = seq;
     } catch { compiled = null; }

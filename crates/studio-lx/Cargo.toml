@@ -2,7 +2,7 @@
 name = "studio-lx"
 version = "0.8.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.88"
 description = "Q-LX lighting controller: look engine, HTTP server and the embedded operator panel"
 publish = false
 build = "build.rs"

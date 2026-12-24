@@ -439,8 +439,7 @@ fn kelvin(v: &Value) -> Option<f64> {
     let l = s.to_lowercase();
     let k = l.find('k')?;
     let head = l[..k].trim_end();
-    let start = head.rfind(|c: char| !(c.is_ascii_digit() || c == '.')).map_or(0, |i| i + 1);
-    let n = &head[start..];
+    let n = &head[head.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').len()..];
     if n.is_empty() { None } else { n.parse::<f64>().ok() }
 }
 

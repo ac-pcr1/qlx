@@ -230,7 +230,7 @@
     const ovs = Object.entries(Q.show.overlays).filter(([, O]) => O.space === sid).map(([id, O]) => `${id}:${O.hit ? 1 : 0}`).join(',');
     const fxs = Object.entries(Q.show.fx).filter(([, X]) => X.space === sid).map(([id]) => id).join(',');
     const recs = Object.entries(Q.show.recordings || {}).filter(([, R]) => R.space === sid).map(([id, R]) => `${id}:${R.name}`).join(',');
-    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
+    return `${sid}|${Q.show.seq}|${looks}|${ovs}|${fxs}|${recs}|${S.hasSafe || Q.spaceState(sid).safe ? 1 : 0}|${blackoutRequests.has(sid) ? 1 : 0}`;
   }
 
   function paintBoard(el, S) {
@@ -425,6 +425,8 @@
     const live = st.look || null;
     const send = c => Q.send({ ...c, space: c.space ?? sid });
     // Up means running and not already fading out: a second tap then brings it back rather than stopping it again.
+    // Read when pressed: paintBoard updates the button in place, so a level taken at build time would stay stale.
+    const ovUp = id => Q.spaceState(sid).overlays?.some(o => o.overlay === id && o.run?.dir !== 'out');
     const fxUp = id => Q.spaceState(sid).bus?.some(o => o.recipe === id && o.run?.dir !== 'out');
     const clearPreview = () => {
       delete next[sid]; delete preview[sid];
@@ -489,8 +491,8 @@
         h('div', { class: 'layer-grid' }, ovs.map(([id, O]) => {
           const on = st.overlays?.find(o => o.overlay === id);
           return h('button', { class: `run-layer${on ? ' on' : ''}${O.hit ? ' hit' : ''}`, title: O.hit ? 'Hit: runs in, holds, releases itself' : O.exclusive ? `Exclusive: ${O.exclusive}` : 'Overlay in / out', 'data-run': `ov:${sid}:${id}`,
-            onclick: () => send({ op: 'overlay', overlay: id, on: O.hit ? true : !on }),
-            ...Q.contextMenu(() => libMenu('overlay', id, [{ label: O.hit ? 'FIRE' : on ? 'OUT' : 'IN', run: () => send({ op: 'overlay', overlay: id, on: O.hit ? true : !on }) }])) },
+            onclick: () => send({ op: 'overlay', overlay: id, on: !!O.hit || !ovUp(id) }),
+            ...Q.contextMenu(() => libMenu('overlay', id, [{ label: O.hit ? 'FIRE' : ovUp(id) ? 'OUT' : 'IN', run: () => send({ op: 'overlay', overlay: id, on: !!O.hit || !ovUp(id) }) }])) },
             h('span', { class: 'fx-name' }, O.name.toUpperCase()), lv(on && pct(on.level), '100%'));
         }))) : null,
       fx:

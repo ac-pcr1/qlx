@@ -124,6 +124,7 @@
   // ---------- SETUP > DECKS ----------
   let sDeck = null, sPage = 0, sKey = null, autoOne = false, deckMode = 'replace', deckInc = null, deckTpl = 'spaces';
   const drafts = {}; // deck id -> the deck being edited, until SAVE
+  const draftOf = {}; // deck id -> the saved deck its draft was copied from (JSON)
   const save = async (key, value, what) => { const r = await Q.send({ op: 'config', section: 'decks', key, value }); if (r.ok) Q.toast(r.message || `SAVED ${what}`); return r; };
   const redraw = () => { if (Q.page === 'decks') Q.render(true); };
   const deckFile = async (href, what, guard, id) => {
@@ -222,7 +223,10 @@
         Object.keys(decks).length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim m' }, 'NO DECKS YET')));
       let editor = h('div', { class: 'panel' }, h('div', { class: 'dim m' }, 'NO DECK SELECTED'));
       if (sDeck) {
-        const d = (drafts[sDeck] ||= structuredClone(decks[sDeck]));
+        // Nothing edited here and the saved deck changed (another station, UNDO): show the saved one, not the old copy.
+        if (drafts[sDeck] && JSON.stringify(drafts[sDeck]) === draftOf[sDeck]) delete drafts[sDeck];
+        if (!drafts[sDeck]) { drafts[sDeck] = structuredClone(decks[sDeck]); draftOf[sDeck] = JSON.stringify(drafts[sDeck]); }
+        const d = drafts[sDeck];
         d.pages ||= [{ name: 'PAGE 1', keys: {} }];
         if (sPage >= d.pages.length) sPage = 0;
         const M = L.MODELS[d.model], pg = d.pages[sPage];

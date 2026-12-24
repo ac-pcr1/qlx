@@ -496,6 +496,9 @@ impl LookServer {
         dispatch(&self.sh, method, path, body.unwrap_or(Value::Object(Map::new())), &ctx)
     }
 
+    #[cfg(test)]
+    pub(crate) fn tally(&self) -> Option<Arc<Mutex<super::tsl::TslOut>>> { self.sh.tsl.clone() }
+
     /// Unlock Setup in-process and return the session key (for tests and tools).
     pub fn unlock_setup(&self, pin: &str) -> Option<String> {
         let (_, r) = self.request("POST", "/api/setup/unlock", Some(json!({ "pin": pin })));
@@ -567,15 +570,10 @@ fn handle_connection(stream: &mut TcpStream, sh: &Shared) -> Result<(), String> 
         stream.write_all(resp.as_bytes()).map_err(|e| e.to_string())?;
         return serve_socket(stream, sh);
     }
-    // Cross-site write guard: refuse state-changing requests with Sec-Fetch-Site
-    // other than same-origin or none (header absent is allowed).
-    if method != "GET" && method != "HEAD" {
-        if let Some(site) = header_value(&raw, "sec-fetch-site") {
-            if site != "same-origin" && site != "none" {
-                write_response(stream, 403, &json!({"ok": false, "message": "CROSS SITE"}))?;
-                return Ok(());
-            }
-        }
+    // Cross-site write guard. The two deck calls are GETs that fire (Companion's keys), so they count as writes.
+    let fires = matches!(path.split('?').next(), Some("/api/deck/press" | "/api/deck/dial"));
+    if (fires || (method != "GET" && method != "HEAD")) && cross_site(&raw) {
+        return write_response(stream, 403, &json!({"ok": false, "message": "CROSS SITE"}));
     }
     // Panel files (public/), embedded in the binary. GET only; everything else is the JSON API.
     if method == "GET" || method == "HEAD" {
@@ -618,8 +616,10 @@ fn handle_connection(stream: &mut TcpStream, sh: &Shared) -> Result<(), String> 
             };
         }
         if p == "/manifest.webmanifest" {
-            let key_ok = q.get("kiosk").map_or(false, |id| sh.access.kiosk_key_ok(id, q.get("key").map(|s| s.as_str()).unwrap_or("")) && super::kiosk::kiosk_of(&sh.doc.lock().unwrap(), &sh.engine.lock().unwrap(), id).is_some());
-            let m = manifest(&sh.doc.lock().unwrap(), &q, key_ok);
+            // a copy of the show: an edit holds the engine and then takes the show, so never the other way round
+            let d = sh.doc.lock().unwrap().clone();
+            let key_ok = q.get("kiosk").map_or(false, |id| sh.access.kiosk_key_ok(id, q.get("key").map(|s| s.as_str()).unwrap_or("")) && super::kiosk::kiosk_of(&d, &sh.engine.lock().unwrap(), id).is_some());
+            let m = manifest(&d, &q, key_ok);
             return write_raw(stream, 200, "application/manifest+json; charset=utf-8", m.to_string().as_bytes(), method == "HEAD");
         }
         if !sh.viewer_on && (p == "/viewer" || p.starts_with("/viewer/")) {
@@ -784,8 +784,15 @@ fn lock_watchdog(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
     let mut stuck = 0u32;
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
         thread::sleep(std::time::Duration::from_secs(2));
-        let free = !matches!(sh.engine.try_lock(), Err(std::sync::TryLockError::WouldBlock))
-            && !matches!(sh.doc.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+        // A few looks, not one: the output loop takes the engine every 25 ms, and a 2 s sleep can land on it every time.
+        let (mut eng, mut doc) = (false, false);
+        for _ in 0..40 {
+            eng = eng || !matches!(sh.engine.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+            doc = doc || !matches!(sh.doc.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+            if eng && doc { break; }
+            thread::sleep(std::time::Duration::from_millis(7));
+        }
+        let free = eng && doc;
         if free {
             if stuck >= 3 { eprintln!("WATCHDOG: engine/show lock is free again"); }
             stuck = 0;
@@ -879,7 +886,7 @@ fn truthy_str(v: &Value) -> bool { v.as_str().map_or(false, |s| !s.is_empty()) }
 fn autosave_now(sh: &Shared) {
     let Some(id) = sh.locations.autosave() else { *sh.auto_loc.lock().unwrap() = Value::Null; return };
     let label = sh.locations.get(&id).map(|x| x.label.clone()).unwrap_or_else(|| id.to_uppercase());
-    let name = format!("{} (autosave)", sh.files.saved_as().or_else(|| sh.doc.lock().unwrap().get("name").and_then(|v| v.as_str()).map(String::from)).unwrap_or_else(|| "show".into()));
+    let name = format!("{} (autosave)", sh.files.saved_as().or_else(|| sh.doc.lock().unwrap().get("name").and_then(|v| v.as_str()).map(String::from)).unwrap_or_else(|| "show".into()).chars().take(53).collect::<String>()); // a file name holds 64
     let d = sh.doc.lock().unwrap().clone();
     let prev = sh.auto_loc.lock().unwrap().clone();
     let now = crate::util::iso(now_ms());
@@ -943,27 +950,35 @@ fn tsl_targets(sh: &Shared) -> Vec<super::tsl::Target> {
     out
 }
 
+/// Take a lock that a panicking thread may have left poisoned, and clear the mark so the other threads go on too.
+fn relock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| { m.clear_poison(); e.into_inner() })
+}
+
 /// The output loop: every frame at the show's rate, then stream terminated when the server stops.
 fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
     let mut next = std::time::Instant::now();
+    let mut period = std::time::Duration::from_millis(25);
+    let mut frames = HashMap::new();
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
-        let (period, frames) = {
-            let mut e = sh.engine.lock().unwrap();
+        // Output must outlive a bug anywhere else: a panic here holds the last good frame, and one elsewhere leaves its
+        // lock usable (`relock`).
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut e = relock(&sh.engine);
             e.tick(None);
             let hz = e.show.output.rate_hz;
-            (std::time::Duration::from_secs_f64(1.0 / if hz.is_finite() && hz >= 1.0 { hz } else { 40.0 }), e.frames())
-        };
-        // LABS player: its raw universes replace the engine's for the universes the show owns.
-        let mut frames = frames;
-        for (u, data) in sh.player.frames(crate::util::now_ms()) {
-            for sp in frames.values_mut() { if let Some(f) = sp.get_mut(&u) { *f = data.to_vec(); } }
-        }
-        {
-            let e = sh.engine.lock().unwrap();
-            if let Some(out) = sh.sacn.lock().unwrap().as_mut() {
+            let mut f = e.frames();
+            // LABS player: its raw universes replace the engine's for the universes the show owns.
+            super::player::play_over(&e.show, &e.runtime, &sh.player.frames(crate::util::now_ms()), &mut f);
+            (std::time::Duration::from_secs_f64(1.0 / if hz.is_finite() && hz >= 1.0 { hz } else { 40.0 }), f)
+        }));
+        if let Ok((p, f)) = drawn { period = p; frames = f; }
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let e = relock(&sh.engine);
+            if let Some(out) = relock(&sh.sacn).as_mut() {
                 out.tick(&e.show, &frames);
             }
-        }
+        }));
         next += period;
         let now = std::time::Instant::now();
         if next > now {
@@ -972,8 +987,8 @@ fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             next = now; // fell behind: don't burst to catch up
         }
     }
-    let e = sh.engine.lock().unwrap();
-    if let Some(out) = sh.sacn.lock().unwrap().as_mut() {
+    let e = relock(&sh.engine);
+    if let Some(out) = relock(&sh.sacn).as_mut() {
         out.terminate(&e.show);
     }
 }
@@ -991,7 +1006,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         thread::sleep(std::time::Duration::from_millis(100));
         let now = now_ms();
         let (seq, show_seq) = {
-            let mut e = sh.engine.lock().unwrap();
+            let mut e = relock(&sh.engine);
             e.tick(None);
             (e.runtime.seq, *sh.show_seq.lock().unwrap())
         };
@@ -1038,12 +1053,15 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             let fresh_n = { let e = sh.engine.lock().unwrap(); (e.log_total.saturating_sub(last_log) as usize).min(e.log.len()) };
             if fresh_n > 0 {
                 let view = cli_view(sh);
-                let e = sh.engine.lock().unwrap();
-                let fresh = fresh_n.min(e.log.len());
-                for entry in &e.log[e.log.len() - fresh..] {
+                // Copied out first: a panel that stopped reading must not hold the engine (and the output with it).
+                let fresh: Vec<Value> = {
+                    let e = sh.engine.lock().unwrap();
+                    last_log = e.log_total;
+                    e.log[e.log.len() - fresh_n.min(e.log.len())..].to_vec()
+                };
+                for entry in &fresh {
                     sh.hub.broadcast_events(&json!({ "type": "event", "event": log_entry(&view, entry) }));
                 }
-                last_log = e.log_total;
             }
         }
         for (id, sub) in sh.hub.subscriptions() {
@@ -1384,6 +1402,24 @@ fn header_value<'a>(raw: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
+/// Was this request made by a page from somewhere else? Sec-Fetch-Site says so where the browser sends it: over https
+/// and on localhost. Over plain http to another machine it doesn't, so there the page's own address (Origin, or Referer
+/// on a plain GET) must be the one it called. Companion, curl and the peer send none of these and pass.
+fn cross_site(raw: &str) -> bool {
+    if let Some(site) = header_value(raw, "sec-fetch-site") { return site != "same-origin" && site != "none"; }
+    let Some(from) = header_value(raw, "origin").or_else(|| header_value(raw, "referer")).filter(|v| !v.is_empty()) else { return false };
+    let bare = |h: &str| { let h = h.trim().to_ascii_lowercase(); h.strip_suffix(":80").or_else(|| h.strip_suffix(":443")).unwrap_or(&h).to_string() };
+    let from = from.split_once("://").map_or("", |(_, r)| r.split(['/', '?', '#']).next().unwrap_or(""));
+    // A proxy may call by an inner name: the public one is in x-forwarded-host. If it says nothing, there is nothing to compare.
+    let public = header_value(raw, "x-forwarded-host").and_then(|h| h.split(',').next());
+    let proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| header_value(raw, h).is_some());
+    if proxied && public.is_none() { return false; }
+    // `proxy_set_header Host $host` drops the port the page was opened on: a name with no port is compared as a name.
+    let name = |h: &str| h.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(h.to_string(), |(n, _)| n.to_string());
+    let from = bare(from);
+    ![header_value(raw, "host"), public].into_iter().flatten().map(bare).any(|h| h == from || (name(&h) == h && h == name(&from)))
+}
+
 fn parse_http(raw: &str) -> Result<(String, String, Value), String> {
     let mut lines = raw.split("\r\n");
     let req = lines.next().ok_or("empty request")?;
@@ -1454,23 +1490,19 @@ fn query_map(path: &str) -> (String, HashMap<String, String>) {
 }
 
 fn urlencoding_decode(s: &str) -> String {
-    let mut out = String::new();
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '+' => out.push(' '),
-            '%' => {
-                let h1 = chars.next().unwrap_or('0');
-                let h2 = chars.next().unwrap_or('0');
-                let hex = format!("{h1}{h2}");
-                if let Ok(b) = u8::from_str_radix(&hex, 16) {
-                    out.push(b as char);
-                }
-            }
-            _ => out.push(c),
+    let b = s.as_bytes();
+    let hex = |c: Option<&u8>| c.and_then(|c| (*c as char).to_digit(16)).map(|d| d as u8);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(b.get(i + 1)), hex(b.get(i + 2))) {
+            (b'%', Some(h), Some(l)) => { out.push(h << 4 | l); i += 3; continue; }
+            (b'+', ..) => out.push(b' '),
+            (c, ..) => out.push(c),
         }
+        i += 1;
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn header_text(raw: &str, name: &str, max: usize) -> Option<String> {
@@ -1599,7 +1631,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             }
             (200, o)
         }
-        "POST /api/show/save" => (200, sh.files.save_show_to(&doc.lock().unwrap(), sh.files.saved_as().as_deref(), "saved")),
+        "POST /api/show/save" => (200, sh.files.save_show_to(doc, sh.files.saved_as().as_deref(), "saved")),
         // The desktop shell or a browser wrote a copy on the person's computer: remember where (full path when known).
         "POST /api/show/copied" => {
             let place = body["where"].as_str().unwrap_or("THIS COMPUTER").chars().take(40).collect::<String>().to_uppercase();
@@ -1613,11 +1645,12 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if slug.is_empty() {
                 return (200, json!({ "ok": false, "message": "NAME REQUIRED" }));
             }
+            if sh.files.lib_file(&name).map_or(false, |p| sh.files.is_live(&p)) { return (200, json!({ "ok": false, "message": "THAT IS THE LIVE SHOW FILE" })); }
             let exists = sh.files.lib_file(&name).map_or(false, |p| p.exists());
             if exists && body["overwrite"].as_bool() != Some(true) && Some(&slug) != sh.files.saved_as().as_ref() {
                 return (200, json!({ "ok": false, "exists": true, "message": format!("{} EXISTS IN THE SHOWS FOLDER", slug.to_uppercase()) }));
             }
-            (200, sh.files.save_show_to(&doc.lock().unwrap(), Some(&slug), &format!("saved as {name}")))
+            (200, sh.files.save_show_to(doc, Some(&slug), &format!("saved as {name}")))
         }
         "POST /api/show/saveto" => {
             if !ctx.local {
@@ -1632,7 +1665,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if file.exists() && body["overwrite"].as_bool() != Some(true) {
                 return (200, json!({ "ok": false, "exists": true, "file": file.display().to_string(), "message": format!("{}.QLX.JSON IS ALREADY THERE", slug.to_uppercase()) }));
             }
-            match write_json_atomic(&file, &doc.lock().unwrap()) {
+            let d = doc.lock().unwrap().clone(); // the folder can be a slow one: edits don't wait for it
+            match write_json_atomic(&file, &d) {
                 Ok(()) => { sh.files.note_copy("THIS MACHINE", &file.display().to_string()); (200, json!({ "ok": true, "file": file.display().to_string(), "message": format!("SAVED A COPY: {}", file.display()), "saved": sh.files.save_info() })) }
                 Err(e) => (200, json!({ "ok": false, "message": format!("NOT SAVED: {e}") })),
             }
@@ -1671,7 +1705,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                     let kept = sh.files.snapshot(&doc.lock().unwrap().clone(), &format!("before open {file}"), false, None);
                     let what = file.strip_suffix(".qlx.json").unwrap_or(&file).to_uppercase();
                     let mut r = replace_doc(sh, d, &format!("OPENED {what}"));
-                    if r["ok"] == true { r["kept"] = json!(kept); }
+                    if r["ok"] == true { sh.files.mark_saved(None); r["kept"] = json!(kept); }
                     (200, r)
                 }
                 Err(e) => (200, loc_err(&e)),
@@ -1802,8 +1836,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                     Err(e) => return (200, loc_err(&e)),
                 }
             } else if let Some(file) = body["file"].as_str() {
-                match sh.files.lib_file(file) {
-                    Some(p) if p.is_file() => (file.to_string(), std::fs::read(&p).unwrap_or_default(), Some(super::files::lib_slug(file))),
+                match sh.files.lib_pick(file) {
+                    Some((p, lib)) => (file.to_string(), std::fs::read(&p).unwrap_or_default(), lib),
                     _ => return (200, json!({ "ok": false, "message": "NO SUCH SHOW IN THE SHOWS FOLDER" })),
                 }
             } else {
@@ -2123,6 +2157,9 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             (200, r)
         }
         "GET /api/health" => {
+            // Read before the engine is taken: the tally sender holds its lock through a name lookup, the hub through a slow panel.
+            let tally = sh.tsl.as_ref().map(|t| t.lock().unwrap().status.clone());
+            let clients = sh.hub.len();
             let eng = engine.lock().unwrap();
             let rate = eng.show.output.rate_hz;
             let sacn = match sh.sacn.lock().unwrap().as_ref() {
@@ -2135,8 +2172,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 }
                 None => json!({ "disabled": true }),
             };
-            let mut o = json!({ "started": started, "version": VERSION, "commit": COMMIT, "now": now_ms(), "sacn": sacn, "tsl": tsl_health(sh, &eng),
-                "clients": sh.hub.len(), "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
+            let mut o = json!({ "started": started, "version": VERSION, "commit": COMMIT, "now": now_ms(), "sacn": sacn, "tsl": tsl_health(sh, &eng, tally),
+                "clients": clients, "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
             if let Some(u) = &sh.unicast_text { o["unicast"] = json!(u); }
             if let Some(st) = &sh.store { o["store"] = st.status(); }
             for (k, v) in sh.inputs.health.lock().unwrap().iter() { o[k] = v.clone(); }
@@ -2409,7 +2446,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/kiosk/key" => {
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
             let id = body["id"].as_str().unwrap_or("");
-            if super::kiosk::kiosk_of(&doc.lock().unwrap(), &engine.lock().unwrap(), id).is_none() { return (200, json!({ "ok": false, "message": format!("NO KIOSK {}", id.to_uppercase()) })); }
+            let d = doc.lock().unwrap().clone(); // not held while the engine is taken: an edit takes them the other way round
+            if super::kiosk::kiosk_of(&d, &engine.lock().unwrap(), id).is_none() { return (200, json!({ "ok": false, "message": format!("NO KIOSK {}", id.to_uppercase()) })); }
             match sh.access.kiosk_new_key(id) {
                 Some(key) => (200, json!({ "ok": true, "key": key, "path": format!("/kiosk/{id}?key={key}"), "message": format!("NEW KEY FOR KIOSK {}: THE OLD LINK STOPS WORKING", id.to_uppercase()) })),
                 None => (200, json!({ "ok": false, "message": "KEY NOT SAVED" })),
@@ -2614,11 +2652,7 @@ fn apply_outputs(sh: &Shared) {
     if let Some(o) = sh.sacn.lock().unwrap().as_mut() {
         o.set_targets(h.sender_targets());
         o.backup = h.cfg.mode == "backup";
-        let was = o.killed;
-        o.killed = h.cfg.kill.is_some();
-        if !was && h.cfg.kill.as_ref().and_then(|k| k["how"].as_str()) == Some("terminate") {
-            o.terminate_all(&e.show);
-        }
+        o.set_kill(h.cfg.kill.as_ref().map(|k| k["how"].as_str().unwrap_or("stop")), &e.show);
     }
 }
 
@@ -2767,11 +2801,11 @@ fn run_place(
     eng.set_show(loaded.show);
     *show_seq.lock().unwrap() += 1;
     *warnings.lock().unwrap() = loaded.warnings;
+    *doc.lock().unwrap() = loaded.doc.clone();
     files.changed(&loaded.doc);
     if let Some(m) = files.save_info()["message"].as_str() {
         message = format!("{message} · {m}");
     }
-    *doc.lock().unwrap() = loaded.doc;
     ExecResult { ok: true, message, ignored: false, ask: None }
 }
 
@@ -2819,7 +2853,9 @@ fn exec_one(eng: &mut LookEngine, c: &Value, doc: &Arc<Mutex<Value>>, show_seq: 
         eng.log_push(json!({ "at": at, "input": input, "by": by, "cmd": c, "ok": false, "message": "SETUP PIN" }));
         return ExecResult { ok: false, message: "SETUP PIN".into(), ignored: false, ask: None };
     }
-    if forward && c.get("op").and_then(|v| v.as_str()) != Some("pairtest") { if let Some(r) = eng.forward(c, input, by) { return r; } }
+    // TEST FAILOVER and OUTPUT run on the copy they were given on: the output mode is this machine's, and OUTPUT KILL and
+    // RELEASE ask the leader themselves.
+    if forward && !matches!(c.get("op").and_then(|v| v.as_str()), Some("pairtest" | "output")) { if let Some(r) = eng.forward(c, input, by) { return r; } }
     let op = c.get("op").and_then(|v| v.as_str()).unwrap_or("");
     if op == "devnote" {
         #[cfg(feature = "dev-tools")]
@@ -2906,7 +2942,7 @@ fn run_line(sh: &Shared, bar: &mut super::bar::Bar, line: &str, o: &super::bar::
 
 /// A typed line from a control-room box (RossTalk `CMD <line>`, OSC `/qlx/cmd`): in RUN unless it says EDIT.
 fn remote_line(sh: &Shared, by: &str, line: &str, space: Option<&str>, mode: &str) -> Value {
-    with_bar(sh, &format!("{by}:{mode}"), by, |bar| {
+    let r = with_bar(sh, &format!("{by}:{mode}"), by, |bar| {
         bar.set_mode(mode);
         if let Some(sp) = space.filter(|s| !s.is_empty()) {
             if !sh.engine.lock().unwrap().show.spaces.contains_key(sp) { return json!({ "ok": false, "message": format!("NO SPACE {}", sp.to_uppercase()) }); }
@@ -2914,7 +2950,13 @@ fn remote_line(sh: &Shared, by: &str, line: &str, space: Option<&str>, mode: &st
         }
         // Set up in advance on the box that sends it: no question over 50 channels (nobody there to answer).
         run_line(sh, bar, line, &super::bar::EnterOpts { confirmed: true, ..Default::default() })
-    })
+    });
+    // A line that never reached the engine (it does not parse, no such space) leaves its reason in the trigger log.
+    if r["ok"] != true && (r.get("incomplete").is_some() || r.get("bar").is_none()) {
+        let shown: String = line.chars().take(120).collect();
+        sh.engine.lock().unwrap().log_fail(&format!("CLI \"{shown}\""), by, r["message"].as_str().unwrap_or(""));
+    }
+    r
 }
 
 /// `POST /api/cmd`: the command line. client: a tab's id; line, or answer: n, or mode: edit|run, or space.
@@ -2978,10 +3020,9 @@ fn swap_in(eng: &mut LookEngine, loaded: ShowLoad, doc: &Arc<Mutex<Value>>, show
     eng.set_show(loaded.show);
     *show_seq.lock().unwrap() += 1;
     *warnings.lock().unwrap() = loaded.warnings;
+    *doc.lock().unwrap() = loaded.doc.clone();
     files.changed(&loaded.doc);
-    let m = files.save_info()["message"].as_str().map(String::from);
-    *doc.lock().unwrap() = loaded.doc;
-    m
+    files.save_info()["message"].as_str().map(String::from)
 }
 
 /// SAVE AS RECORDING: keep a capture's levels, then add its settings to the show.
@@ -3232,9 +3273,9 @@ fn replace_doc(sh: &Shared, new_doc: Value, why: &str) -> Value {
     eng.set_show(loaded.show);
     *sh.show_seq.lock().unwrap() += 1;
     *sh.warnings.lock().unwrap() = loaded.warnings;
+    *sh.doc.lock().unwrap() = loaded.doc.clone();
     sh.files.changed(&loaded.doc);
     let msg = format!("{why}: {} FIXTURES, {} LOOKS", eng.show.fixtures.len(), eng.show.looks.len());
-    *sh.doc.lock().unwrap() = loaded.doc;
     json!({ "ok": true, "message": msg })
 }
 
@@ -3520,6 +3561,7 @@ fn pair_status_base(sh: &Shared) -> Value {
     v
 }
 
+const PAIR_NO_KEY: &str = "PAIR KEY NEEDED \u{b7} RUNNING ALONE";
 const PAIR_SELF: &str = "PAIR FILE POINTS AT THIS COPY \u{b7} IGNORED";
 
 /// The show's identity, so the leader sends its show only when it changed (a new random tag per change).
@@ -3546,6 +3588,8 @@ impl super::peer::Env for ServerEnv {
         e.log_push(json!({ "at": at, "input": "PAIR", "by": "pair", "cmd": null, "ok": typ != "error" && typ != "dropped", "message": message }));
     }
     fn looks_tag(&self) -> String { doc_tag_get(&self.sh) }
+    fn state_seq(&self) -> i64 { self.sh.engine.lock().unwrap().runtime.seq as i64 }
+    fn show_name(&self) -> String { self.sh.doc.lock().unwrap()["name"].as_str().unwrap_or("").to_string() }
     fn export_state(&self, with_looks: bool) -> Value {
         let tag = doc_tag_get(&self.sh);
         let runtime = self.sh.engine.lock().unwrap().state_json();
@@ -3564,11 +3608,15 @@ impl super::peer::Env for ServerEnv {
                 let before = sh.doc.lock().unwrap().clone();
                 sh.files.snapshot(&before, "pair copy", false, None);
                 let r = replace_doc(sh, looks.clone(), "PAIR COPY");
+                // Not under the pair lock: the log below takes the engine, and TEST FAILOVER holds the engine and takes the pair.
+                let pair = sh.pair.lock().unwrap().clone();
                 if r["ok"] == true {
+                    // Another show than this copy had: SAVE here must not write it over the one named before.
+                    if before["name"] != looks["name"] { sh.files.forget_saved_as(); }
                     let seq = *sh.show_seq.lock().unwrap();
                     *sh.doc_tag.lock().unwrap() = (seq, tag.to_string());
-                    if let Some(p) = sh.pair.lock().unwrap().as_ref() { *p.copy_error.lock().unwrap() = None; }
-                } else if let Some(p) = sh.pair.lock().unwrap().as_ref() {
+                    if let Some(p) = &pair { *p.copy_error.lock().unwrap() = None; }
+                } else if let Some(p) = &pair {
                     let m = r["message"].as_str().unwrap_or("").to_string();
                     let changed = p.copy_error.lock().unwrap().as_deref() != Some(m.as_str());
                     if changed { *p.copy_error.lock().unwrap() = Some(m.clone()); self.log("error", json!({ "message": format!("SHOW COPY {m}") })); }
@@ -3582,7 +3630,10 @@ impl super::peer::Env for ServerEnv {
         let mut e = self.sh.engine.lock().unwrap();
         let input = env["input"].as_str().map(String::from).unwrap_or_else(|| env["cmd"]["op"].as_str().unwrap_or("?").to_string());
         let by = env["by"].as_str().unwrap_or("api").to_string();
-        let r = e.exec_raw_logged(&env["cmd"], &input, &by);
+        let sh = &self.sh;
+        e.setup = env["setup"] == true;
+        let r = exec_one(&mut e, &env["cmd"], &sh.doc, &sh.show_seq, &sh.warnings, &sh.files, &input, &by, false);
+        e.setup = false;
         let mut o = json!({ "ok": r.ok, "message": r.message });
         if r.ignored { o["ignored"] = json!(true); }
         if let Some(a) = r.ask { o["ask"] = a; }
@@ -3599,7 +3650,10 @@ impl super::peer::Env for ServerEnv {
             (format!("{} {peer_node}", e.show.output.source_name).chars().take(63).collect(),
              e.show.spaces.values().flat_map(|sp| sp.universes.iter().map(|(u, m)| (*u, m.priority))).collect())
         };
-        unis.iter().any(|(u, pr)| mon.live_foreign(*u).iter().any(|(_, p, n)| *n == name && p.map_or(false, |p| p as i64 >= *pr)))
+        // A target's own priority (OUTPUTS, the same on both machines) replaces the show's, so a standby is that less the offset.
+        let own: Vec<(Option<i64>, Option<Vec<u16>>)> = self.sh.outputs.lock().unwrap().cfg.targets.iter().filter(|t| t.enabled && t.protocol == "sacn").map(|t| (t.priority, t.universes.clone())).collect();
+        let lead = |u: u16, show: i64| own.iter().filter(|t| t.1.as_ref().map_or(true, |l| l.contains(&u))).map(|t| t.0.unwrap_or(show)).max().unwrap_or(show);
+        unis.iter().map(|(u, pr)| (u, lead(*u, *pr))).any(|(u, pr)| mon.live_foreign(*u).iter().any(|(_, p, n)| *n == name && p.map_or(false, |p| p as i64 >= pr)))
     }
     fn on_self(&self) {
         let sh = self.sh.clone();
@@ -3657,7 +3711,14 @@ fn start_pair(sh: &Shared, start_as_leader: bool) {
     stop_pair(sh);
     *sh.pair_ignored.lock().unwrap() = None;
     let cfg = sh.pair_cfg.lock().unwrap().clone();
-    if cfg["enabled"] != true || cfg["peer"] == "" || cfg["key"] == "" { return; }
+    if cfg["enabled"] != true || cfg["peer"] == "" { return; }
+    if cfg["key"] == "" {
+        // Both copies would run alone, each at the full show priority.
+        *sh.pair_ignored.lock().unwrap() = Some(PAIR_NO_KEY.to_string());
+        eprintln!("Pair: a peer is set but no usable pair key (16-128 characters, A-Z a-z 0-9 _ -). Pair off; running alone.");
+        sh.engine.lock().unwrap().log_fail("PAIR", "pair", PAIR_NO_KEY);
+        return;
+    }
     if super::pair::points_at_self(cfg["peer"].as_str().unwrap_or(""), sh.port) { ignore_pair(sh, "own address and port"); return; }
     let link = Arc::new(HttpLink { peer: cfg["peer"].as_str().unwrap_or("").to_string(), key: cfg["key"].as_str().unwrap_or("").to_string(), failover_ms: cfg["failoverMs"].as_f64().unwrap_or(1500.0) });
     let env = Arc::new(ServerEnv { sh: sh.clone() });
@@ -3817,10 +3878,11 @@ fn deck_dial(sh: &Shared, q: &HashMap<String, String>) -> Value {
     let live = sh.engine.lock().unwrap().status(None).get(&sp).and_then(|s| s["look"].as_str().map(String::from));
     let key = format!("{}:{i}", d["id"].as_str().unwrap_or(""));
     let mut pos_map = sh.dial_pos.lock().unwrap();
-    let mut pos = pos_map.get(&key).copied().unwrap_or_else(|| live.as_ref().and_then(|l| looks.iter().position(|x| x == l)).unwrap_or(0)) as i64;
+    // the kept place may be past the end: looks get deleted, archived or replaced under a dial
+    let mut pos = pos_map.get(&key).copied().filter(|p| *p < looks.len()).unwrap_or_else(|| live.as_ref().and_then(|l| looks.iter().position(|x| x == l)).unwrap_or(0)) as i64;
     if let Some(step) = q.get("step").filter(|s| !s.is_empty()) {
         let n = looks.len() as i64;
-        pos = (((pos + step.parse::<f64>().unwrap_or(0.0).trunc() as i64) % n) + n) % n;
+        pos = (pos + step.parse::<f64>().unwrap_or(0.0).trunc() as i64 % n).rem_euclid(n);
     }
     pos_map.insert(key, pos as usize);
     let id = looks[pos as usize].clone();
@@ -3971,7 +4033,7 @@ fn install_failtest_hook(sh: &Shared) {
         let node = sh.pair_cfg.lock().unwrap()["node"].as_str().unwrap_or("A").to_string();
         let from = p.leader_letter().unwrap_or_default();
         let to = if from == node { p.status()["peer"]["node"].as_str().unwrap_or("").to_string() } else { node };
-        let what = format!("{to} LEADS FOR {} sp_ WITH REAL OUTPUT, THEN HANDS BACK TO {from}", qlx_cli::util::js_num(hold as f64 / 1000.0));
+        let what = format!("{to} LEADS FOR {} S WITH REAL OUTPUT, THEN HANDS BACK TO {from}", qlx_cli::util::js_num(hold as f64 / 1000.0));
         if cmd["confirm"] != true {
             let q = format!("TEST FAILOVER \u{b7} {what}");
             return ExecResult { ok: false, message: q.clone(), ignored: false, ask: Some(json!({ "question": q, "options": [{ "label": "TEST", "cmd": { "op": "pairtest", "holdMs": hold, "confirm": true } }] })) };
@@ -4043,7 +4105,7 @@ fn run_fail_test(sh: &Shared, p: Arc<super::peer::PairRun>, hold: u64, by: &str)
     *sh.fail_test.lock().unwrap() = Some(json!({ "running": true, "step": "TAKEOVER", "startedAt": now_ms(), "holdMs": hold, "by": by, "from": from, "to": to,
         "takeoverMs": null, "handbackMs": null, "levelsTakeover": null, "levelsHandback": null, "ok": null, "message": format!("{to} TAKING OVER") }));
     fail_test_show(sh, json!({}));
-    log(true, format!("TEST FAILOVER \u{b7} START \u{b7} {from} \u{2192} {to} \u{b7} HOLD {} sp_", qlx_cli::util::js_num(hold as f64 / 1000.0)));
+    log(true, format!("TEST FAILOVER \u{b7} START \u{b7} {from} \u{2192} {to} \u{b7} HOLD {} S", qlx_cli::util::js_num(hold as f64 / 1000.0)));
     let mut at = sh.engine.lock().unwrap().now();
     let before = leader_frames(sh, &p, at);
     let t0 = std::time::Instant::now();
@@ -4079,11 +4141,11 @@ fn run_fail_test(sh: &Shared, p: Arc<super::peer::PairRun>, hold: u64, by: &str)
     finish(!differ, format!("{} \u{b7} TAKEOVER {takeover_ms} MS \u{b7} HANDBACK {handback_ms} MS \u{b7} {levels} \u{b7} {from} LEADS", if differ { "FAIL" } else { "PASS" }));
 }
 
-fn tsl_health(sh: &Shared, eng: &LookEngine) -> Value {
-    let Some(t) = &sh.tsl else { return json!({ "disabled": true }) };
+fn tsl_health(sh: &Shared, eng: &LookEngine, tally: Option<Map<String, Value>>) -> Value {
+    let Some(tally) = tally else { return json!({ "disabled": true }) };
     let doc = sh.doc.lock().unwrap();
     let spaces: Vec<&String> = eng.show.spaces.keys().filter(|id| doc.get("spaces").and_then(|s| s.get(id.as_str())).and_then(|s| s.get("tsl")).map_or(false, |t| t.is_object())).collect();
-    json!({ "destinations": Value::Object(t.lock().unwrap().status.clone()), "spaces": spaces })
+    json!({ "destinations": Value::Object(tally), "spaces": spaces })
 }
 
 fn auth_whoami(sh: &Shared, ctx: &ReqCtx) -> Value {

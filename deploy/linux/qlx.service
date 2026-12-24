@@ -33,11 +33,12 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/qlx
 ProtectHome=yes
 PrivateTmp=yes
-PrivateDevices=yes
+# No PrivateDevices: USB DMX needs /dev/ttyUSB* and /dev/ttyACM* (install.sh puts the qlx user in the dialout group).
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_NETLINK: the list of network cards is read over it. Without it every --iface and OUTPUTS card is DOWN.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 LockPersonality=yes
 
 [Install]

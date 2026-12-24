@@ -5,6 +5,7 @@
 (() => {
   const Q = window.QLX, { h } = Q;
   const U = s => String(s ?? '').toUpperCase();
+  let draftFrom = '', leaving = false;
   let rootEl = null, statEl = null, liveEl = null, info = null, draft = null, test = null, busy = false, advOpen = null, sim = null, holdS = 10;
   const shortId = v => (v ? String(v).slice(0, 8).toUpperCase() : '—');
 
@@ -16,9 +17,12 @@
   async function load() {
     info = await Q.call('GET', '/api/pair?reveal=1');
     const c = info.config || {};
+    // Drawn again by a show change with fields typed and not saved: keep them.
+    if (draft && JSON.stringify(draft) !== draftFrom) return;
     draft = { node: c.node || 'A', peer: c.peer ? c.peer.replace(/^http:\/\//, '').replace(/:8080$/, '') : '', key: c.key || '',
       failoverMs: c.failoverMs, pollMs: c.pollMs, priorityOffset: c.priorityOffset,
       alertHost: c.alertHost || '', alertPort: c.alertPort, alertOn: c.alertOn, alertOff: c.alertOff };
+    draftFrom = JSON.stringify(draft);
     test = null;
     if (advOpen == null) advOpen = !info.paired;
   }
@@ -84,7 +88,7 @@
     if (!await Q.confirm(warn, 'UNPAIR', true)) return;
     const r = await Q.call('POST', '/api/pair', { set: { enabled: false } });
     Q.toast(r.message || (r.ok ? 'UNPAIRED' : 'REFUSED'), !r.ok);
-    if (r.ok) { await load(); draw(); }
+    if (r.ok) { draft = null; await load(); draw(); }
   }
 
   // ---------- ADVANCED: one-time setup ----------
@@ -128,7 +132,7 @@
         alertHost: draft.alertHost, alertPort: draft.alertPort, alertOn: draft.alertOn, alertOff: draft.alertOff } });
       busy = false;
       Q.toast(r.message || (r.ok ? 'SAVED' : 'REFUSED'), !r.ok);
-      if (r.ok) { await load(); advOpen = false; }
+      if (r.ok) { draft = null; await load(); advOpen = false; }
       draw();
     };
     const res = !test ? null : test.pending ? h('span', { class: 'dim m' }, 'TESTING…')
@@ -239,8 +243,9 @@
   }
 
   Q.addPage('pair', {
-    async mount(root) { rootEl = root; root.replaceChildren(h('div', { class: 'pad dim m' }, 'LOADING')); await load(); draw(); },
-    leave() { rootEl = null; },
+    async mount(root) { rootEl = root; leaving = false; root.replaceChildren(h('div', { class: 'pad dim m' }, 'LOADING')); await load(); draw(); },
+    // A redraw calls leave() and mount() in one go; only a real page change drops what was typed.
+    leave() { rootEl = null; leaving = true; queueMicrotask(() => { if (leaving) draft = null; }); },
     // State ticks redraw the status block only, never the form being typed into.
     render() {
       if (statEl && rootEl?.contains(statEl)) statEl.replaceChildren(status());

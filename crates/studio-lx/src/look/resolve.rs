@@ -112,6 +112,50 @@ pub struct Runtime {
     pub spaces: HashMap<String, SpaceRuntime>,
 }
 
+impl Runtime {
+    /// Move every time in the record by `d` ms (whole ms, so `kept` still names the hits it did).
+    pub fn shift(&mut self, d: f64) {
+        for rt in self.spaces.values_mut() {
+            if let Some(b) = rt.base.as_mut() { b.at += d; }
+            for g in [&mut rt.gm, &mut rt.fxgm].into_iter().flatten() { g.at += d; }
+            for i in &mut rt.overlays {
+                i.at += d;
+                if let Some(r) = i.rel.as_mut() { *r += d; }
+            }
+            for i in &mut rt.bus {
+                i.at += d;
+                i.anchor.at += d;
+                if let Some(r) = i.rel.as_mut() { *r += d; }
+                if let Some(l) = i.let_go.as_mut() { l.0 += d; }
+            }
+            if let Some(p) = rt.play.as_mut() {
+                p.at += d;
+                if let Some(r) = p.rel.as_mut() { r.0 += d; }
+                if let Some(x) = p.prev.as_mut() { x.1 += d; }
+            }
+            for e in rt.manual.iter_mut().chain(&mut rt.programmer).chain(&mut rt.parked) {
+                if let Some(a) = e.at.as_mut() { *a += d; }
+            }
+            for a in rt.talent_at.values_mut() { *a += d; }
+            if let Some(a) = rt.auto_take_at.as_mut() { *a += d; }
+            for k in &mut rt.kept { k.2 = (k.2 as f64 + d).max(0.0) as u64; }
+        }
+    }
+
+    /// The latest start or release time in the record.
+    pub fn newest(&self) -> Option<f64> {
+        self.spaces.values().flat_map(|rt| {
+            rt.base.iter().map(|b| b.at)
+                .chain([&rt.gm, &rt.fxgm].into_iter().flatten().map(|g| g.at))
+                .chain(rt.overlays.iter().flat_map(|i| [i.at, i.rel.unwrap_or(i.at)]))
+                .chain(rt.bus.iter().flat_map(|i| [i.at, i.anchor.at, i.rel.unwrap_or(i.at)]))
+                .chain(rt.play.iter().map(|p| p.at))
+                .chain(rt.manual.iter().chain(&rt.programmer).filter_map(|e| e.at))
+                .collect::<Vec<_>>()
+        }).reduce(f64::max)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolveOpts {
     pub preview: bool,
@@ -413,7 +457,7 @@ pub fn layer_out_done(e: &LayerEntry, now: f64) -> bool {
     e.out && progress(now, e.at.unwrap_or(0.0), e.t.map_or(0.0, |t| t.longest()), 0.0) >= 1.0
 }
 
-fn apply_layer(show: &Show, st: &mut SpaceState, entries: &[LayerEntry], now: f64) {
+pub(super) fn apply_layer(show: &Show, st: &mut SpaceState, entries: &[LayerEntry], now: f64) {
     for e in entries {
         if e.out {
             if layer_out_done(e, now) {
@@ -449,7 +493,8 @@ pub fn resolve_space(
     let mut st = copy_state(&base_state(show, space, rt.base.as_ref(), now));
     apply_overlays(show, &mut st, &rt.overlays, now);
     super::talent::apply_talent(show, space, &mut st, &rt.talent_assign);
-    if opts.bus && !rt.bus.is_empty() {
+    // SAFE stops effects: a fixture the work look doesn't cover must not go on flashing.
+    if opts.bus && !rt.bus.is_empty() && !(opts.masters && rt.safe) {
         apply_bus(show, &mut st, &rt.bus, now, fxgm_level(rt, now));
     }
     if !rt.manual.is_empty() {

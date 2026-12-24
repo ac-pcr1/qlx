@@ -98,7 +98,7 @@ As a service: set `LX_NODE`, `LX_PEER`, `QLX_PAIR_KEY`, `LX_EXTRA=--iface=...` i
 - [ ] 4.1 `GET /api/pair` on each: one `leader`, one `follower`, both `peer.ok: true`, `lastOkMsAgo` under a few hundred ms.
 - [ ] 4.2 sACNView: leader 150, follower 140 (offset 10).
 - [ ] 4.3 A wrong key or a different show is refused and says so on `/api/pair`.
-- [ ] 4.4 Handover: `POST /api/peer/handover` (or deck HAND OVER, two presses). Roles swap, levels on stage unchanged.
+- [ ] 4.4 Handover: FAILOVER page or `POST /api/pair/handover` with the Setup key (or deck HAND OVER, two presses). Roles swap, levels on stage unchanged.
 - [ ] 4.5 Kill the leader (stop the service or pull its lighting NIC). Follower leads within 1.5 s, priority 140 to 150, stage unchanged.
 - [ ] 4.6 Restart the old leader: it returns as follower and does not take the lead back.
 - [ ] 4.7 Both stopped, start one: it leads with the last look (after the 3 s start grace).

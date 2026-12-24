@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 use super::eos_ascii::js_order;
 use super::import::{slug, target_space, utf8, Imported};
-use super::zipxml::{parse_xml, Node};
+use super::zipxml::{parse_xml, Node, MAX_FILE};
 use crate::util::{js_round, num, to_num};
 use qlx_cli::util::js_num;
 
@@ -62,7 +62,7 @@ fn gunzip(b: &[u8]) -> Result<Vec<u8>, String> {
     for bit in [8u8, 16] { if flags & bit != 0 { while p < b.len() && b[p] != 0 { p += 1; } p += 1; } }
     if flags & 2 != 0 { p += 2; }
     if p > b.len() { return Err("bad gzip".into()); }
-    miniz_oxide::inflate::decompress_to_vec(&b[p..]).map_err(|_| "bad gzip".to_string())
+    miniz_oxide::inflate::decompress_to_vec_with_limit(&b[p..], MAX_FILE).map_err(|_| "bad gzip".to_string())
 }
 fn strip_bom(b: &[u8]) -> &[u8] { if b.len() >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf { &b[3..] } else { b } }
 
@@ -70,7 +70,7 @@ pub fn unwrap_ma_buffer(buf: &[u8]) -> Result<Vec<u8>, String> {
     let mut b: Vec<u8> = strip_bom(buf).to_vec();
     if b.len() > 19 && &b[..7] == b"MA DATA" {
         let rest = &b[19..];
-        let inner = gunzip(rest).or_else(|_| miniz_oxide::inflate::decompress_to_vec_zlib(rest).map_err(|_| ()))
+        let inner = gunzip(rest).or_else(|_| miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(rest, MAX_FILE).map_err(|_| ()))
             .map_err(|_| "a packed grandMA XMLP (.xmlp): export plain XML on the console (Export …) and import that".to_string())?;
         b = strip_bom(&inner).to_vec();
     }
@@ -209,7 +209,7 @@ fn slots_from_ma3_mode(mode: &Node) -> Slots {
         let lc = ch.kid("LogicalChannel").or_else(|| ch.find("LogicalChannel"));
         let attr = ors(&[lc.and_then(|l| at(l, "Attribute")), lc.and_then(|l| at(l, "attribute")), kid(Some(lc.unwrap_or(ch)), "ChannelFunction").and_then(|c| at(c, "Attribute"))]);
         let def_hex = { let s = ors(&[at(ch, "Default"), at(ch, "default")]); if s.is_empty() { "0".to_string() } else { s } };
-        let stripped = if def_hex.len() >= 2 && def_hex[..2].eq_ignore_ascii_case("0x") { &def_hex[2..] } else { &def_hex[..] };
+        let stripped = def_hex.strip_prefix("0x").or_else(|| def_hex.strip_prefix("0X")).unwrap_or(&def_hex);
         let def = js_parse_hex(stripped);
         let fixed = if def.is_finite() { (if def > 255.0 { ((def as i64 as i32 >> 16) & 255) as f64 } else { def }).min(255.0).max(0.0) } else { 0.0 };
         slot_for(&attr, coarse, fine, &mut slots, fixed);

@@ -148,8 +148,9 @@ pub fn hash01(xs: &[i32]) -> f64 {
     hash32(xs) as f64 / 4294967296.0
 }
 
+/// 0 up to, never at, 1: just under a whole number the subtraction rounds to 1.0, which would index past the last step.
 fn frac(x: f64) -> f64 {
-    x - x.floor()
+    (x - x.floor()).min(1.0 - f64::EPSILON / 2.0)
 }
 
 /// Shape 0..1 over one cycle, starting low.

@@ -292,6 +292,8 @@ pub struct SacnOut {
     /// Nothing is sent while held (a copy still syncing) or killed.
     pub hold: bool,
     pub killed: bool,
+    /// The kill in force has ended the streams.
+    terminated: bool,
     /// OUTPUTS mode BACKUP: sACN at `backup_offset` below the show's priority, Art-Net held.
     pub backup: bool,
     pub backup_offset: i64,
@@ -354,7 +356,7 @@ impl SacnOut {
     pub fn new(cfg: SacnConfig) -> std::io::Result<SacnOut> {
         let mut o = SacnOut {
             cid: random_cid(), seq: HashMap::new(), sync_seq: HashMap::new(), art_seq: HashMap::new(), outs: vec![], stats: Stats::default(),
-            last_send: None, last: HashMap::new(), hold: false, killed: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), discovery_at: None, cfg,
+            last_send: None, last: HashMap::new(), hold: false, killed: false, terminated: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), discovery_at: None, cfg,
         };
         let t = SendTarget { id: String::new(), ip: None, protocol: "sacn".into(), universes: None, priority: None, dest: None, serial: None };
         let out = o.open(t);
@@ -406,21 +408,22 @@ impl SacnOut {
     /// Rebind to this list; a target whose address, protocol and destination are unchanged keeps its socket and counters.
     pub fn set_targets(&mut self, list: Vec<SendTarget>) {
         let mut old: Vec<Out> = std::mem::take(&mut self.outs);
-        let mut next = Vec::new();
-        for t in list {
-            match old.iter().position(|o| o.t.id == t.id && o.t.ip == t.ip && o.t.protocol == t.protocol && o.t.dest == t.dest && o.t.serial == t.serial) {
-                Some(i) => {
-                    let mut o = old.remove(i);
-                    o.t.universes = t.universes.clone();
-                    o.t.priority = t.priority;
-                    next.push(o);
-                }
-                None => next.push(self.open(t)),
-            }
-        }
-        // A target that went away just stops (receivers apply their own timeout); its socket closes with it.
+        let kept: Vec<(SendTarget, Option<Out>)> = list.into_iter().map(|t| {
+            let i = old.iter().position(|o| o.t.id == t.id && o.t.ip == t.ip && o.t.protocol == t.protocol && o.t.dest == t.dest && o.t.serial == t.serial);
+            let o = i.map(|i| old.remove(i));
+            (t, o)
+        }).collect();
+        // A target that went away just stops (receivers apply their own timeout); its socket closes with it. Before the
+        // new ones open: a serial port opens once, and a new row or protocol may want the same one.
         drop(old);
-        self.outs = next;
+        self.outs = kept.into_iter().map(|(t, o)| match o {
+            Some(mut o) => {
+                o.t.universes = t.universes;
+                o.t.priority = t.priority;
+                o
+            }
+            None => self.open(t),
+        }).collect();
     }
 
     pub fn target_stats(&self) -> Vec<(String, TargetStats)> {
@@ -447,10 +450,13 @@ impl SacnOut {
     /// The session is over: the output worker takes the port back and sends the current frame at once.
     pub fn rdm_give(&mut self, id: &str, kind: usbdmx::Kind, port: &str, link: Box<dyn usbdmx::SerialLink>) {
         self.rdm_hold.remove(id);
+        let standby = self.offset();
         let Some(o) = self.outs.iter_mut().find(|o| o.t.id == id && o.t.serial.as_deref() == Some(port)) else { return };
         match UsbOut::from_link(port, kind, link) {
             Ok(u) => {
-                if let Some(f) = self.last.values().find_map(|fr| o.t.universes.as_ref().and_then(|s| s.iter().find_map(|u| fr.get(u)))) { u.push(f); }
+                // Killed or on standby the line stays dark, as it does for every other frame.
+                let live = !self.hold && !self.killed && standby == 0;
+                if let Some(f) = self.last.values().find_map(|fr| o.t.universes.as_ref().and_then(|s| s.iter().find_map(|u| fr.get(u)))).filter(|_| live) { u.push(f); }
                 o.usb = Some(u); o.st.ready = true; o.st.last_error = None;
             }
             Err(e) => { o.st.last_error = Some(e); }
@@ -659,6 +665,14 @@ impl SacnOut {
         // A USB widget keeps its last frame, so a stop that must drop the look blanks the line.
         for o in &self.outs { if let Some(u) = &o.usb { u.blackout(); } }
         for i in 0..self.outs.len() { self.terminate_one(i, show, true); }
+    }
+
+    /// KILL (`how`: "stop" or "terminate") or release (None). TERMINATE ends the streams once, also after a STOP.
+    pub fn set_kill(&mut self, how: Option<&str>, show: &Show) {
+        self.killed = how.is_some();
+        let end = how == Some("terminate");
+        if end && !self.terminated { self.terminate_all(show); }
+        self.terminated = end;
     }
 
     /// Stream terminated, three times (E1.31 6.2.6), so a backup takes over at once. Not after a KILL.

@@ -48,7 +48,8 @@ raw and separate from the look engine.
 - TIMELINE: GO starts it from the top; slots change at their recorded times (no loop).
 - RELEASE hands everything back to the look engine.
 While output is live the player replaces the engine's frame for the universes it holds. Only universes the show owns
-are sent; others are held in the player but never leave. Per machine: the peer does not follow, so do not use it on an
+are sent; others are held in the player but never leave. A space on SAFE keeps the engine's frame, and strobe slots stay
+with the engine unless the show allows strobe (recordings too). Per machine: the peer does not follow, so do not use it on an
 A/B pair expecting failover to carry it. Not a tracking list: each cue is a full frame.
 Migrating to the full app later means converting raw cues to looks through the patch (needs fixture mapping).
 

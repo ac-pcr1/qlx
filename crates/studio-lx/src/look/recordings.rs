@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use super::output::space_frames;
+use super::params::is_strobe;
 use super::resolve::{cm_tag, gm_level, FixState, SpaceRuntime, SpaceState};
 use super::show::{Show, Space};
 use crate::util::b64_decode;
@@ -244,6 +245,18 @@ fn dimmed(show: &Show, space: &Space) -> HashMap<u16, Vec<u8>> {
     }).collect()
 }
 
+/// The strobe and shutter slots (universe, index) raw levels may not touch: all of them, unless the show allows strobe.
+pub fn held_strobes(show: &Show, space: &Space) -> std::collections::HashSet<(u16, usize)> {
+    if show.output.strobe == "allow" {
+        return Default::default();
+    }
+    space.fixtures.iter().filter_map(|id| show.fixtures.get(id)).flat_map(|f| {
+        let slots: Vec<usize> = f.mode.slots.iter().filter(|s| is_strobe(&s.param)).flat_map(|s| [Some(s.ch), s.fine]).flatten().map(|c| c as usize).collect();
+        std::iter::once((f.universe, f.address)).chain(f.also.iter().copied())
+            .flat_map(move |(u, a)| slots.clone().into_iter().map(move |c| (u, a as usize + c - 2)))
+    }).collect()
+}
+
 /// Lay a space's recording over the engine's frames for it. BLACKOUT and WORK LIGHTS win; GM dims.
 pub fn play_over(show: &Show, library: &Library, space_id: &str, rt: &SpaceRuntime, frames: &mut HashMap<u16, Vec<u8>>, now: f64) {
     let Some(p) = &rt.play else { return };
@@ -252,24 +265,29 @@ pub fn play_over(show: &Show, library: &Library, space_id: &str, rt: &SpaceRunti
     }
     let (Some(def), Some(data), Some(space)) = (show.recordings.get(&p.id), library.get(&p.id), show.spaces.get(space_id)) else { return };
     let k = level(def, &data, p, now);
-    if k <= 0.0 {
+    // The one it replaced shows under it while it fades in, from the first frame, and not again in its fade out.
+    let prev = p.prev.as_ref().filter(|_| p.rel.is_none() && fade(now - p.at, def.fade_in) < 1.0);
+    if k <= 0.0 && prev.is_none() {
         return;
     }
     let gm = gm_level(rt, now) / 100.0;
     let mask = (gm < 1.0).then(|| dimmed(show, space));
+    let open = held_strobes(show, space);
     let draw = |frames: &mut HashMap<u16, Vec<u8>>, levels: Levels, k: f64| {
         for (u, rec) in levels {
             let Some(f) = frames.get_mut(&u) else { continue };
             for i in 0..f.len().min(512) {
+                if open.contains(&(u, i)) { continue; }
                 let dim = mask.as_ref().and_then(|m| m.get(&u)).map_or(false, |m| m[i] != 0);
                 let to = rec[i] as f64 * if dim { gm } else { 1.0 };
                 f[i] = (f[i] as f64 + (to - f[i] as f64) * k).round().clamp(0.0, 255.0) as u8;
             }
         }
     };
-    if let Some((id, at)) = p.prev.as_ref().filter(|_| k < 1.0 && p.rel.is_none()) {
+    if let Some((id, at)) = prev {
         if let (Some(d), Some(x)) = (show.recordings.get(id), library.get(id)) {
-            draw(frames, x.at(position(d, &x, *at, now)), 1.0);
+            // As far as it had faded in itself, or it would jump to full here.
+            draw(frames, x.at(position(d, &x, *at, now)), fade(now - at, d.fade_in));
         }
     }
     draw(frames, data.at(position(def, &data, p.at, now)), k);

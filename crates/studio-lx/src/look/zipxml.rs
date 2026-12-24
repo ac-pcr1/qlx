@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-const MAX_FILE: usize = 200 * 1024 * 1024;
+pub const MAX_FILE: usize = 200 * 1024 * 1024;
+/// Tags nested deeper than this are kept side by side, so a file of unclosed tags can't overflow the stack.
+const MAX_DEPTH: usize = 256;
 
 fn le16(b: &[u8], i: usize) -> Option<usize> { b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize) }
 fn le32(b: &[u8], i: usize) -> Option<usize> { b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize) }
@@ -121,6 +123,7 @@ fn attrs_of(body: &str) -> HashMap<String, String> {
 pub fn parse_xml(s: &str) -> Node {
     let mut stack: Vec<Node> = vec![Node { name: "#root".into(), ..Default::default() }];
     let mut i = 0;
+    let mut too_deep = 0usize;
     let close = |stack: &mut Vec<Node>| { let n = stack.pop().unwrap(); stack.last_mut().unwrap().children.push(n); };
     while i < s.len() {
         let Some(lt) = s[i..].find('<').map(|x| x + i) else { break };
@@ -133,11 +136,11 @@ pub fn parse_xml(s: &str) -> Node {
         let body = &s[lt + 1..gt];
         i = gt + 1;
         if body.starts_with('?') || body.starts_with('!') { continue; }
-        if body.starts_with('/') { if stack.len() > 1 { close(&mut stack); } continue; }
+        if body.starts_with('/') { if too_deep > 0 { too_deep -= 1; } else if stack.len() > 1 { close(&mut stack); } continue; }
         let name_len = body.find(|c: char| c.is_whitespace() || c == '/' || c == '>').unwrap_or(body.len());
         if name_len == 0 { continue; }
         let node = Node { name: body[..name_len].to_string(), attrs: attrs_of(&body[name_len..]), ..Default::default() };
-        if body.ends_with('/') { stack.last_mut().unwrap().children.push(node); } else { stack.push(node); }
+        if body.ends_with('/') || stack.len() > MAX_DEPTH { if !body.ends_with('/') { too_deep += 1; } stack.last_mut().unwrap().children.push(node); } else { stack.push(node); }
     }
     while stack.len() > 1 { close(&mut stack); }
     stack.pop().unwrap()

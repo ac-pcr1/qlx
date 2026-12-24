@@ -6,7 +6,7 @@ receiver of its own, kills and restarts a copy, and writes a pass/fail report. R
 ```
 cargo build --release -p qlx-soak -p studio-lx
 # one machine, two copies of the server (local test, a few minutes to hours)
-target/release/qlx-soak --bin=target/release/studio-lx --show=examples/sample-show.qlx.json --duration=8h --failover-every=30m
+target/release/qlx-soak --bin=target/release/studio-lx --show=test/fixtures/sample-show.qlx.json --duration=8h --failover-every=30m
 
 # two real machines already running as A and B (the soak PC sits on the lighting network)
 qlx-soak --attach=http://lx-a:8080,http://lx-b:8080 --show=KGO.qlx.json --iface=10.10.0.5 --duration=8h \
@@ -21,7 +21,7 @@ Exit code 0 = every check passed. Report: `soak-report.md` and `.json` (`--repor
 | Part | Detail |
 | --- | --- |
 | Pair | Spawn mode starts A and B (ports 18080, 18081; their own data folders under `--workdir`) and waits for one leader and one follower. Attach mode uses copies that already run. |
-| Inputs | Every `--input-every` (10 s), to both copies like the rig does: RossTalk (TCP, kept open), contact closure (UDP), OSC `/qlx/gm`, and a Stream Deck press (`/api/deck/press`) at the current leader. Alternates two looks. Defaults fit `examples/sample-show` (`GPI 1`/`GPI 2`, closure 1, space `interview`, looks `day`/`night`): set `--rosstalk-a/-b`, `--closure`, `--space`, `--look-a/-b` for another show. `--inputs=off` turns it off. |
+| Inputs | Every `--input-every` (10 s), to both copies like the rig does: RossTalk (TCP, kept open), contact closure (UDP), OSC `/qlx/gm`, and a Stream Deck press (`/api/deck/press`) at the current leader. Alternates two looks. Defaults fit `test/fixtures/sample-show.qlx.json` (`GPI 1`/`GPI 2`, closure 1, space `interview`, looks `day`/`night`): set `--rosstalk-a/-b`, `--closure`, `--space`, `--look-a/-b` for another show. `--inputs=off` turns it off. |
 | sACN receiver | Binds UDP 5568 itself (joins the multicast groups on `--iface`), parses E1.31 off the wire, and trusts nothing the sender says: per source and universe frame rate per second, sequence loss and reordering, priority, sync packets, longest gap, who is live and at what priority, and the merged level (priority, then HTP). |
 | Failover | Every `--failover-every` (30 m; 0 = never): pause inputs, find the leader, stop it (odd cycles: kill -9; even: SIGTERM, which sends stream terminated), time how long until the survivor leads (API) and until a source other than the old leader is on the wire at the show priority, compare the merged levels before and after (inputs are paused, so nothing may change), restart the stopped copy and wait for it to come back as follower, check the top priority did not fall. Failover windows are left out of the frame-rate check. |
 | Processes | Unexpected exits, failed or slow `/api/health` (limit 2 s), memory of spawned copies (Linux): fails when it grows by half and 50 MB. |

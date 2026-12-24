@@ -123,15 +123,20 @@ fn parse_addresses(s: &str) -> Vec<PA> {
             None => { let uu = ((a - 1.0) / 512.0).floor() + 1.0; b -= (uu - 1.0) * 512.0; a = ((a - 1.0) % 512.0) + 1.0; uu }
             Some(x) => x,
         };
+        if b - a >= 512.0 || a > 1.0e8 { out.push(PA::Bad(part.to_string())); continue; } // longer than a universe, or past the last one
         out.push(PA::Ok(Addr { universe: uu, address: a, footprint: b - a + 1.0 }));
         if part.contains('/') && part.split('/').next().map_or(false, dig) { last_u = Some(uu); }
     }
     out
 }
 
+/// The highest channel number Eos has.
+const MAX_CHANNEL: f64 = 99_999.0;
+
 /// "101>105 141" and effect-ordered "(923>924) (922 925)". Order kept.
 fn parse_chan_list(s: &str) -> Vec<f64> {
     let mut out: Vec<f64> = vec![];
+    let mut seen: HashSet<u64> = HashSet::new();
     let t = s.replace(['(', ')'], " ");
     let num_pat = |x: &str| { let mut it = x.splitn(2, '.'); let a = it.next().unwrap_or(""); let b = it.next(); dig(a) && b.map_or(true, dig) };
     for tok in t.split_whitespace() {
@@ -139,8 +144,10 @@ fn parse_chan_list(s: &str) -> Vec<f64> {
         if !num_pat(a) || b.map_or(false, |b| !num_pat(b)) { continue; }
         let a = nf(a);
         let b = b.map_or(a, nf);
+        if a > MAX_CHANNEL || b > MAX_CHANNEL { continue; }
         let mut c = a;
-        if b >= a { while c <= b { if !out.contains(&c) { out.push(c); } c += 1.0; } } else { while c >= b { if !out.contains(&c) { out.push(c); } c -= 1.0; } }
+        let mut add = |c: f64| if seen.insert(c.to_bits()) { out.push(c); };
+        if b >= a { while c <= b { add(c); c += 1.0; } } else { while c >= b { add(c); c -= 1.0; } }
     }
     out
 }

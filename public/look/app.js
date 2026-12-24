@@ -106,10 +106,11 @@
     if (!q) return page;
     return page.filter(s => s.toUpperCase().startsWith(q));
   };
-  // CLI name token: parser match uses norm() (strip non-alphanumerics). Multi-word display names
+  // CLI name token: the parser ignores punctuation and spaces (name_key), except a gap between two digits
+  // (Cam 1-2 is not Cam 12), which stays as a dash. Multi-word display names
   // like "Afternoon 2" / "Weekend Morning" must autofill as Afternoon2 / WeekendMorning — a bare
   // space splits tokens (TAKE LOOK Afternoon 2 → UNRECOGNIZED 2).
-  Q.cliName = name => String(name ?? '').replace(/[^a-zA-Z0-9]+/g, '');
+  Q.cliName = name => String(name ?? '').replace(/[^\p{L}\p{N}]+/gu, (_, at, s) => (/\d/.test(s[at - 1] || '') && /^[^\p{L}\p{N}]+\d/u.test(s.slice(at)) ? '-' : ''));
   // Panel prefs (SETUP > USER > PREFERENCES). USER is this browser (localStorage); the TABLET DEFAULT is the server's default for every
   // tablet (/api/settings, Setup PIN to change). A USER value wins; with none, the APP value applies.
   Q.appSettings = { cmdChips: true, chipPrefix: 40, popupOpacity: 100, wheelFine: false, cmdPanel: false, talentTimeout: 60, manualAfterAuto: true };
@@ -374,8 +375,11 @@
   };
   Q.call = async (method, path, body) => {
     const operator = Q.operator();
-    const r = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-qlx-mode': Q.mode,
-      ...(operator ? { 'x-qlx-operator': encodeURIComponent(operator) } : {}), ...(Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try {
+      r = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-qlx-mode': Q.mode,
+        ...(operator ? { 'x-qlx-operator': encodeURIComponent(operator) } : {}), ...(Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    } catch { return { ok: false, offline: true, message: 'NO LINK TO SERVER' }; } // an answer like any refusal, so every button says so
     const out = await r.json().catch(() => ({ ok: false, message: `HTTP ${r.status}` }));
     if (r.status === 403 && out.setup === false && Q.setupOk) Q.lock('SETUP LOCKED: UNLOCK AGAIN');
     return out;
@@ -535,6 +539,10 @@
     const next = String(id || '');
     if (!next || (Q.show && !Q.show.spaces.some(S => S.id === next))) return;
     const changed = Q.space !== next;
+    // An editor of something in this space (perSpace) can't follow to another one: ask first, as any page change does.
+    if (changed && Q.unsaved().some(g => g.perSpace)) {
+      return Q.resolveUnsaved().then(ok => { if (ok) return Q.setSpace(id, sync, announce); Q.syncBar({ space: Q.space }); Q.render(); });
+    }
     Q.space = next; store.set('qlx.space', next);
     const sel = $('#cmdspace');
     if (sel && !sel.hidden) {
@@ -748,6 +756,13 @@
   function remount() {
     if (Q.unsaved().length) { heldRemount = true; Q.render(); } else Q.render(true);
   }
+  // The show changed, here or on another station. The RUN and EDIT pages draw from the show on every render, so they are
+  // not taken down: a half-typed field, FIND and the focus stay (keys typed after losing it went to the command line).
+  // SETUP pages draw once, so they are drawn again.
+  function showChanged() {
+    if (!Q.show.spaces.some(S => S.id === Q.space) && Q.show.spaces.length) return void Q.setSpace(Q.show.spaces[0].id);
+    if (Q.mode === 'setup' || SIDE.includes(Q.page)) remount(); else Q.render();
+  }
   // opts: id (one guard per id; a redraw replaces it), label (named in the question), scope (the form's element),
   // bar (turns amber; gets the status text unless compact), save () => result with ok, discard? (drop a kept draft),
   // dirty? () => bool for an editor whose draft is not in its inputs (by default: any input, select or textarea in
@@ -758,13 +773,13 @@
   let lastDown = null;
   addEventListener('pointerdown', e => { lastDown = e.target; }, true);
   addEventListener('keydown', () => { lastDown = null; }, true);
-  Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null }) => {
+  Q.watchForm = ({ id, label, scope, bar = null, compact = false, save, discard = null, dirty = null, perSpace = false }) => {
     const status = bar && !compact ? h('span', { class: 'savestate m' }) : null;
     if (bar) bar.classList.add('guarded');
     if (status) bar.append(status);
     let base = dirty ? null : formState(scope), dropped = false;
     const g = {
-      id, label, scope, seen: false,
+      id, label, scope, perSpace, seen: false,
       dirty: () => !dropped && scope.isConnected && (dirty ? dirty() : formState(scope) !== base),
       paint: () => {
         const d = g.dirty();
@@ -915,13 +930,24 @@
     const i = typeof $ === 'function' ? $('#cmdline') : null;
     if (i && typeof document !== 'undefined' && document.activeElement === i) i.dispatchEvent(new Event('input'));
   }
+  // The engine sends state at least twice a second. A socket that stays open with nothing on it (network gone, engine
+  // hung) is a lost link: say so and connect again.
+  const SILENT_MS = 5000;
+  let heard = 0;
+  const lost = () => { Q.connected = false; resetLevels(); Q.render(); setTimeout(connect, 1500); };
+  setInterval(() => {
+    if (!Q.connected || performance.now() - heard < SILENT_MS) return;
+    ws.onmessage = ws.onclose = null; ws.close();
+    lost();
+  }, 1000);
   const connect = () => {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { Q.connected = true; sendLevelSubscription(); load(); };
+    ws.onopen = () => { Q.connected = true; heard = performance.now(); sendLevelSubscription(); load(true); };
     ws.onmessage = e => {
+      heard = performance.now();
       const m = JSON.parse(e.data);
-      if (m.type === 'state') { Q.state = m.state; Q.trackRuns(m.state); if (Q.show && m.state.showSeq !== Q.show.seq) load(); else Q.render(); }
-      else if (m.type === 'show') { setShow(m.show); Q.doc = null; remount(); }
+      if (m.type === 'state') { Q.state = m.state; Q.trackRuns(m.state); if (!Q.show || m.state.showSeq !== Q.show.seq) load(); else Q.render(); }
+      else if (m.type === 'show') { setShow(m.show); Q.doc = null; showChanged(); }
       else if (m.type === 'settings') {
         Q.appSettings = { ...Q.appSettings, ...m.settings };
         Q.applyCmdChipStyle(); document.dispatchEvent(new Event('qlx-cmdchips')); Q.render();
@@ -932,11 +958,11 @@
         if (Q.page === 'programmer') Q.pages.programmer?.onLevels?.();
       }
     };
-    ws.onclose = () => { Q.connected = false; resetLevels(); Q.render(); setTimeout(connect, 1500); };
+    ws.onclose = lost;
   };
   Q.refreshLook = async () => {
     const r = await Q.call('GET', '/api/look');
-    if (!r?.show) return { ok: false, message: r?.message || 'NO SHOW FROM ENGINE' };
+    if (!r?.show) return { ok: false, offline: r?.offline, message: r?.message || 'NO SHOW FROM ENGINE' };
     Q.loadAppSettings();
     setShow(r.show); Q.state = r.state; Q.version = r.version; Q.trackRuns(r.state);
     if (!Q.show.spaces.some(S => S.id === Q.space)) Q.space = Q.show.spaces[0]?.id;
@@ -944,23 +970,40 @@
     Q.doc = null;
     return { ok: true, ...r };
   };
-  async function load() {
+  let failed = false, loading = false, again = false;
+  async function load(rebuild = false) {
+    again ||= rebuild;
+    if (loading) return; // a state tick with a newer show asks again
+    loading = true;
+    const all = again || failed || !built; again = false;
+    try { await loadNow(all); } finally { loading = false; }
+  }
+  async function loadNow(rebuild) {
     try { Q.pageTable = (await import('/lib/cli/wasm.js')).cli; } catch { /* no numbers shown; names still jump */ }
     const r = await Q.refreshLook();
+    if (r.offline) return; // the socket's own reconnect loads again
     if (!r.ok) {
-      document.body.replaceChildren(h('div', { class: 'pad m' },
+      failed = true; built = false; setTimeout(load, 2000);
+      clearBody();
+      document.body.prepend(h('div', { class: 'pad m' },
         h('p', { class: 'bad' }, r.message || 'COULD NOT LOAD SHOW'),
         h('p', { class: 'dim' }, 'CHECK THAT THE LOOK SERVER IS RUNNING, THEN RELOAD.')));
       return;
     }
+    failed = false;
     Q.call('GET', '/api/about').then(a => { if (a.ok) { Q.about = a; Q.render(); } });
     await Q.account?.refresh?.(); // what this browser may do: the Setup PIN's key or an account's
-    if (Q.unsaved().length) { Q.syncBar(); remount(); }
+    if (!rebuild || Q.unsaved().length) { Q.syncBar(); showChanged(); }
     else { built = false; Q.syncBar(); Q.render(true); }
     if (Q.show.firstStart && !session.get('qlx.firstStartSeen')) { session.set('qlx.firstStartSeen', true); Q.demos(true); }
   }
   // The show document (setup pages and field forms); fetched when a page needs it, dropped on every show change.
-  Q.loadDoc = async () => (Q.doc ||= await Q.call('GET', '/api/show'));
+  Q.loadDoc = async () => {
+    if (Q.doc) return Q.doc;
+    const doc = await Q.call('GET', '/api/show');
+    if (doc.offline) throw new Error(doc.message); // never kept as the show
+    return (Q.doc = doc);
+  };
 
   // ---------- modes and setup ----------
   // RUN always opens on PLAYBACK, the default state; EDIT and SETTINGS reopen their last page.
@@ -1249,7 +1292,7 @@
   // STANDBY banner, pair, ON AIR, WORK, PROG, M, clock); it never shrinks. Right: DIAGNOSTICS, SAVE, VIEWER, VIEWS,
   // TOOLS, one size and style, text labels kept. As the bar narrows, the page tabs fold into VIEWS first, then the
   // right-hand buttons get smaller (data-fit=tight), then they fold into one MENU (data-fit=fold).
-  let built = false;
+  let built = false, builtMode = null;
   const modeLabel = { run: 'RUN', edit: 'EDIT', setup: 'SETTINGS' };
   const MODE_TITLE = { run: 'Run the show: PLAYBACK; commands go to MANUAL', edit: 'Build: looks, overlays, FX, groups, palettes; commands go to PROGRAMMER', setup: 'Settings: SHOW, SYSTEM (Setup PIN) and USER' };
   const FITS = ['full', 'tight', 'fold'];
@@ -1464,6 +1507,7 @@
     if (nav) navLayoutObs.observe(nav);
     queueNavLayout();
   };
+  const clearBody = () => { for (const el of [...document.body.childNodes]) if (el.tagName !== 'DIALOG') el.remove(); };
   function build() {
     document.title = `QLX · ${Q.show.name}`;
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
@@ -1471,7 +1515,13 @@
     document.body.classList.toggle('phone-edit', phoneEdit);
     // One slim bar shared by every page and mode, including phone: see the top bar note above.
     const { nav } = viewButtons();
-    document.body.replaceChildren(
+    // Dialogs stay: taken out of the page, an open one never answers whoever asked (BLACKOUT waited for ever) and a
+    // closed one (HELP) can't open again. On a reconnect the line being typed stays too; a mode change starts empty.
+    const typed = builtMode === Q.mode ? $('#cmdline')?.value : '', typing = !!typed && document.activeElement === $('#cmdline');
+    builtMode = Q.mode;
+    Q.menu.close?.();
+    clearBody();
+    document.body.prepend(
       h('div', { id: 'chrome', 'data-mode': Q.mode },
         h('div', { id: 'top', 'data-mode': Q.mode, 'data-fit': topFit },
           // Left: where you are.
@@ -1513,6 +1563,8 @@
       ...(Q.phone ? [] : [cmdBar()]),
       compactFeedback());
     built = true;
+    const line = $('#cmdline');
+    if (typed && line) { line.value = typed; line.dispatchEvent(new Event('input')); if (typing) line.focus(); }
     watchNavLayout();
   }
   // Output state bar (src/look/output-state.js): one full-width row under the chrome on every page and in FULL SCREEN.
@@ -1520,6 +1572,11 @@
   // priority this copy sent in its last frame, its universes, and who wins the rig on the wire. Tap: the OUTPUT panel (output.js).
   function renderStateBar() {
     const el = $('#statebar'), info = $('#sbinfo'), badge = $('#sbstate'); if (!el || !info || !badge) return;
+    if (!Q.connected) { // what is on the page is the last state heard, not what goes out now
+      el.dataset.state = 'off'; delete el.dataset.key; badge.textContent = 'NO LINK';
+      info.replaceChildren(h('span', { class: 'sb-reason' }, 'NO LINK TO SERVER · LAST KNOWN STATE BELOW')); info.title = badge.title = '';
+      return;
+    }
     const o = Q.state?.output;
     if (!o) { el.dataset.state = 'off'; delete el.dataset.key; info.replaceChildren(); badge.textContent = 'OUTPUT —'; return; }
     const host = u => (u ? ` ${u}` : '');
@@ -1561,7 +1618,8 @@
     const progFix = progSpaces.reduce((n, id) => n + (st[id].programmerFixtures ?? st[id].programmer), 0), live = progSpaces.some(id => st[id].onStage) && Q.state?.pair?.role !== 'syncing';
     const air = Object.entries(st).filter(([, s]) => s.onAir).map(([id]) => id.toUpperCase());
     const safe = Object.entries(st).filter(([, s]) => s.safe).map(([id]) => id.toUpperCase());
-    const sv = Q.state?.saved || {};
+    const sv = Q.state?.saved || {}, name = $('#showchip b');
+    if (name && Q.show && name.textContent !== Q.show.name.toUpperCase()) { name.textContent = Q.show.name.toUpperCase(); document.title = `QLX · ${Q.show.name}`; }
     const ver = $('#showver'), pend = $('#showpend');
     if (ver) ver.textContent = sv.ok === false ? 'NOT SAVED' : `v${sv.rev ?? 1}`;
     if (pend) pend.textContent = sv.ok !== false && sv.pending ? `+${sv.pending}` : '';
@@ -1622,10 +1680,23 @@
     for (const b of document.querySelectorAll('#scopesel button[data-g]')) b.classList.toggle('sel', b.dataset.g === scopeOf(Q.page));
     queueNavLayout();
   }
+  // Live state redraws twice a second. A control replaced between the press and the release gets no click, so nothing
+  // redraws while a button is held (3 s at most); the redraw comes right after the click.
+  const PRESS_HOLD_MS = 3000;
+  let pressed = null, pressTimer = null;
+  const endPress = () => { clearTimeout(pressTimer); const p = pressed; pressed = null; if (p?.due) Q.render(p.force); };
+  addEventListener('pointerdown', e => {
+    if (e.button > 0 || !e.target.closest?.('button, a, summary, label, .rowtap, [role=button]')) return;
+    clearTimeout(pressTimer); pressed = { due: false, force: false, ...pressed }; pressTimer = setTimeout(endPress, PRESS_HOLD_MS);
+  }, true);
+  addEventListener('pointerup', () => { if (pressed) { clearTimeout(pressTimer); pressTimer = setTimeout(endPress, 0); } }, true);
+  addEventListener('pointercancel', endPress, true);
+  addEventListener('blur', e => { if (e.target === window) endPress(); });
   let pending = false, force = false;
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
   function render(f) {
-    if (!Q.show) return;
+    if (!Q.show || failed) return;
+    if (pressed) { pressed.due = true; pressed.force ||= f; return; }
     if (!SIDE.includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
     const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
     if (!built || document.body.classList.contains('phone') !== Q.phone || document.body.classList.contains('phone-edit') !== phoneEdit) {
@@ -1654,7 +1725,8 @@
     }
     // A live-state tick must not rebuild a dropdown that is open under the pointer (it would snap shut). While a
     // select on the page has focus, only forced renders draw; picking an option lets go of focus (below).
-    else if (document.activeElement?.tagName === 'SELECT' && root.contains(document.activeElement)) { renderStat(); renderBar(); return; }
+    // Pages that never redraw their dropdowns on a tick (keepsSelects) go on: a list dismissed with no pick keeps focus.
+    else if (!pg.keepsSelects && document.activeElement?.tagName === 'SELECT' && root.contains(document.activeElement)) { renderStat(); renderBar(); return; }
     pg.render?.(root, Q);
     renderStat(); renderBar(); decorate();
   }

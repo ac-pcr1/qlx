@@ -134,9 +134,9 @@ function draw() {
       out.push(lbl(x + rr + px(3), z - rr, q.id));
     } else if (sh.kind === 'rect') {
       const [a, b] = [sh.a, sh.b], x = Math.min(a[0], b[0]), z = Math.min(a[1], b[1]), w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
-      const sx = N(q.spacing?.[0]) || 5 * U, sz = N(q.spacing?.[1]) || 5 * U, gl = [];
-      for (let xx = x; xx <= x + w + 1e-6; xx += sx) gl.push(`M${xx} ${z}V${z + h}`);
-      for (let zz = z; zz <= z + h + 1e-6; zz += sz) gl.push(`M${x} ${zz}H${x + w}`);
+      const sx = Math.abs(N(q.spacing?.[0]) || 5 * U), sz = Math.abs(N(q.spacing?.[1]) || 5 * U), gl = [];
+      for (let xx = x, n = 0; xx <= x + w + 1e-6 && n < 500; xx += sx, n++) gl.push(`M${xx} ${z}V${z + h}`);
+      for (let zz = z, n = 0; zz <= z + h + 1e-6 && n < 500; zz += sz, n++) gl.push(`M${x} ${zz}H${x + w}`);
       out.push(`<path d="${gl.join('')}" stroke="${col}" stroke-opacity=".6" vector-effect="non-scaling-stroke" fill="none"/>`);
       out.push(`<rect ${R(ref)} x="${x}" y="${z}" width="${w}" height="${h}" fill="none" stroke="${col}" stroke-width="2" pointer-events="stroke" vector-effect="non-scaling-stroke" style="cursor:move"/>`);
       out.push(`<rect x="${x}" y="${z}" width="${w}" height="${h}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" vector-effect="non-scaling-stroke" ${R(ref)}/>`);

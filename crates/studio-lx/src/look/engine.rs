@@ -14,7 +14,7 @@ use super::fx::{
 };
 use super::output::all_frames;
 use super::resolve::{
-    base_duration, base_state, gm_level, overlay_done, overlay_level, overlay_release_at, resolve,
+    apply_layer, base_duration, base_state, gm_level, overlay_done, overlay_level, overlay_release_at, resolve,
     resolve_space, BaseRec, GmRec, OverlayInst, ResolveOpts, Runtime, SpaceRuntime, SpaceState,
 };
 use super::show::{Overlay, Show};
@@ -147,6 +147,8 @@ pub struct LookEngine {
     pub talent_timeout_min: f64,
     /// The command being run came in over RossTalk or a closure.
     cur_auto: bool,
+    /// The clock at the last tick, to notice it being set back.
+    last_tick: f64,
 }
 
 /// One step of UNDO or REDO: the show document as it was, what the edit was called, and whether it was a Setup edit.
@@ -194,6 +196,7 @@ impl LookEngine {
             manual_after_auto: true,
             talent_timeout_min: 60.0,
             cur_auto: false,
+            last_tick: f64::NEG_INFINITY,
             setup: false,
             on_reset: None,
         }
@@ -263,7 +266,7 @@ impl LookEngine {
     /// When paired and not leading, the command goes to the leader (or is held for it) instead of running here.
     pub fn forward(&mut self, cmd: &Value, input: &str, by: &str) -> Option<ExecResult> {
         let hook = self.pair_hook.clone()?;
-        let mut env = json!({ "cmd": cmd, "input": input, "by": by, "setup": false });
+        let mut env = json!({ "cmd": cmd, "input": input, "by": by, "setup": self.setup });
         if let Some((key, n)) = self.wire.as_mut() {
             env["broadcast"] = json!(true);
             env["key"] = json!(format!("{key}#{n}"));
@@ -388,6 +391,12 @@ impl LookEngine {
 
     pub fn tick(&mut self, now: Option<f64>) -> bool {
         let now = now.unwrap_or_else(|| self.now());
+        // The machine's clock was set back (NTP, by hand): take the running times with it, or every fade that is over
+        // would be "not started yet" and the look before it would come back on stage.
+        if now < self.last_tick {
+            self.runtime.shift((now - self.last_tick).floor());
+        }
+        self.last_tick = now;
         let mut changed = false;
         let tmo = self.talent_timeout_min * 60000.0;
         // What this tick ends, as (space, message): each gets a log row, so a change nobody pressed can be explained.
@@ -587,6 +596,17 @@ impl LookEngine {
         base_state(&self.show, sp_, rt.base.as_ref(), now)
     }
 
+    /// Where a look change fades from: the base, with the talent trims and hand layers it clears, so they fade out with
+    /// the look instead of dropping at its first frame.
+    fn leaving(&self, space: &str, now: f64, manual: bool, programmer: bool) -> SpaceState {
+        let mut st = self.snapshot(space, now);
+        let Some(rt) = self.runtime.spaces.get(space) else { return st };
+        super::talent::apply_talent(&self.show, &self.show.spaces[space], &mut st, &rt.talent_assign);
+        if manual { apply_layer(&self.show, &mut st, &rt.manual, now); }
+        if programmer && !rt.on_air { apply_layer(&self.show, &mut st, &rt.programmer, now); }
+        st
+    }
+
     /// Execute a playback command (`op` in JSON).
     pub fn exec(&mut self, cmd: &Value) -> ExecResult {
         let at = self.now();
@@ -739,13 +759,13 @@ impl LookEngine {
         let Some(lk_) = self.show.looks.get(look_id).cloned() else {
             return fail(format!("NO LOOK {look_id}"));
         };
-        let snap = self.snapshot(&lk_.space, now);
         let clear_manual = self
             .show
             .spaces
             .get(&lk_.space)
             .map(|s| s.manual_on_take != "keep")
             .unwrap_or(true);
+        let snap = self.leaving(&lk_.space, now, clear_manual, false);
         // A look change releases overlays, stop-on-take effects and talent from the first frame of its fade. Re-taking the live look
         // releases everything, flagged or not.
         let retake = self.rt_ref(&lk_.space).and_then(|rt| rt.base.as_ref()).and_then(|b| b.look.as_deref()) == Some(look_id);
@@ -818,7 +838,7 @@ impl LookEngine {
     }
 
     fn release(&mut self, space: &str, now: f64, cut_fx: bool) {
-        let snap = self.snapshot(space, now);
+        let snap = self.leaving(space, now, true, true);
         let rel_overlays: Vec<(usize, f64)> = {
             let rt = self.runtime.spaces.get(space);
             let Some(rt) = rt else {
@@ -882,7 +902,7 @@ impl LookEngine {
         let fade_cmd = cmd.get("fade").and_then(|v| v.as_f64());
         let mut names = Vec::new();
         for s in spaces {
-            let snap = self.snapshot(&s, now);
+            let snap = self.leaving(&s, now, false, false);
             let to = self.runtime.spaces.get(&s).and_then(|rt| rt.prev.clone()).flatten();
             let back_fade = self
                 .show

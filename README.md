@@ -6,7 +6,7 @@ Rust-only successor to [`ac-pcr1/qlx-dev`](https://github.com/ac-pcr1/qlx-dev) (
 
 ## What it does
 
-- **Triggers in:** RossTalk (UDP 7788), contact closures / GPIO (UDP 7789), OSC (UDP 8000), HTTP. Stream Deck through Bitfocus Companion ([docs/STREAM-DECK.md](docs/STREAM-DECK.md)). Kiosk pages for fixed touch screens.
+- **Triggers in:** RossTalk (TCP 7788), contact closures / GPIO (UDP 7789), OSC (UDP 8000), HTTP. Stream Deck through Bitfocus Companion ([docs/STREAM-DECK.md](docs/STREAM-DECK.md)). Kiosk pages for fixed touch screens.
 - **Output:** sACN (E1.31) and Art-Net, one sender per network card, plus USB DMX (Enttec Pro / Open DMX, one universe per adapter), each ON / BACKUP / OFF (SETTINGS > SYSTEM > OUTPUTS). Unicast targets with `--unicast`. See [docs/DMX-OUTPUT.md](docs/DMX-OUTPUT.md).
 - **Looks:** layers (looks, overlays and hits, FX, programmer, manual, SAFE, grand master, blackout), timed takes, palettes, groups, talent positions, a small FX engine (wave, chase, random).
 - **Command line:** Eos-style, on every page. `TAB 43` jumps to a page, autocomplete on Tab and arrows. See [docs/CLI.md](docs/CLI.md).
@@ -18,14 +18,14 @@ Rust-only successor to [`ac-pcr1/qlx-dev`](https://github.com/ac-pcr1/qlx-dev) (
 
 ## Build, run, test
 
-Rust 1.75 or later.
+Rust 1.88 or later (the locked dependencies need it).
 
 ```
 cargo build --release -p studio-lx
 cargo test --workspace
 ```
 
-Run with a show file (required; the sample is `test/fixtures/sample-show.qlx.json`):
+Run with a show file (the sample is `test/fixtures/sample-show.qlx.json`):
 
 ```
 cargo run -p studio-lx -- --show=test/fixtures/sample-show.qlx.json
@@ -38,14 +38,20 @@ cargo run -p studio-lx -- --show=test/fixtures/sample-show.qlx.json
 
 | Flag | Meaning |
 |---|---|
-| `--show=FILE` | Show file. Required. State and log are written beside it |
+| `--show=FILE` | Show file. State and log are written beside it. Without it: `show.qlx.json` in `--data`, made empty the first time |
+| `--data=DIR` | Folder for that show (default `./shows`) |
+| `--seed=FILE` | First start with no show file: copy this one there |
+| `--library=DIR` | Shows folder for OPEN SHOW and SAVE AS |
 | `--port=8080`, `--host=0.0.0.0` | HTTP listener |
 | `--public=DIR` | Serve the panel from a folder instead of the embedded copy |
 | `--setup-pin=PIN`, `--setup-timeout=MIN` | PIN for SETTINGS changes, and how long an unlock lasts |
-| `--rosstalk=7788`, `--closures=7789`, `--osc=8000` | Input UDP ports. `0` turns one off |
+| `--recover-access=NAME` | Make NAME an Admin with a new password, print it, exit ([docs/ACCESS.md](docs/ACCESS.md)) |
+| `--https-port=8443`, `--no-https`, `--cert=FILE`, `--key=FILE`, `--tls-dir=DIR` | HTTPS listener, its own certificate, and the local CA folder (default `tls` beside the show) |
+| `--rosstalk=7788`, `--closures=7789`, `--osc=8000` | Input ports: RossTalk TCP, the others UDP. `0` turns one off |
 | `--node=A\|B`, `--peer=HOST[:PORT]`, `--pair-key=KEY` | Failover pair. Key can also come from `QLX_PAIR_KEY` |
 | `--state=FILE`, `--log=FILE`, `--no-log` | Where live state and the trigger log go |
 | `--no-sacn` | Don't send DMX (bench and tests) |
+| `--no-sacn-monitor`, `--no-tsl`, `--no-viewer` | Leave out the sACN receiver, TSL tally out, the 3D viewer |
 | `--unicast=IP[@universes],...`, `--iface=IP` | sACN unicast targets; bind multicast to one NIC |
 
 A stop (SIGTERM, Ctrl+C, Windows service Stop) sends sACN stream-terminated so the other copy takes over at once. If sACN can't open, the process exits 1.
@@ -58,6 +64,7 @@ docker run --rm -p 8080:8080 -v qlx-data:/data qlx
 ```
 
 Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. Extra flags go in `LX_ARGS`.
+`-e QLX_DEMO=1` is the public demo: a throwaway show, no output, no inputs; `/data` and the flags are ignored.
 
 ## Install
 
@@ -90,7 +97,7 @@ Show data, station configs, PINs, tokens and installer binaries are not in the r
 - [docs/OSC.md](docs/OSC.md): OSC addresses
 - [docs/KIOSK.md](docs/KIOSK.md): kiosk pages, keys, full-screen launch
 - [docs/DMX-OUTPUT.md](docs/DMX-OUTPUT.md): sACN, Art-Net and USB DMX output
-- [docs/design/rdm.md](docs/design/rdm.md): RDM design (not built)
+- [docs/design/rdm.md](docs/design/rdm.md): RDM on USB PRO (partly built, not tried on hardware)
 - [docs/FAILOVER.md](docs/FAILOVER.md): A/B pair, sACN priorities, Eos as backup, test procedure
 - [docs/ACCESS.md](docs/ACCESS.md): accounts, roles, authenticator codes, recovery
 - [docs/DESIGN.md](docs/DESIGN.md): design notes that still live in `qlx-dev`
@@ -98,17 +105,16 @@ Show data, station configs, PINs, tokens and installer binaries are not in the r
 
 ## Status
 
-Checked against the code on 2026-12-15. Version 0.8.0.
+Checked against the code on 2026-12-24. Version 0.8.0.
 
-**Working (tested in CI or against `qlx-dev` on the same show):** HTTPS (local CA on 8443, `/qlx-ca.crt`, `/sw.js`), TSL tally out, the hosted S3 store (`QLX_STORE`), parser and command bar (`/api/cmd`, `/api/parse|print|help`), look engine, layers, show edits with undo, kiosks, talent, sACN and Art-Net output (Art-Net against a loopback receiver), RossTalk / closures / OSC, A/B pair sync and handover, Stream Deck and Companion export, show open / save / history, Windows installer and CI.
+**Working (tested in CI or against `qlx-dev` on the same show):** HTTPS (local CA on 8443, `/qlx-ca.crt`, `/sw.js`), TSL tally out, the hosted S3 store (`QLX_STORE`), parser and command bar (`/api/cmd`, `/api/parse|print|help`), look engine, layers, show edits with undo, kiosks, talent, sACN and Art-Net output (Art-Net against a loopback receiver), RossTalk / closures / OSC, A/B pair sync and handover, TEST FAILOVER and SIMULATE FAILOVER, importers (Eos ASCII and CSV, MA2/MA3 XML, GDTF, MVR), Stream Deck and Companion export, show open / save / history, Windows installer and CI.
 
 **Not built yet:**
 
-- `TEST FAILOVER` and `SIMULATE FAILOVER` (the routes answer `NOT BUILT YET IN THIS COPY`).
-- Update check, and the Setup-PIN config edits that depend on it (check SETTINGS pages before relying on one).
-- RDM (design only: [docs/design/rdm.md](docs/design/rdm.md)) and OSC out (feedback).
+- An update check in the server. ABOUT > CHECK NOW asks GitHub from the browser.
+- RDM on Art-Net ([docs/design/rdm.md](docs/design/rdm.md)) and OSC out (feedback).
 - A `--kiosk` flag on the desktop shell (a browser in kiosk mode does the same, docs/KIOSK.md).
-- Importers (Eos, MA) and the old Director UI. They stay in `qlx-dev`.
+- The old Director UI. It stays in `qlx-dev`.
 - Not every `qlx-dev` route is ported. The panel shows an error for the ones that are missing; compare against `qlx-dev` before cutover.
 
 **Partly done:**
@@ -118,4 +124,4 @@ Checked against the code on 2026-12-15. Version 0.8.0.
 
 **Not tested on real hardware:** USB DMX output (Enttec Pro and Open DMX: framing and sender tested against a fake serial device only, docs/DMX-OUTPUT.md), Art-Net on a real node, `QLX.exe` window, the Windows service under the real service manager, the systemd unit, failover between two machines, Companion on a real deck, an Eos backup.
 
-Known flaky test: the two-copy pair test (`two_copies_pair_forward_hand_over_and_fail_over`) fails sometimes when tests run in parallel.
+The pair tests start two servers and can still time out on a badly overloaded machine; run them alone with `cargo test -p studio-lx two_copies`.

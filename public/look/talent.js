@@ -13,6 +13,9 @@
   };
   const trimClass = n => { const v = Number(n) || 0; return v < 0 ? 'neg' : v > 0 ? 'pos' : 'zero'; };
 
+  // What the page last drew. The state ticks twice a second: a page rebuilt with nothing new in it took FIND's focus
+  // (the next letters went to the command line) and the trim slider out of the hand (the trim was never saved).
+  let drawn = '', sliding = false;
   let filter = 'all', find = '', selected = null, menuId = null, openChip = null, chipFind = '';
 
   const people = () => Object.entries(Q.show?.talent || {}).filter(([id]) => !String(id).startsWith('_'));
@@ -27,13 +30,13 @@
 
   const filtered = () => {
     const q = find.trim().toLowerCase();
-    return people().filter(([, p]) => {
+    return people().filter(([id, p]) => {
       const tags = (p.tags || []).map(t => String(t).toLowerCase());
       if (filter === 'archived') { if (!p.archived) return false; }
       else if (p.archived) return false;
       else if (filter !== 'all' && !tags.includes(filter)) return false;
       if (!q) return true;
-      return up(p.name).toLowerCase().includes(q) || up(p.short).toLowerCase().includes(q) || String(selected).includes(q);
+      return up(p.name).toLowerCase().includes(q) || up(p.short).toLowerCase().includes(q) || id.toLowerCase().includes(q);
     });
   };
 
@@ -85,11 +88,7 @@
   };
 
   const liveLevel = id => {
-    const spaceLevels = Q.levels?.[Q.space] || {};
-    const lv = spaceLevels[id];
-    if (lv == null) return null;
-    if (typeof lv === 'number') return lv;
-    return lv.i ?? lv.intensity ?? lv.level ?? null;
+    return Q.levels?.[Q.space]?.i?.[spaceOf()?.fixtures.indexOf(id)] ?? null; // in the order of the space's fixtures
   };
 
   const deltaFor = (person, pos) => {
@@ -111,9 +110,13 @@
     return { title: `${up(pos.name)}${lookName ? ` · ${up(lookName)}` : ''} + ${up(person.name)}`, rows };
   };
 
+  // A press on the slider that changes nothing sends no change event.
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { if (sliding) setTimeout(() => { sliding = false; Q.render(); }, 0); }, true);
+
   Q.addPage('talent', {
     mount(root) {
       root.append(h('div', { class: 'talentpage', id: 'talentpage' }));
+      drawn = ''; sliding = false;
       if (!selected) {
         const first = filtered()[0]?.[0];
         selected = first || null;
@@ -122,8 +125,11 @@
     },
     leave() { menuId = null; openChip = null; },
     render() {
-      const box = $('#talentpage'); if (!box) return;
+      const box = $('#talentpage'); if (!box || sliding) return;
       Q.wantLevels?.([Q.space], false);
+      const want = JSON.stringify([Q.show.seq, Q.show.talent, Q.space, filter, find, selected, menuId, openChip, chipFind, assign(), recent(), Q.spaceState(Q.space).look, Q.levels?.[Q.space]?.i]);
+      if (want === drawn) return;
+      drawn = want;
       const list = filtered();
       if (selected && !people().some(([id]) => id === selected)) selected = list[0]?.[0] || null;
       const person = selected ? Q.show.talent?.[selected] : null;
@@ -172,7 +178,9 @@
           ...(list.length ? [] : [h('div', { class: 'dim m' }, 'NO MATCHES')])),
         h('button', { type: 'button', class: 'talnew', onclick: async () => {
           const name = await Q.prompt('New talent name'); if (!name) return;
-          const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `talent-${Date.now()}`;
+          const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'talent';
+          let id = base, n = 2;
+          while (Q.show.talent?.[id]) id = `${base}-${n++}`; // the id is only a key: a second Mike is another person
           const r = await savePerson(id, { name, tags: filter === 'all' || filter === 'archived' ? ['evening'] : [filter], trims: { key: 0, fill: 0, back: 0, side: 0 } });
           if (r.ok) { selected = id; Q.render(); }
         } }, '+ NEW TALENT'));
@@ -185,6 +193,7 @@
             h('span', { class: 'lab' }, up(role)),
             h('span', { class: `num ${trimClass(v)}` }, fmtTrim(v)),
             h('input', { type: 'range', min: -40, max: 40, value: v, 'aria-label': `${role} trim`,
+              onpointerdown: () => { sliding = true; },
               oninput: e => {
                 const next = { ...person, trims: { ...(person.trims || {}), [role]: Number(e.target.value) } };
                 Q.show.talent[selected] = next;
@@ -192,6 +201,7 @@
                 e.target.previousElementSibling.className = `num ${trimClass(e.target.value)}`;
               },
               onchange: async e => {
+                sliding = false;
                 await savePerson(selected, { ...person, trims: { ...(person.trims || {}), [role]: Number(e.target.value) } });
               } }));
         })),
@@ -207,10 +217,10 @@
         return h('div', { class: 'taltriggers' },
           h('div', { class: 'k' }, 'TRIGGERS'),
           h('div', { class: 'taltriggrid' },
-            h('span', { class: 'dim' }, 'RossTalk'), h('span', {}, `TALENT ${pos} ${who}`),
-            h('span', { class: 'dim' }, 'Companion'), h('span', {}, `/talent/${pos.toLowerCase()}/${who.toLowerCase()}`),
+            h('span', { class: 'dim' }, 'RossTalk'), h('span', {}, `CMD SPACE ${Q.space} TALENT ${pos} ${who}`),
+            h('span', { class: 'dim' }, 'OSC'), h('span', {}, `/qlx/cmd "${Q.space}" "TALENT ${pos} ${who}"`),
             h('span', { class: 'dim' }, 'Rundown'), h('span', {}, person.rundown || '—'),
-            h('span', { class: 'dim' }, 'Clear'), h('span', {}, `TALENT ${pos} NONE`)));
+            h('span', { class: 'dim' }, 'Clear'), h('span', {}, `CMD SPACE ${Q.space} TALENT ${pos} NONE`)));
       })() : null;
 
       const delta = person && primaryPos ? (() => {
@@ -257,7 +267,7 @@
               h('span', { class: 'who' }, who ? up(who.name) : '—'),
               h('span', { class: 'dim' }, '▾')),
             open ? h('div', { class: 'talpicker' },
-              h('input', { type: 'search', class: 'm', value: chipFind, placeholder: 'FIND', autofocus: true,
+              h('input', { type: 'search', class: 'm', value: chipFind, placeholder: 'FIND', 'aria-label': 'Find a person', autofocus: true,
                 oninput: e => { chipFind = e.target.value; Q.render(); } }),
               h('div', { class: 'k' }, `RECENT · ${up(pos.name)}`),
               ...(recent()[pos.id] || []).slice(0, 4).map(id => {
@@ -279,7 +289,10 @@
         }),
         ...(posList.length ? [] : [h('div', { class: 'dim m' }, 'NO TALENT POSITIONS ON THIS SPACE')]));
 
+      const f = document.activeElement, label = f && box.contains(f) ? f.getAttribute('aria-label') : null, caret = f?.selectionStart;
       box.replaceChildren(h('div', { class: 'talentlayout' }, roster, center, chips));
+      const again = label && box.querySelector(`input[aria-label="${label}"]`);
+      if (again) { again.focus({ preventScroll: true }); if (again.type === 'search' && caret != null) again.setSelectionRange(caret, caret); }
     },
   });
 })();

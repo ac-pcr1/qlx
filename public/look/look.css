@@ -373,7 +373,7 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .busitem .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 12px var(--mono)}
 .busitem.sel{border-color:var(--layer-color);background:color-mix(in srgb,var(--layer-color) 12%,transparent)}
 .busitem .live:empty{display:none}
-.bushead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:6px;border:1px solid transparent;border-radius:6px}
+.bushead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:6px;border:1px solid transparent;border-radius:6px;position:sticky;top:-10px;z-index:3;background:var(--p1)}
 .bushead b{font:700 16px var(--mono)}
 .bushead.unsaved{border-color:#f0b429}
 .busmsg{margin-bottom:10px;padding:8px;border:1px solid var(--bad,#ff5a5a);border-radius:6px;color:var(--bad,#ff5a5a);white-space:pre-wrap}
@@ -633,7 +633,7 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .glist .grp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .glist .grp i{font-style:normal;color:var(--mut);font-weight:400;text-align:right}
 .glist .grp.sel{background:#12263d;border-color:var(--sel)}
-.precord{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:sticky;top:-10px;z-index:3;background:var(--p1);margin:-10px -10px 10px;padding:10px;border-bottom:1px solid var(--ln)}
+.precord{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:sticky;bottom:-10px;z-index:3;background:var(--p1);margin:0 -10px;padding:10px;border-bottom:1px solid var(--ln)}
 .precord button{padding:7px 6px;font:600 11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pinprog{border:1px solid var(--next);border-radius:6px;padding:8px 10px;margin-bottom:10px;background:color-mix(in srgb,var(--next) 6%,transparent)}
 .pinprog.empty{border-color:var(--ln);background:none}
@@ -881,7 +881,8 @@ td.acts button.more:hover{color:var(--tx)}
 .rowmenu button{border:0;background:none;text-align:left;padding:9px 12px;font:600 11px var(--mono);letter-spacing:.06em;border-radius:5px}
 .rowmenu button:hover,.rowmenu button:focus-visible{background:#12263d;outline:0}
 .rowmenu button.danger{color:#ffb4ae}
-.lib{display:grid;grid-template-columns:clamp(245px,23vw,320px) minmax(0,1fr);gap:12px;align-items:start}
+.lib{display:grid;grid-template-columns:clamp(300px,28vw,380px) minmax(0,1fr);gap:12px;align-items:start}
+#liblist .take{min-width:0;padding:0 10px}
 .lib > *{min-width:0}
 .lib-strips{margin-bottom:8px}
 #liblist{max-height:min(65vh,680px);overflow:auto;scrollbar-gutter:stable}
@@ -891,6 +892,10 @@ td.acts button.more:hover{color:var(--tx)}
 .lib tr.sel td{background:#12263d}
 .lib .lib-item{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:44px;width:100%;padding:4px 0;text-align:left;background:none;border:0}
 .lib-item small{flex-basis:100%;overflow-wrap:anywhere}
+/* A long or unbroken name wraps; it must not push TAKE and the row menu out of the list. */
+.lib-item .rowname{min-width:0;overflow-wrap:anywhere}
+#gtab td{overflow-wrap:anywhere}
+.pdhead > div{min-width:0;overflow-wrap:anywhere}
 .lib-head,.lib-chrome,.lib-status,.lib-section-head,.lib-add,.lib-level,.lib-number,.lib-step{display:flex;align-items:center;gap:8px}
 .lib-head{flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--ln)}
 .lib-head > div:first-child{flex:1;min-width:160px;overflow-wrap:anywhere}
@@ -949,7 +954,7 @@ td.acts button.more:hover{color:var(--tx)}
 .lib-channel-detail td,.lib-channel-detail th{overflow-wrap:anywhere;text-align:left}
 .lib-level{gap:4px;white-space:nowrap}
 .lib-level input{width:7ch;font-weight:700}
-.lib-draft-actions,.lib-channel-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.lib-draft-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .lib-draft-actions > span{flex:1;min-width:9ch;color:var(--next);font-size:11px}
 .lib-draft-actions .on,.lib-review .on{background:var(--edited);border-color:var(--edited);color:var(--bg)}
 .lib-draft-status{height:2.4em;overflow:auto;margin:4px 0 0;font:11px/1.2 var(--mono)}
@@ -1121,6 +1126,9 @@ table.t tr.unsaved > td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
 .paldet .pdhead button.on{border-color:var(--live);color:var(--live)}
 .paldet .cpdock{max-height:none;width:100%}
 .pdhead{display:flex;align-items:center;gap:10px}
+.pdacts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.pdacts button{flex:1 1 auto;min-height:34px;font:700 11px var(--mono)}
+.paldet[hidden]{display:none}
 .pdhead b{font:700 13px var(--mono);letter-spacing:.04em}
 .psq.lg{width:44px;height:52px;border-radius:6px;flex:none;border:1px solid #0006}
 .pdhead .dim{font:600 12px var(--mono)}

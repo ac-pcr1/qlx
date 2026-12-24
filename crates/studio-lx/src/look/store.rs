@@ -164,6 +164,10 @@ fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::new_with_config(ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(timeout)).build())
 }
 fn body_bytes(r: ureq::http::Response<ureq::Body>) -> Vec<u8> { r.into_body().with_config().limit(u64::MAX).read_to_vec().unwrap_or_default() }
+/// The whole body, or an error when the answer was cut short or timed out.
+fn whole_body(r: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, StoreError> {
+    r.into_body().with_config().limit(u64::MAX).read_to_vec().map_err(|e| StoreError { code: "NetworkError".into(), message: format!("answer cut short: {e}"), status: None })
+}
 fn body_text(r: ureq::http::Response<ureq::Body>) -> String { String::from_utf8_lossy(&body_bytes(r)).to_string() }
 fn expiry(s: &str) -> f64 {
     time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).map(|t| t.unix_timestamp() as f64 * 1000.0).unwrap_or(f64::INFINITY)
@@ -359,7 +363,7 @@ impl S3Store {
         loop {
             let mut q = vec![("list-type", "2"), ("prefix", prefix)];
             if let Some(t) = &token { q.push(("continuation-token", t.as_str())); }
-            let x = body_text(self.request("GET", "", &q, b"", &[], false)?);
+            let x = String::from_utf8_lossy(&whole_body(self.request("GET", "", &q, b"", &[], false)?)?).to_string();
             let mut rest = x.as_str();
             while let Some(i) = rest.find("<Contents>") {
                 let Some(j) = rest[i..].find("</Contents>") else { break };
@@ -373,7 +377,7 @@ impl S3Store {
         }
         Ok(out)
     }
-    pub fn get(&self, key: &str) -> Result<Vec<u8>, StoreError> { Ok(body_bytes(self.request("GET", key, &[], b"", &[], false)?)) }
+    pub fn get(&self, key: &str) -> Result<Vec<u8>, StoreError> { whole_body(self.request("GET", key, &[], b"", &[], false)?) }
     pub fn put(&self, key: &str, body: &[u8]) -> Result<(), StoreError> {
         let ct = if key.ends_with(".json") { "application/json" } else { "application/octet-stream" };
         self.request("PUT", key, &[], body, &[("content-type", ct)], false).map(|r| { let _ = body_bytes(r); })
@@ -389,14 +393,15 @@ fn skip(rel: &str) -> bool {
     rel.ends_with(".tmp") || rel.split('/').any(|p| p == "tls" || p == ".locations") || matches!(rel.rsplit('/').next(), Some("locations.json" | super::sacn::CID_FILE))
 }
 
-fn walk(dir: &Path, rel: &str, out: &mut HashMap<String, (u64, f64)>) {
-    let Ok(rd) = std::fs::read_dir(dir.join(rel)) else { return };
+/// Every file under `dir`. Folders that could not be read go to `unread`: what is in them is unknown, not gone.
+fn walk(dir: &Path, rel: &str, out: &mut HashMap<String, (u64, f64)>, unread: &mut Vec<String>) {
+    let Ok(rd) = std::fs::read_dir(dir.join(rel)) else { unread.push(rel.to_string()); return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         let r = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         if skip(&r) { continue; }
         let Ok(ft) = e.file_type() else { continue };
-        if ft.is_dir() { walk(dir, &r, out); }
+        if ft.is_dir() { walk(dir, &r, out, unread); }
         else if ft.is_file() { if let Ok(m) = e.metadata() { out.insert(r, (m.len(), mtime_ms(&m))); } }
     }
 }
@@ -490,11 +495,15 @@ impl DirStore {
     pub fn stop(&self) { self.stop.store(true, Ordering::SeqCst); }
     fn pending_changes(&self) -> Vec<(bool, String, (u64, f64))> {
         let mut now = HashMap::new();
-        walk(&self.dir, "", &mut now);
+        let mut unread = vec![];
+        walk(&self.dir, "", &mut now, &mut unread);
+        // A folder that is gone or empty is a drive or share that dropped off, not a show deleted: a running copy always
+        // has its show file there.
+        let lost = |rel: &str| now.is_empty() || unread.iter().any(|d| d.is_empty() || rel.strip_prefix(d.as_str()).map_or(false, |r| r.starts_with('/')));
         let s = self.st.lock().unwrap();
         let mut ch: Vec<(bool, String, (u64, f64))> = vec![];
         for (rel, v) in &now { if s.index.get(rel) != Some(v) { ch.push((true, rel.clone(), *v)); } }
-        for rel in s.index.keys() { if !now.contains_key(rel) { ch.push((false, rel.clone(), (0, 0.0))); } }
+        for rel in s.index.keys() { if !now.contains_key(rel) && !lost(rel) { ch.push((false, rel.clone(), (0, 0.0))); } }
         ch.sort_by(|a, b| a.1.cmp(&b.1));
         ch
     }
@@ -638,7 +647,7 @@ mod tests {
     use std::net::TcpListener;
 
     #[derive(Default)]
-    struct Bucket { objects: BTreeMap<String, (Vec<u8>, f64)>, puts: usize, dels: usize, bad_auth: usize, fail_puts: bool }
+    struct Bucket { objects: BTreeMap<String, (Vec<u8>, f64)>, puts: usize, dels: usize, bad_auth: usize, fail_puts: bool, cut: bool }
 
     fn stub() -> (String, Arc<Mutex<Bucket>>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -687,7 +696,7 @@ mod tests {
                         _ => (400, "text/plain", vec![]),
                     };
                     let _ = write!(s, "HTTP/1.1 {code} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", out.len());
-                    let _ = s.write_all(&out);
+                    let _ = s.write_all(if g.cut { &out[..out.len() / 2] } else { &out });
                 });
             }
         });
@@ -738,6 +747,43 @@ mod tests {
         assert_eq!(s.status()["mode"], "sync");
         assert_eq!(s.status()["pending"], 0);
         assert_eq!(s.status()["bucket"], "bkt");
+    }
+
+    #[test]
+    fn a_data_folder_that_is_gone_or_empty_deletes_nothing_from_the_bucket() {
+        let (url, bucket) = stub();
+        let dir = tmpdir("gone");
+        std::fs::create_dir_all(dir.join("shows")).unwrap();
+        for f in ["show.qlx.json", "shows/a.qlx.json"] { std::fs::write(dir.join(f), "{}").unwrap(); }
+        let s = mk(&url, &dir);
+        assert!(s.restore());
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.len(), 2);
+        // The drive or share that holds the folder drops off, then comes back as an empty mount point.
+        let away = dir.with_extension("away");
+        let _ = std::fs::remove_dir_all(&away);
+        std::fs::rename(&dir, &away).unwrap();
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.len(), 2, "folder gone");
+        std::fs::create_dir_all(&dir).unwrap();
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.len(), 2, "folder empty");
+        std::fs::remove_dir(&dir).unwrap();
+        std::fs::rename(&away, &dir).unwrap();
+        std::fs::remove_file(dir.join("shows/a.qlx.json")).unwrap();
+        s.sync(true);
+        assert_eq!(bucket.lock().unwrap().objects.keys().collect::<Vec<_>>(), ["env1/kgo/show.qlx.json"], "a real delete still goes up");
+    }
+
+    #[test]
+    fn a_bucket_answer_cut_short_is_an_error_not_an_empty_show() {
+        let (url, bucket) = stub();
+        bucket.lock().unwrap().objects.insert("env1/kgo/show.qlx.json".into(), (b"{\"from\":\"bucket\"}".to_vec(), 1_700_000_000_000.0));
+        bucket.lock().unwrap().cut = true;
+        let s = mk(&url, &tmpdir("cut"));
+        let c = s.client.as_ref().unwrap();
+        assert!(c.get("env1/kgo/show.qlx.json").is_err());
+        assert!(c.list("env1/kgo/").is_err(), "not an empty bucket: that would upload a new empty show over the real one");
     }
 
     #[test]
