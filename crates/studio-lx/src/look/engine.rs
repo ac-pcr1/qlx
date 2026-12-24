@@ -390,11 +390,18 @@ impl LookEngine {
         let now = now.unwrap_or_else(|| self.now());
         let mut changed = false;
         let tmo = self.talent_timeout_min * 60000.0;
-        for rt in self.runtime.spaces.values_mut() {
+        // What this tick ends, as (space, message): each gets a log row, so a change nobody pressed can be explained.
+        let mut ended: Vec<(String, String)> = Vec::new();
+        let why = |released: bool| if released { "FADE OUT DONE" } else { "RAN OUT" };
+        for (sid, rt) in self.runtime.spaces.iter_mut() {
             if tmo > 0.0 {
                 for k in rt.talent_assign.keys() { rt.talent_at.entry(k.clone()).or_insert(now); }
                 let old: Vec<String> = rt.talent_at.iter().filter(|(_, at)| now - **at >= tmo).map(|(k, _)| k.clone()).collect();
-                for k in old { rt.talent_assign.shift_remove(&k); rt.talent_at.shift_remove(&k); changed = true; }
+                for k in old {
+                    if rt.talent_assign.shift_remove(&k).is_some() { ended.push((sid.clone(), format!("TALENT {} TIMED OUT", k.to_uppercase()))); }
+                    rt.talent_at.shift_remove(&k);
+                    changed = true;
+                }
             }
             for layer in [&mut rt.manual, &mut rt.programmer] {
                 let n = layer.len();
@@ -410,6 +417,7 @@ impl LookEngine {
                         .get(&i.overlay)
                         .map(|ov_| !overlay_done(ov_, i, now))
                         .unwrap_or(false)
+                        || { ended.push((sid.clone(), format!("OVERLAY {} {}", i.overlay.to_uppercase(), why(i.rel.is_some())))); false }
                 })
                 .cloned()
                 .collect();
@@ -422,13 +430,14 @@ impl LookEngine {
                 _ => true,
             });
             if over {
+                if let Some(p) = &rt.play { ended.push((sid.clone(), format!("RECORDING {} RAN OUT", p.id.to_uppercase()))); }
                 rt.play = None;
                 changed = true;
             }
             let keep_bus: Vec<_> = rt
                 .bus
                 .iter()
-                .filter(|i| !bus_done(self.show.effects.get(&i.recipe), i, now))
+                .filter(|i| !bus_done(self.show.effects.get(&i.recipe), i, now) || { ended.push((sid.clone(), format!("EFFECT {} {}", i.recipe.to_uppercase(), why(i.rel.is_some())))); false })
                 .cloned()
                 .collect();
             if keep_bus.len() != rt.bus.len() {
@@ -438,6 +447,9 @@ impl LookEngine {
         }
         if changed {
             self.runtime.seq += 1;
+        }
+        for (space, message) in ended {
+            self.log_push(json!({ "at": now, "input": "TIMER", "by": "timer", "space": space, "cmd": null, "ok": true, "message": message }));
         }
         changed
     }

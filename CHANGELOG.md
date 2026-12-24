@@ -28,6 +28,8 @@
 - FXGM now scales every effect, however it was started.
 - An effect stopped by a look change or RELEASE fades with the look, not over its own OUT time.
 - A counted colour punch fires again on a second key press. A trigger or kiosk key naming an old effect warns and does nothing.
+### Trigger log
+- **Trigger log shows timer endings:** when an effect, overlay or recording finishes, or a talent assignment times out, the log gets a row from `timer`.
 
 ### Changed
 - Panel no longer logs a 404 for `/api/demo` on a normal server (fixes the `wasm` browser check).
