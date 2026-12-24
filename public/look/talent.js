@@ -30,13 +30,13 @@
 
   const filtered = () => {
     const q = find.trim().toLowerCase();
-    return people().filter(([, p]) => {
+    return people().filter(([id, p]) => {
       const tags = (p.tags || []).map(t => String(t).toLowerCase());
       if (filter === 'archived') { if (!p.archived) return false; }
       else if (p.archived) return false;
       else if (filter !== 'all' && !tags.includes(filter)) return false;
       if (!q) return true;
-      return up(p.name).toLowerCase().includes(q) || up(p.short).toLowerCase().includes(q) || String(selected).includes(q);
+      return up(p.name).toLowerCase().includes(q) || up(p.short).toLowerCase().includes(q) || id.toLowerCase().includes(q);
     });
   };
 

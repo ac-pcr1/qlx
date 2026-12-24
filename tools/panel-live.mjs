@@ -194,6 +194,11 @@ test('talent: FIND keeps the keys', async T => {
   must($('.talfind input').value === 'mike' && !$('#cmdline').value, `FIND holds "${$('.talfind input').value}", the command line "${$('#cmdline').value}"`);
   must($$('.talrow').length === 1, 'FIND does not narrow the list');
 });
+test('talent: FIND matches names, not the open person', async T => {
+  await T.open('edit', 'talent');
+  await press(button('JANE', $('#tallist'))); fill($('.talfind input'), 'jane'); await sleep(200);
+  must($$('.talrow').length === 1, `jane finds ${$$('.talrow').map(r => r.innerText).join(' | ')}`);
+});
 test('talent: a trim drag is kept', async T => {
   await T.open('edit', 'talent');
   await press(button('MIKE', $('#tallist')));
