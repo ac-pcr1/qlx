@@ -73,6 +73,13 @@ async function run({ name, fn, opts }, port) {
 
 // ---------- RUN ----------
 const board = '.board[data-space="interview"] ';
+test('overlay: a second tap takes it out', async T => {
+  await T.open();
+  await press($(`${board}[data-run="ov:interview:bg-red"]`)); await sleep(900);
+  must((await T.state()).spaces.interview.overlays.length === 1, 'it did not go in');
+  await press($(`${board}[data-run="ov:interview:bg-red"]`)); await sleep(2000);
+  must((await T.state()).spaces.interview.overlays.length === 0, 'still in after the second tap');
+});
 
 
 // ---------- EDIT ----------
