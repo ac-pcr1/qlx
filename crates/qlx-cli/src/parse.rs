@@ -243,10 +243,10 @@ impl<'a> P<'a> {
             let Some(r) = self.next() else { return fail(format!("{k} NEEDS A NUMBER OR NAME")) };
             let kind = k.to_lowercase();
             let section = &show[sect(&kind)];
-            // A name may run on over several words (up to STAGE, REPLACE or LABEL) when recording.
+            // A name may run on over several words (plain words, up to STAGE, REPLACE, LABEL, PALETTE or ONLY) when recording.
             let mut r = r;
             if create && k != "FX" && !is_num(&r) {
-                while self.pw().map_or(false, |w| !matches!(w.as_str(), "STAGE" | "REPLACE" | "LABEL")) { r = format!("{r} {}", self.next().unwrap_or_default()); }
+                while self.pw().map_or(false, |w| !matches!(w.as_str(), "STAGE" | "REPLACE" | "LABEL" | "PALETTE" | "ONLY") && w.chars().next().map_or(false, |c| c.is_alphanumeric())) { r = format!("{r} {}", self.next().unwrap_or_default()); }
                 if find_library(section, &r, &self.space).is_none() && !is_id(&r) {
                     let slug = r.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect::<String>();
                     let slug = slug.split('-').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-");
