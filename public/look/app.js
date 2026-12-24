@@ -1250,7 +1250,7 @@
   // STANDBY banner, pair, ON AIR, WORK, PROG, M, clock); it never shrinks. Right: DIAGNOSTICS, SAVE, VIEWER, VIEWS,
   // TOOLS, one size and style, text labels kept. As the bar narrows, the page tabs fold into VIEWS first, then the
   // right-hand buttons get smaller (data-fit=tight), then they fold into one MENU (data-fit=fold).
-  let built = false;
+  let built = false, builtMode = null;
   const modeLabel = { run: 'RUN', edit: 'EDIT', setup: 'SETTINGS' };
   const MODE_TITLE = { run: 'Run the show: PLAYBACK; commands go to MANUAL', edit: 'Build: looks, overlays, FX, groups, palettes; commands go to PROGRAMMER', setup: 'Settings: SHOW, SYSTEM (Setup PIN) and USER' };
   const FITS = ['full', 'tight', 'fold'];
@@ -1472,7 +1472,13 @@
     document.body.classList.toggle('phone-edit', phoneEdit);
     // One slim bar shared by every page and mode, including phone: see the top bar note above.
     const { nav } = viewButtons();
-    document.body.replaceChildren(
+    // Dialogs stay: taken out of the page, an open one never answers whoever asked (BLACKOUT waited for ever) and a
+    // closed one (HELP) can't open again. On a reconnect the line being typed stays too; a mode change starts empty.
+    const typed = builtMode === Q.mode ? $('#cmdline')?.value : '', typing = !!typed && document.activeElement === $('#cmdline');
+    builtMode = Q.mode;
+    Q.menu.close?.();
+    for (const el of [...document.body.childNodes]) if (el.tagName !== 'DIALOG') el.remove();
+    document.body.prepend(
       h('div', { id: 'chrome', 'data-mode': Q.mode },
         h('div', { id: 'top', 'data-mode': Q.mode, 'data-fit': topFit },
           // Left: where you are.
@@ -1514,6 +1520,8 @@
       ...(Q.phone ? [] : [cmdBar()]),
       compactFeedback());
     built = true;
+    const line = $('#cmdline');
+    if (typed && line) { line.value = typed; line.dispatchEvent(new Event('input')); if (typing) line.focus(); }
     watchNavLayout();
   }
   // Output state bar (src/look/output-state.js): one full-width row under the chrome on every page and in FULL SCREEN.

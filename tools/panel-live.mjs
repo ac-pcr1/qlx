@@ -92,7 +92,34 @@ test('CLEAR PROGRAMMER chip: a press across a state tick lands', async T => {
   await press($('#stat .px'), 700); await sleep(500);
   must(!(await T.state()).spaces.interview.programmer, 'the press did nothing');
 });
+test('BLACKOUT: usable after the link drops with its question open', async T => {
+  await T.open();
+  await press($(`${board}.blackout`)); must(dialog(), 'no question');
+  await T.stop(); await T.start(); must(await until(() => QLX.connected), 'no reconnect'); await sleep(700);
+  if (!dialog()) { must(!$(`${board}.blackout`).disabled, 'the button is stuck disabled'); await press($(`${board}.blackout`)); }
+  await answer('CONFIRM'); await sleep(400);
+  must((await T.state()).spaces.interview.blackout, 'BLACKOUT cannot be used');
+});
+test('OUTPUT panel: opens again after the link drops with it open', async T => {
+  await T.open();
+  await press($('#sbstate')); await sleep(200); must($('dialog.outputpanel[open]'), 'did not open');
+  await T.stop(); await T.start(); must(await until(() => QLX.connected), 'no reconnect'); await sleep(700);
+  if (!$('dialog.outputpanel[open]')) await press($('#sbstate'));
+  must($('dialog.outputpanel[open]'), 'the OUTPUT panel does not open');
+});
+test('command line: a typed line survives a reconnect', async T => {
+  await T.open();
+  fill($('#cmdline'), 'TAKE LOOK NIGHT');
+  await T.stop(); await T.start(); must(await until(() => QLX.connected), 'no reconnect'); await sleep(700);
+  must($('#cmdline').value === 'TAKE LOOK NIGHT', 'the typed line is gone');
+});
 
+test('HELP opens again after a mode change', async T => {
+  await T.open();
+  QLX.help(); must($('dialog#help[open]'), 'did not open'); await press(button('CLOSE', $('#help'))); await sleep(50);
+  await QLX.setMode('edit'); await sleep(300);
+  QLX.help(); must($('dialog#help[open]'), 'does not open again');
+});
 
 // ---------- EDIT ----------
 
