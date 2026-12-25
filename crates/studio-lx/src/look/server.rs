@@ -100,6 +100,22 @@ pub(crate) struct Shared {
     persist: Arc<super::persist::Persist>,
 }
 
+/// A connection that has not finished its request after this long is dropped, and so is one that stops taking its
+/// answer. A tablet that sleeps or leaves Wi-Fi otherwise holds a thread for good. A panel's socket, once up, is not
+/// on the read clock.
+const IDLE_CONNECTION: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl Shared {
+    /// A panic in one request poisons the locks it held, and every later `lock().unwrap()` then panics too: the panel
+    /// stops answering while the output carries on. The data is used as it stands, as `relock` does for the output.
+    fn heal(&self) {
+        macro_rules! heal { ($($f:ident),+) => { $( if self.$f.is_poisoned() { self.$f.clear_poison(); super::faults::note(concat!("A fault left the ", stringify!($f), " lock broken; cleared")); } )+ } }
+        heal!(engine, doc, show_seq, warnings, settings, opens, sacn, fail_test, imports, parts, auto_loc, outputs, pair_cfg, backup_cfg,
+            backup_last, pair, pair_ignored, doc_tag, cli_view, handover_at, companion_n, deck_stale, dial_pos, bars);
+        if let Some(t) = &self.tsl { if t.is_poisoned() { t.clear_poison(); } }
+    }
+}
+
 /// What a request carries that the routes care about.
 #[derive(Clone, Default)]
 pub(crate) struct ReqCtx {
@@ -169,6 +185,8 @@ pub struct LookServerOpts {
     pub library: Option<PathBuf>,
     /// Public demo (`QLX_DEMO=1`): only the routes in `demo_mode` answer, and visitors are not recorded.
     pub demo: bool,
+    /// How long a connection may sit silent before its request is complete (None = `IDLE_CONNECTION`).
+    pub head_timeout: Option<std::time::Duration>,
 }
 
 impl LookServerOpts {
@@ -198,6 +216,7 @@ impl LookServerOpts {
             store: None,
             https: None,
             demo: false,
+            head_timeout: None,
         }
     }
 }
@@ -400,14 +419,22 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
     {
         let sh = sh.clone();
         let stop = Arc::clone(&stop);
+        let idle = opts.head_timeout.unwrap_or(IDLE_CONNECTION);
         thread::spawn(move || {
             for stream in listener_accept.incoming() {
                 if stop.load(std::sync::atomic::Ordering::SeqCst) { break; }
-                let Ok(mut stream) = stream else { continue };
+                // Out of handles or the like: wait rather than spin.
+                let Ok(mut stream) = stream else { thread::sleep(std::time::Duration::from_millis(100)); continue };
+                stream.set_read_timeout(Some(idle)).ok();
+                stream.set_write_timeout(Some(IDLE_CONNECTION)).ok();
                 let sh = sh.clone();
-                thread::spawn(move || {
+                // `thread::spawn` panics when the system refuses a thread, which would end this loop for good.
+                if let Err(e) = thread::Builder::new().spawn(move || {
                     let _ = handle_connection(&mut stream, &sh);
-                });
+                }) {
+                    super::faults::note(&format!("No thread for a new connection: {e}"));
+                    thread::sleep(std::time::Duration::from_millis(100));
+                }
             }
         });
     }
@@ -799,11 +826,11 @@ fn lock_watchdog(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         }
         let free = eng && doc;
         if free {
-            if stuck >= 3 { eprintln!("WATCHDOG: engine/show lock is free again"); }
+            if stuck >= 3 { super::faults::note("WATCHDOG: engine/show lock is free again"); }
             stuck = 0;
         } else {
             stuck += 1;
-            if stuck == 3 { eprintln!("WATCHDOG: engine or show lock held for over 6 s; requests will hang (a deadlock). Build {VERSION} ({COMMIT})"); }
+            if stuck == 3 { super::faults::note(&format!("WATCHDOG: engine or show lock held for over 6 s; requests will hang (a deadlock). Engine {} show {}. Build {VERSION} ({COMMIT})", if eng { "free" } else { "HELD" }, if doc { "free" } else { "HELD" })); }
         }
     }
 }
@@ -1001,7 +1028,7 @@ fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
 /// The 100 ms pump (Node `setInterval`): tick the engine, push state when it changes (and at least twice a second),
 /// push the show when its sequence changes, push levels to subscribers.
 fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
-    let (mut last_seq, mut last_show, mut last_state_at) = (u64::MAX, 0u64, 0f64);
+    let (mut last_seq, mut last_show, mut last_state_at) = (u64::MAX, 0u64, None::<std::time::Instant>);
     let mut last_log = sh.engine.lock().unwrap().log_total;
     let mut last_poll = std::time::Instant::now();
     let mut last_rdm = std::time::Instant::now();
@@ -1009,10 +1036,13 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
     let (mut last_watch, mut last_sacn) = (0u64, std::time::Instant::now());
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
         thread::sleep(std::time::Duration::from_millis(100));
-        let now = now_ms();
+        sh.heal();
+        // This thread is the only feed to the panels: a bug in one pass must not end it. The tick is caught on its
+        // own, so a tick that keeps failing still leaves the panels linked and showing the state.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { relock(&sh.engine).tick(None); }));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (seq, show_seq) = {
-            let mut e = relock(&sh.engine);
-            e.tick(None);
+            let e = relock(&sh.engine);
             (e.runtime.seq, *sh.show_seq.lock().unwrap())
         };
         if last_save.elapsed().as_millis() >= 500 {
@@ -1037,7 +1067,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         if sh.hub.is_empty() {
             last_seq = u64::MAX; // a client that connects later gets state straight away
             last_log = sh.engine.lock().unwrap().log_total;
-            continue;
+            return;
         }
         if show_seq != last_show {
             if last_show != 0 {
@@ -1047,9 +1077,10 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             }
             last_show = show_seq;
         }
-        if seq != last_seq || now - last_state_at >= 500.0 {
+        // Timed by the monotonic clock: a PC clock set back after sleep would otherwise hold the heartbeat back.
+        if seq != last_seq || last_state_at.map_or(true, |t| t.elapsed().as_millis() >= 500) {
             last_seq = seq;
-            last_state_at = now;
+            last_state_at = Some(std::time::Instant::now());
             let look = api_look(sh);
             sh.hub.broadcast_all(&json!({ "type": "state", "state": look["state"] }));
         }
@@ -1073,6 +1104,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             let msg = levels_message(&sh.engine, &sub, show_seq);
             sh.hub.send(id, &msg);
         }
+        }));
     }
 }
 
@@ -2182,7 +2214,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 None => json!({ "disabled": true }),
             };
             let mut o = json!({ "started": started, "version": VERSION, "commit": COMMIT, "now": now_ms(), "sacn": sacn, "tsl": tsl_health(sh, &eng, tally),
-                "clients": clients, "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
+                "clients": clients, "faults": super::faults::count(), "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
             if let Some(u) = &sh.unicast_text { o["unicast"] = json!(u); }
             if let Some(st) = &sh.store { o["store"] = st.status(); }
             for (k, v) in sh.inputs.health.lock().unwrap().iter() { o[k] = v.clone(); }

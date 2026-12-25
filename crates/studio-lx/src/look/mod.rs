@@ -25,6 +25,7 @@ pub mod bar;
 pub mod edit;
 pub mod live;
 pub mod server;
+pub mod faults;
 pub mod triggers;
 pub mod osc;
 pub mod library_numbers;
