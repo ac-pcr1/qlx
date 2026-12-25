@@ -66,6 +66,8 @@ fn valid_pin(p: &str) -> bool {
 pub struct Access {
     file: PathBuf,
     fixed_pin: Option<String>,
+    /// The public demo: every caller has SETUP and there is no PIN to ask for. The demo's route list is the limit.
+    open: bool,
     timeout_ms: f64,
     data: Mutex<Option<Value>>,
     sessions: Mutex<HashMap<String, Sess>>,
@@ -90,6 +92,7 @@ impl Access {
         Access {
             file,
             fixed_pin: fixed_pin.filter(|p| !p.is_empty()),
+            open: false,
             timeout_ms: timeout_min.max(1.0) * 60_000.0,
             data: Mutex::new(data),
             sessions: Mutex::new(HashMap::new()),
@@ -97,6 +100,16 @@ impl Access {
             totp_used: Mutex::new(HashMap::new()),
             totp_pending: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// No PIN (`QLX_DEMO=1` only).
+    pub fn open_to_all(mut self, on: bool) -> Access {
+        self.open = on;
+        self
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 
     pub fn pin_set(&self) -> bool {
@@ -117,6 +130,7 @@ impl Access {
     /// disabled. `touch` pushes the idle timeout out. A role change or a disabled account takes effect on the next
     /// request, because the role is read from the account each time.
     pub fn session(&self, token: Option<&str>, touch: bool) -> Option<(Role, Option<String>)> {
+        if self.open { return Some((Role::Admin, None)); }
         let t = token?;
         let mut s = self.sessions.lock().unwrap();
         let now = now_ms();
@@ -192,6 +206,7 @@ impl Access {
         let setup = self.is_setup(token, false);
         let mut out = json!({ "setup": setup, "pinSet": self.pin_set() });
         if setup && self.override_set() { out["override"] = json!(true); } // only SETUP is told there is one
+        if self.open { out["open"] = json!(true); }
         out
     }
 
@@ -231,6 +246,8 @@ impl Access {
     }
 
     pub fn unlock(&self, pin: &Value, addr: &str) -> Value {
+        // an older page may still ask: say yes, and never make a PIN out of what was typed
+        if self.open { return json!({ "ok": true, "key": "demo", "message": "NO PIN IN THE DEMO" }); }
         let now = now_ms();
         let mut bad = self.bad_pins.lock().unwrap();
         let tries: Vec<f64> = bad.get(addr).map(|v| v.iter().copied().filter(|t| now - t < 60_000.0).collect()).unwrap_or_default();
@@ -270,6 +287,21 @@ impl Access {
         self.sessions.lock().unwrap().insert(key.clone(), Sess { exp: now + self.timeout_ms, user: None });
         if by_override { return json!({ "ok": true, "key": key, "override": true, "message": "SETUP UNLOCKED WITH THE OVERRIDE PIN" }); }
         json!({ "ok": true, "key": key, "message": "SETUP UNLOCKED" })
+    }
+
+    /// Change the Setup PIN: needs the current PIN. A `--setup-pin` start option can't be changed here.
+    pub fn pin_change(&self, old: &str, new: &str) -> Value {
+        let bad = |m: &str| json!({ "ok": false, "message": m });
+        if self.fixed_pin.is_some() { return bad("PIN SET BY START OPTION"); }
+        if !self.take_try(&["pin"]) { return bad("TOO MANY TRIES, WAIT A MINUTE"); }
+        if !self.pin_ok(old) { return bad("WRONG PIN"); }
+        self.good_try(&["pin"]);
+        if !(4..=12).contains(&new.chars().count()) || new.chars().any(|c| c.is_whitespace()) { return bad("NEW PIN: 4 TO 12 CHARACTERS"); }
+        let (salt, hash) = Self::hash_pw(new);
+        match self.save_with(|v| { v["salt"] = json!(salt); v["iter"] = json!(PIN_ITER); v["hash"] = json!(hash); Ok(json!(true)) }) {
+            Ok(_) => json!({ "ok": true, "message": "PIN CHANGED" }),
+            Err(m) => bad(&m),
+        }
     }
 
     pub fn lock(&self, token: Option<&str>) -> Value {

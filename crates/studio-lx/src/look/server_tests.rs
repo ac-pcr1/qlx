@@ -1773,3 +1773,101 @@ fn the_override_pin_keeps_the_try_limit_and_needs_admin() {
     assert_eq!(set("999999", eng["key"].as_str().unwrap())["ok"], false);
     s.close();
 }
+
+// ---- left running for days: nothing may stop answering until a restart ----
+
+/// A panic while the show document is held (any request can hit one) used to end the feed to every panel and fail
+/// every later request, while the sACN output carried on. Only a restart brought the panel back.
+#[test]
+fn a_fault_under_a_lock_does_not_end_the_panel_feed() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let mut ws = Ws::open(s.port);
+    ws.until("state");
+    let doc = s.doc.clone();
+    let _ = std::thread::spawn(move || {
+        let _held = doc.lock().unwrap();
+        panic!("test: a fault while the show document is held");
+    })
+    .join();
+    std::thread::sleep(Duration::from_millis(400));
+    ws.0.set_nonblocking(true).unwrap();
+    let mut tmp = [0u8; 65536];
+    while matches!(ws.0.read(&mut tmp), Ok(n) if n > 0) {}
+    ws.0.set_nonblocking(false).unwrap();
+    ws.1.clear();
+    std::thread::sleep(Duration::from_millis(1500));
+    let mut got = 0;
+    let t = Instant::now();
+    while got == 0 && t.elapsed() < Duration::from_secs(2) {
+        ws.fill();
+        got = ws.1.len();
+    }
+    assert!(got > 0, "no state reached the panel after the fault");
+    let (status, _, _) = http(s.port, "GET /api/look HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert_eq!(status, 200);
+    s.close();
+}
+
+/// A tablet that sleeps or drops off Wi-Fi leaves connections that never speak again; each held a thread for as long
+/// as the server ran.
+#[test]
+fn a_connection_that_never_finishes_its_request_is_closed() {
+    let show = sample_copy();
+    let mut o = LookServerOpts::for_tests(&show);
+    o.head_timeout = Some(Duration::from_millis(600));
+    let s = start_look_server(o).expect("start");
+    for half in [&b""[..], b"GET /api/look HTTP/1.1\r\nHost: x"] {
+        let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+        c.write_all(half).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+        let mut b = [0u8; 16];
+        assert!(matches!(c.read(&mut b), Ok(0)), "the server kept a silent connection open ({} bytes sent)", half.len());
+    }
+    // A panel's socket is not on that clock.
+    let mut ws = Ws::open(s.port);
+    ws.until("state");
+    std::thread::sleep(Duration::from_millis(1500));
+    ws.1.clear();
+    ws.send(&json!({ "type": "show" }));
+    ws.until("show");
+    s.close();
+}
+
+// ---- the public demo: no PIN at all ----
+
+#[test]
+fn the_demo_asks_for_no_pin_and_still_opens_only_its_own_routes() {
+    let show = sample_copy();
+    let mut o = LookServerOpts::for_tests(&show);
+    o.demo = true;
+    let s = start_look_server(o).expect("start");
+    for who in ["/api/setup/whoami", "/api/auth/whoami"] {
+        let w = s.request("GET", who, None).1;
+        assert_eq!((w["setup"].as_bool(), w["open"].as_bool(), w["pinSet"].as_bool()), (Some(true), Some(true), Some(false)), "{who} {w}");
+    }
+    // SETUP-only writes work with no key
+    let r = s.request("POST", "/api/settings", Some(json!({ "set": { "chipPrefix": 60 } }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    let r = s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "config", "section": "show", "key": "name", "value": "Visitor" } }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    // an unlock or a lock left over from an older page is harmless, and no PIN is ever made
+    assert_eq!(s.request("POST", "/api/setup/unlock", Some(json!({ "pin": "9999" }))).1["ok"], true);
+    assert_eq!(s.request("POST", "/api/setup/lock", None).1["ok"], true);
+    assert_eq!(s.request("GET", "/api/setup/whoami", None).1["setup"], true);
+    assert!(!show.with_file_name("show.access.json").exists());
+    // nothing else opens up
+    for p in ["/api/setup/pin", "/api/setup/override", "/api/paths", "/api/outputs", "/api/backup", "/api/show/open", "/api/auth/user", "/api/pair", "/api/viewer/model"] {
+        assert_eq!(s.request("POST", p, Some(json!({}))).0, 403, "{p}");
+    }
+    s.close();
+
+    // and a normal engine is as locked as before
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let w = s.request("GET", "/api/setup/whoami", None).1;
+    assert_eq!(w["setup"], false, "{w}");
+    assert!(w.get("open").is_none());
+    assert_eq!(s.request("POST", "/api/settings", Some(json!({ "set": { "chipPrefix": 60 } }))).0, 403);
+    s.close();
+}

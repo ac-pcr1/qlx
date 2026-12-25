@@ -270,11 +270,18 @@
       serverPanel(),
       Q.account.admin(),
       h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'SETUP PIN'),
-        kv([['PIN', machine.who?.pinSet ? 'SET' : 'NOT SET'], ['OVERRIDE PIN', machine.who?.override ? 'SET' : 'NOT SET'], ['THIS BROWSER', Q.setupOk ? 'UNLOCKED' : 'LOCKED'], ['GUARDS', 'SHOW AND SYSTEM PAGES, TABLET DEFAULTS, SHOW FILE']]),
+        kv([['PIN', machine.who?.open ? 'NONE IN THE DEMO' : machine.who?.pinSet ? 'SET' : 'NOT SET'], ['OVERRIDE PIN', machine.who?.open ? '' : machine.who?.override ? 'SET' : 'NOT SET'], ['THIS BROWSER', Q.setupOk ? 'UNLOCKED' : 'LOCKED'], ['GUARDS', 'SHOW AND SYSTEM PAGES, TABLET DEFAULTS, SHOW FILE']]),
         h('div', { class: 'row', style: { marginTop: '10px', gap: '8px', flexWrap: 'wrap' } },
+          Q.setupOk && machine.who?.pinSet ? h('button', { onclick: async () => {
+            const old = await Q.prompt('CURRENT PIN:'); if (old == null) return;
+            const next = await Q.prompt('NEW PIN (4 TO 12):'); if (next == null) return;
+            const r = await Q.call('POST', '/api/setup/pin', { old, new: next });
+            Q.feedback(`SETUP PIN · ${r.ok ? 'CHANGED' : 'NOT CHANGED'}`, !r.ok);
+            Q.toast(r.message || (r.ok ? 'PIN CHANGED' : 'NOT DONE'), !r.ok);
+          } },'CHANGE PIN…') : null,
           Q.setupOk && machine.who?.pinSet ? h('button', { title: 'A second way into SETUP if the Setup PIN is lost', onclick: () => overridePin(false) }, machine.who?.override ? 'CHANGE OVERRIDE PIN…' : 'SET OVERRIDE PIN…') : null,
           Q.setupOk && machine.who?.override ? h('button', { onclick: () => overridePin(true) }, 'REMOVE OVERRIDE PIN') : null,
-          Q.setupOk ? h('button', { onclick: () => Q.lock() }, 'LOCK') : null)),
+          Q.setupOk && !machine.who?.open ? h('button', { onclick: () => Q.lock() }, 'LOCK') : null)),
       h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'NETWORK'),
         kv([['HOST', a.host], ['HTTP', p.http], ['HTTPS', on(p.https)], ['ROSSTALK TCP', on(p.rosstalk)], ['CLOSURES UDP', on(p.closures)], ['OSC UDP', on(p.osc)], ['sACN', a.sacn ? 'ON' : 'OFF'], ['TSL', a.tsl ? 'ON' : 'OFF']]),
         h('p', { class: 'dim m' }, 'Listen address and ports: start options (--host, --port, --https-port). Output adapters: OUTPUTS.'),
