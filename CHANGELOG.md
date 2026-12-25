@@ -10,6 +10,11 @@
 - Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
 - The desktop app's first start offers them (or an empty show) instead of loading the sample show.
 
+### Show files
+- **RESTORE PART** (SHOW page): bring chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks, spaces, fixture types) from a HISTORY copy, a BACKUP or a show file into the live show. MERGE or REPLACE; same id, different content: SOURCE WINS, LIVE WINS or RENAME; what restored items need comes with them. Preview first; one UNDO step; a copy goes to HISTORY. Never removes what is up; asks again when light would move.
+- **EXPORT PART**: save chosen parts, with what they need, as a show file of their own.
+- Command line: `RESTORE <PART> FROM HISTORY|BACKUP|FILE`, `APPLY`, `CANCEL`, `EXPORT PART` (`docs/design/part-restore.md`).
+
 ### EDIT layout (design pass)
 - PROGRAMMER: GROUPS under the channel grid; the side column runs values, IN PROGRAMMER, RECORD/UPDATE. One CLEAR PROG.
 - PALETTES: PREVIEW TO STAGE, UPDATE, LABEL and DELETE are on the palette's detail panel.

@@ -1904,6 +1904,7 @@
           h('td', { class: 'acts' }, Q.more(x.file, [
             { label: 'DOWNLOAD COPY', run: () => { location.href = `/api/show/copy?file=${encodeURIComponent(x.file)}`; } },
             { label: 'COPY PATH', run: async () => { try { await navigator.clipboard.writeText(x.path || x.file); Q.toast('PATH COPIED'); } catch { Q.toast(x.path || x.file); } } },
+            { label: 'PART…', run: () => Q.part.from('history', x.file) },
             { label: x.named ? 'OPEN THIS VERSION…' : 'RESTORE…', danger: true, run: async () => {
               const of = x.show ? ` (${String(x.show).toUpperCase()})` : '';
               if (!await Q.confirm(x.named ? `Open version ${String(x.why).toUpperCase()}${of} as the show? Current show saved to HISTORY.` : `Restore the show from ${x.file}${of}? Current show saved to HISTORY.`, x.named ? 'OPEN' : 'RESTORE', true)) return;
@@ -1961,7 +1962,8 @@
           h('p', { class: 'dim m' }, 'QLX SHOW FILE (.QLX.JSON) TO THIS COMPUTER: FILE DIALOG IN THE APP, DOWNLOAD IN A BROWSER WITHOUT ONE. THE STATION SHOW IS UNCHANGED.'),
           h('p', { class: 'dim m' }, 'EOS / GRANDMA FORMATS: NOT AVAILABLE.'),
           h('div', { class: 'row iopick' },
-            h('button', { class: 'act', title: 'Download a copy of the live show', onclick: () => { d.close(); Q.files.save({ what: 'EXPORT SHOW', copied: true, name: 'show.qlx.json', url: `/api/show/export${sv.savedAs ? `?name=${encodeURIComponent(sv.savedAs)}` : ''}` }); } }, 'QLX SHOW FILE'))),
+            h('button', { class: 'act', title: 'Download a copy of the live show', onclick: () => { d.close(); Q.files.save({ what: 'EXPORT SHOW', copied: true, name: 'show.qlx.json', url: `/api/show/export${sv.savedAs ? `?name=${encodeURIComponent(sv.savedAs)}` : ''}` }); } }, 'QLX SHOW FILE'),
+            h('button', { class: 'act', title: 'Chosen parts of the live show, for RESTORE PART', onclick: () => { d.close(); Q.part.exportDialog(); } }, 'PART…'))),
         h('menu', {}, h('button', { type: 'button', onclick: () => d.close() }, 'CLOSE')));
       d.onclose = () => d.remove(); document.body.append(d); d.showModal();
     };
@@ -2021,7 +2023,7 @@
       }), panel, chooser, openChooser));
       return savedLine(true);
     }
-    root.replaceChildren(h('div', { class: 'pad showpage' }, showFile, firstRun, history, Q.backupsPanel?.()));
+    root.replaceChildren(h('div', { class: 'pad showpage' }, showFile, firstRun, Q.partPanel?.(), history, Q.backupsPanel?.()));
     savedLine(true);
   });
   // Show bar state, from the live state. AUTOSAVE: every change is in the show file (and the network store) as made.
