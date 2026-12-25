@@ -1,0 +1,985 @@
+{
+  "qlxRoom": 1,
+  "name": "Demo studio",
+  "units": "ft",
+  "spaces": [
+    {
+      "id": "studio-a",
+      "name": "Studio A",
+      "width": 60,
+      "depth": 44,
+      "height": 24,
+      "gridHeight": 16,
+      "walls": {
+        "sides": [
+          "back",
+          "left",
+          "right"
+        ]
+      },
+      "cyc": {
+        "side": "back",
+        "width": 48,
+        "height": 14,
+        "at": -20,
+        "cove": 2
+      },
+      "positions": [
+        {
+          "id": "P1",
+          "type": "pipe",
+          "axis": "x",
+          "at": -18
+        },
+        {
+          "id": "P2",
+          "type": "pipe",
+          "axis": "x",
+          "at": -12
+        },
+        {
+          "id": "P3",
+          "type": "pipe",
+          "axis": "x",
+          "at": -3
+        },
+        {
+          "id": "P4",
+          "type": "pipe",
+          "axis": "x",
+          "at": 9
+        }
+      ],
+      "areas": [
+        {
+          "id": "desk",
+          "name": "Desk",
+          "x": 8,
+          "z": -2
+        },
+        {
+          "id": "couch",
+          "name": "Couch",
+          "x": -14,
+          "z": 0
+        },
+        {
+          "id": "weather",
+          "name": "Weather",
+          "x": 20,
+          "z": -14
+        }
+      ],
+      "set": [
+        {
+          "name": "Anchor desk",
+          "type": "desk",
+          "x": 8,
+          "z": -2,
+          "w": 12,
+          "d": 3,
+          "h": 3
+        },
+        {
+          "name": "Riser",
+          "type": "riser",
+          "x": 8,
+          "z": -4,
+          "w": 18,
+          "d": 10,
+          "h": 0.67
+        },
+        {
+          "name": "Couch riser",
+          "type": "riser",
+          "x": -14,
+          "z": -2,
+          "w": 16,
+          "d": 8,
+          "h": 0.5
+        },
+        {
+          "name": "Weather wall",
+          "type": "screen",
+          "x": 20,
+          "y": 2,
+          "z": -19,
+          "w": 16,
+          "d": 0.4,
+          "h": 8
+        },
+        {
+          "name": "News wall",
+          "type": "screen",
+          "x": 6,
+          "y": 3,
+          "z": -17,
+          "w": 14,
+          "d": 0.4,
+          "h": 8
+        },
+        {
+          "name": "Set flat L",
+          "type": "flat",
+          "x": -28,
+          "y": 0,
+          "z": -6,
+          "w": 1,
+          "d": 14,
+          "h": 10
+        },
+        {
+          "name": "Set flat R",
+          "type": "flat",
+          "x": 29,
+          "y": 0,
+          "z": -6,
+          "w": 1,
+          "d": 14,
+          "h": 10
+        }
+      ]
+    },
+    {
+      "id": "studio-b1",
+      "name": "Studio B1",
+      "width": 32,
+      "depth": 26,
+      "height": 20,
+      "gridHeight": 13,
+      "walls": {
+        "sides": [
+          "back",
+          "left",
+          "right"
+        ]
+      },
+      "cyc": {
+        "side": "back",
+        "width": 26,
+        "height": 12,
+        "at": -12,
+        "cove": 1.5
+      },
+      "positions": [
+        {
+          "id": "Q0",
+          "type": "pipe",
+          "axis": "x",
+          "at": -11
+        },
+        {
+          "id": "Q1",
+          "type": "pipe",
+          "axis": "x",
+          "at": -5
+        },
+        {
+          "id": "Q2",
+          "type": "pipe",
+          "axis": "x",
+          "at": 4
+        }
+      ],
+      "areas": [
+        {
+          "id": "host",
+          "name": "Host",
+          "x": 0,
+          "z": -3
+        }
+      ],
+      "set": [
+        {
+          "name": "Desk",
+          "type": "desk",
+          "x": 0,
+          "z": -3,
+          "w": 8,
+          "d": 3,
+          "h": 3
+        },
+        {
+          "name": "Riser",
+          "type": "riser",
+          "x": 0,
+          "z": -4,
+          "w": 14,
+          "d": 8,
+          "h": 0.5
+        }
+      ]
+    },
+    {
+      "id": "studio-b2",
+      "name": "Studio B2",
+      "width": 28,
+      "depth": 24,
+      "height": 20,
+      "gridHeight": 13,
+      "walls": {
+        "sides": [
+          "back",
+          "left",
+          "right"
+        ]
+      },
+      "positions": [
+        {
+          "id": "R0",
+          "type": "pipe",
+          "axis": "x",
+          "at": -10
+        },
+        {
+          "id": "R1",
+          "type": "pipe",
+          "axis": "x",
+          "at": -4
+        },
+        {
+          "id": "R2",
+          "type": "pipe",
+          "axis": "x",
+          "at": 4
+        }
+      ],
+      "areas": [
+        {
+          "id": "table",
+          "name": "Table",
+          "x": 0,
+          "z": -2
+        }
+      ],
+      "set": [
+        {
+          "name": "Table",
+          "type": "desk",
+          "x": 0,
+          "z": -2,
+          "w": 8,
+          "d": 4,
+          "h": 2.5
+        },
+        {
+          "name": "Back wall",
+          "type": "flat",
+          "x": 0,
+          "y": 0,
+          "z": -11,
+          "w": 20,
+          "d": 1,
+          "h": 9
+        }
+      ]
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "a-key-1",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Desk key 1",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P4",
+      "at": 2
+    },
+    {
+      "id": "a-key-2",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Desk key 2",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P4",
+      "at": 6
+    },
+    {
+      "id": "a-key-3",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Desk key 3",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P4",
+      "at": 10
+    },
+    {
+      "id": "a-key-4",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Desk key 4",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P4",
+      "at": 14
+    },
+    {
+      "id": "a-fill-1",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Desk fill 1",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P3",
+      "at": 3
+    },
+    {
+      "id": "a-fill-2",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Desk fill 2",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P3",
+      "at": 11
+    },
+    {
+      "id": "a-back-1",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Desk back 1",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P2",
+      "at": 1
+    },
+    {
+      "id": "a-back-2",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Desk back 2",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P2",
+      "at": 5
+    },
+    {
+      "id": "a-back-3",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Desk back 3",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P2",
+      "at": 9
+    },
+    {
+      "id": "a-back-4",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Desk back 4",
+      "aim": {
+        "area": "desk"
+      },
+      "position": "P2",
+      "at": 13
+    },
+    {
+      "id": "a-couch-key-1",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Couch key 1",
+      "aim": {
+        "area": "couch"
+      },
+      "position": "P4",
+      "at": -18
+    },
+    {
+      "id": "a-couch-key-2",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Couch key 2",
+      "aim": {
+        "area": "couch"
+      },
+      "position": "P4",
+      "at": -10
+    },
+    {
+      "id": "a-couch-fill-1",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Couch fill",
+      "aim": {
+        "area": "couch"
+      },
+      "position": "P3",
+      "at": -14
+    },
+    {
+      "id": "a-couch-back-1",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Couch back",
+      "aim": {
+        "area": "couch"
+      },
+      "position": "P2",
+      "at": -14
+    },
+    {
+      "id": "a-wx-key-1",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Weather key 1",
+      "aim": {
+        "area": "weather"
+      },
+      "position": "P3",
+      "at": 14
+    },
+    {
+      "id": "a-wx-key-2",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Weather key 2",
+      "aim": {
+        "area": "weather"
+      },
+      "position": "P3",
+      "at": 19
+    },
+    {
+      "id": "a-wx-key-3",
+      "space": "studio-a",
+      "type": "LED soft panel",
+      "label": "Weather key 3",
+      "aim": {
+        "area": "weather"
+      },
+      "position": "P3",
+      "at": 24
+    },
+    {
+      "id": "a-wx-bg-1",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Weather wall 1",
+      "aim": [
+        14,
+        8,
+        -20.5
+      ],
+      "position": "P2",
+      "at": 14
+    },
+    {
+      "id": "a-wx-bg-2",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Weather wall 2",
+      "aim": [
+        18,
+        8,
+        -20.5
+      ],
+      "position": "P2",
+      "at": 18
+    },
+    {
+      "id": "a-wx-bg-3",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Weather wall 3",
+      "aim": [
+        22,
+        8,
+        -20.5
+      ],
+      "position": "P2",
+      "at": 22
+    },
+    {
+      "id": "a-wx-bg-4",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Weather wall 4",
+      "aim": [
+        26,
+        8,
+        -20.5
+      ],
+      "position": "P2",
+      "at": 26
+    },
+    {
+      "id": "a-cyc-1",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 1",
+      "aim": [
+        -24,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": -24
+    },
+    {
+      "id": "a-cyc-2",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 2",
+      "aim": [
+        -17,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": -17
+    },
+    {
+      "id": "a-cyc-3",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 3",
+      "aim": [
+        -10,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": -10
+    },
+    {
+      "id": "a-cyc-4",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 4",
+      "aim": [
+        -3,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": -3
+    },
+    {
+      "id": "a-cyc-5",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 5",
+      "aim": [
+        4,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": 4
+    },
+    {
+      "id": "a-cyc-6",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 6",
+      "aim": [
+        11,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": 11
+    },
+    {
+      "id": "a-cyc-7",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 7",
+      "aim": [
+        18,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": 18
+    },
+    {
+      "id": "a-cyc-8",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Cyc 8",
+      "aim": [
+        25,
+        7,
+        -21
+      ],
+      "position": "P1",
+      "at": 25
+    },
+    {
+      "id": "a-accent-1",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Set accent 1",
+      "aim": [
+        -23,
+        5,
+        -12
+      ],
+      "pos": [
+        -26,
+        null,
+        -12
+      ]
+    },
+    {
+      "id": "a-accent-2",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Set accent 2",
+      "aim": [
+        -23,
+        5,
+        -4
+      ],
+      "pos": [
+        -26,
+        null,
+        -4
+      ]
+    },
+    {
+      "id": "a-accent-3",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Set accent 3",
+      "aim": [
+        -23,
+        5,
+        4
+      ],
+      "pos": [
+        -26,
+        null,
+        4
+      ]
+    },
+    {
+      "id": "a-accent-4",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Set accent 4",
+      "aim": [
+        25,
+        5,
+        -12
+      ],
+      "pos": [
+        28,
+        null,
+        -12
+      ]
+    },
+    {
+      "id": "a-accent-5",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Set accent 5",
+      "aim": [
+        25,
+        5,
+        -4
+      ],
+      "pos": [
+        28,
+        null,
+        -4
+      ]
+    },
+    {
+      "id": "a-accent-6",
+      "space": "studio-a",
+      "type": "LED cyc light",
+      "label": "Set accent 6",
+      "aim": [
+        25,
+        5,
+        4
+      ],
+      "pos": [
+        28,
+        null,
+        4
+      ]
+    },
+    {
+      "id": "a-work-1",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Work light 1",
+      "aim": [
+        -12,
+        0,
+        0
+      ],
+      "position": "P3",
+      "at": -12
+    },
+    {
+      "id": "a-work-2",
+      "space": "studio-a",
+      "type": "LED fresnel",
+      "label": "Work light 2",
+      "aim": [
+        12,
+        0,
+        0
+      ],
+      "position": "P3",
+      "at": 12
+    },
+    {
+      "id": "b1-key-1",
+      "space": "studio-b1",
+      "type": "LED soft panel",
+      "label": "Key 1",
+      "aim": {
+        "area": "host"
+      },
+      "position": "Q2",
+      "at": -3
+    },
+    {
+      "id": "b1-key-2",
+      "space": "studio-b1",
+      "type": "LED soft panel",
+      "label": "Key 2",
+      "aim": {
+        "area": "host"
+      },
+      "position": "Q2",
+      "at": 3
+    },
+    {
+      "id": "b1-fill-1",
+      "space": "studio-b1",
+      "type": "LED fresnel",
+      "label": "Fill",
+      "aim": {
+        "area": "host"
+      },
+      "position": "Q1",
+      "at": 0
+    },
+    {
+      "id": "b1-back-1",
+      "space": "studio-b1",
+      "type": "LED fresnel",
+      "label": "Back 1",
+      "aim": {
+        "area": "host"
+      },
+      "position": "Q1",
+      "at": -4
+    },
+    {
+      "id": "b1-back-2",
+      "space": "studio-b1",
+      "type": "LED fresnel",
+      "label": "Back 2",
+      "aim": {
+        "area": "host"
+      },
+      "position": "Q1",
+      "at": 4
+    },
+    {
+      "id": "b1-cyc-1",
+      "space": "studio-b1",
+      "type": "LED cyc light",
+      "label": "Cyc 1",
+      "aim": [
+        -9,
+        6,
+        -11
+      ],
+      "position": "Q0",
+      "at": -9
+    },
+    {
+      "id": "b1-cyc-2",
+      "space": "studio-b1",
+      "type": "LED cyc light",
+      "label": "Cyc 2",
+      "aim": [
+        -3,
+        6,
+        -11
+      ],
+      "position": "Q0",
+      "at": -3
+    },
+    {
+      "id": "b1-cyc-3",
+      "space": "studio-b1",
+      "type": "LED cyc light",
+      "label": "Cyc 3",
+      "aim": [
+        3,
+        6,
+        -11
+      ],
+      "position": "Q0",
+      "at": 3
+    },
+    {
+      "id": "b1-cyc-4",
+      "space": "studio-b1",
+      "type": "LED cyc light",
+      "label": "Cyc 4",
+      "aim": [
+        9,
+        6,
+        -11
+      ],
+      "position": "Q0",
+      "at": 9
+    },
+    {
+      "id": "b1-work-1",
+      "space": "studio-b1",
+      "type": "LED fresnel",
+      "label": "Work light",
+      "aim": [
+        0,
+        0,
+        0
+      ],
+      "position": "Q1",
+      "at": 0
+    },
+    {
+      "id": "b2-key-1",
+      "space": "studio-b2",
+      "type": "LED soft panel",
+      "label": "Key 1",
+      "aim": {
+        "area": "table"
+      },
+      "position": "R2",
+      "at": -3
+    },
+    {
+      "id": "b2-key-2",
+      "space": "studio-b2",
+      "type": "LED soft panel",
+      "label": "Key 2",
+      "aim": {
+        "area": "table"
+      },
+      "position": "R2",
+      "at": 3
+    },
+    {
+      "id": "b2-fill-1",
+      "space": "studio-b2",
+      "type": "LED fresnel",
+      "label": "Fill",
+      "aim": {
+        "area": "table"
+      },
+      "position": "R1",
+      "at": 0
+    },
+    {
+      "id": "b2-back-1",
+      "space": "studio-b2",
+      "type": "LED fresnel",
+      "label": "Back 1",
+      "aim": {
+        "area": "table"
+      },
+      "position": "R1",
+      "at": -4
+    },
+    {
+      "id": "b2-back-2",
+      "space": "studio-b2",
+      "type": "LED fresnel",
+      "label": "Back 2",
+      "aim": {
+        "area": "table"
+      },
+      "position": "R1",
+      "at": 4
+    },
+    {
+      "id": "b2-wall-1",
+      "space": "studio-b2",
+      "type": "LED cyc light",
+      "label": "Wall 1",
+      "aim": [
+        -8,
+        6,
+        -10
+      ],
+      "position": "R0",
+      "at": -8
+    },
+    {
+      "id": "b2-wall-2",
+      "space": "studio-b2",
+      "type": "LED cyc light",
+      "label": "Wall 2",
+      "aim": [
+        -3,
+        6,
+        -10
+      ],
+      "position": "R0",
+      "at": -3
+    },
+    {
+      "id": "b2-wall-3",
+      "space": "studio-b2",
+      "type": "LED cyc light",
+      "label": "Wall 3",
+      "aim": [
+        3,
+        6,
+        -10
+      ],
+      "position": "R0",
+      "at": 3
+    },
+    {
+      "id": "b2-wall-4",
+      "space": "studio-b2",
+      "type": "LED cyc light",
+      "label": "Wall 4",
+      "aim": [
+        8,
+        6,
+        -10
+      ],
+      "position": "R0",
+      "at": 8
+    },
+    {
+      "id": "b2-work-1",
+      "space": "studio-b2",
+      "type": "LED fresnel",
+      "label": "Work light",
+      "aim": [
+        0,
+        0,
+        0
+      ],
+      "position": "R1",
+      "at": 0
+    }
+  ]
+}

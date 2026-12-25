@@ -29,7 +29,7 @@ async function run({ name, fn, opts }, port) {
   let srv;
   const net = globalThis.fetch;
   const start = async () => {
-    srv = spawn(bin, [`--data=${data}`, `--port=${port}`, '--host=127.0.0.1', `--show=${show}`, '--no-sacn', '--no-https', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore' });
+    srv = spawn(bin, [`--data=${data}`, `--port=${port}`, '--host=127.0.0.1', `--show=${show}`, '--no-sacn', '--no-https', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore', env: { ...process.env, ...opts.env } });
     for (let i = 0; i < 100; i++) { try { if ((await net(url)).ok) return; } catch { /* starting */ } await sleep(100); }
     throw new Error('the engine did not start');
   };
@@ -375,6 +375,15 @@ test('viewer: takes the show again after a lost link', async T => {
   await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(2500);
   must(S.show.looks.night.name === 'Late', 'it draws the levels on the rig from before the link was lost');
 });
+
+// ---------- public demo ----------
+test('demo: SETTINGS opens with no PIN, and offers none to set or lock', async T => {
+  await T.open();
+  must(await until(() => QLX.setupOk), 'the panel still reads as locked');
+  await QLX.setMode('setup'); await QLX.go('machine'); await sleep(900);
+  must(/NONE IN THE DEMO/.test($('#page').innerText), `the machine page reads ${$('#page').innerText.slice(0, 200)}`);
+  must(!button('UNLOCK') && !button('CHANGE PIN') && !button('OVERRIDE PIN') && !button('LOCK', $('#page')), 'a PIN control is shown');
+}, { env: { QLX_DEMO: '1' } });
 
 // ---------- every page ----------
 const BAD = '<img src=x onerror=alert(1)>';

@@ -340,7 +340,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         started,
         port,
         hub: Arc::clone(&hub),
-        access: Arc::new(super::access::Access::new(sibling(&show_path, "access.json"), opts.setup_pin.clone(), opts.setup_timeout.unwrap_or(30.0))),
+        access: Arc::new(super::access::Access::new(sibling(&show_path, "access.json"), opts.setup_pin.clone(), opts.setup_timeout.unwrap_or(30.0)).open_to_all(opts.demo)),
         settings: Arc::new(Mutex::new(super::settings::from_raw(std::fs::read_to_string(sibling(&show_path, "settings.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).as_ref()))),
         settings_file: sibling(&show_path, "settings.json"),
         files: Arc::new(super::files::ShowFiles::new(&show_path, &base_of(&show_path))),
@@ -1933,6 +1933,10 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             (200, sh.access.unlock(&body["pin"], &ctx.addr))
         }
         k if k.starts_with("GET /api/auth/") || k.starts_with("POST /api/auth/") => auth_route(sh, method, &path, &body, ctx),
+        "POST /api/setup/pin" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, sh.access.pin_change(body["old"].as_str().unwrap_or(""), body["new"].as_str().unwrap_or("")))
+        }
         "POST /api/setup/lock" => (200, sh.access.lock(ctx.setup.as_deref())),
         "GET /api/settings" => (200, json!({ "ok": true, "settings": sh.settings.lock().unwrap().clone(), "defs": super::settings::definitions() })),
         "POST /api/settings" => {
@@ -2411,6 +2415,18 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/viewer/room" => (200, if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
             else if !crate::util::truthy(&body["room"]) || !(body["room"].is_object() || body["room"].is_array()) { json!({ "ok": false, "message": "NO ROOM" }) }
             else { save_pack(sh, &body["room"]) }),
+        "POST /api/viewer/model" => (200, if !sh.viewer_on { json!({ "ok": false, "message": "VIEWER OFF" }) }
+            else if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
+            else {
+                let glb = crate::util::b64_decode(body["glb"].as_str().unwrap_or(""));
+                let mut rig = body["rig"].clone();
+                if let Some(o) = rig.as_object_mut() { o.insert("qlxViewerPack".into(), json!(1)); o.entry("fixtures").or_insert_with(|| json!({})); }
+                let dir = viewer_pack_dir(sh).unwrap_or_else(|| sh.show_pack.clone());
+                match super::viewer::write_model(&dir, &glb, &rig) {
+                    Ok(()) => { sh.hub.broadcast_all(&json!({ "type": "viewer", "pack": super::viewer::pack_info(&dir) })); json!({ "ok": true, "message": "MODEL SET", "bytes": glb.len() }) }
+                    Err(e) => json!({ "ok": false, "message": format!("MODEL: {e}") }),
+                }
+            }),
         "POST /api/viewer/map" => {
             if !sh.viewer_on { return (200, json!({ "ok": false, "message": "VIEWER OFF" })); }
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP PIN" })); }
@@ -4197,11 +4213,13 @@ fn tsl_health(sh: &Shared, eng: &LookEngine, tally: Option<Map<String, Value>>) 
 fn auth_whoami(sh: &Shared, ctx: &ReqCtx) -> Value {
     let a = &sh.access;
     let role = ctx.role.unwrap_or(Role::View);
-    json!({
+    let mut out = json!({
         "setup": a.is_setup(ctx.setup.as_deref(), false), "pinSet": a.pin_set(),
         "accounts": a.has_users(), "user": ctx.user, "role": role.name(),
         "trusted": a.trusted(&ctx.addr, ctx.forwarded), "policy": a.policy(),
-    })
+    });
+    if a.is_open() { out["open"] = json!(true); }
+    out
 }
 
 /// `/api/auth/*`: sign in and out, your own password and authenticator, and (Admin) accounts and policy.
