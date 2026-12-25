@@ -330,9 +330,12 @@ pub fn serve(host: &str, port: u16, info: &TlsInfo, http: SocketAddr, stop: Arc<
     std::thread::spawn(move || {
         for s in accept.incoming() {
             if stop.load(std::sync::atomic::Ordering::SeqCst) { break; }
-            let Ok(s) = s else { continue };
+            let Ok(s) = s else { std::thread::sleep(Duration::from_millis(100)); continue };
             let config = Arc::clone(&config);
-            std::thread::spawn(move || { let _ = bridge(s, config, http); });
+            if let Err(e) = std::thread::Builder::new().spawn(move || { let _ = bridge(s, config, http); }) {
+                super::faults::note(&format!("No thread for a new HTTPS connection: {e}"));
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
     });
     Ok((bound, l))
