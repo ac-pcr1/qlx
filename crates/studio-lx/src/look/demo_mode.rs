@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+/// Largest room spec a visitor may save, bytes of JSON.
+pub const ROOM_MAX: usize = 200_000;
 /// Put the show back this long after the last change.
 pub const IDLE_RESET_MS: u64 = 30 * 60 * 1000;
 static RESET: AtomicBool = AtomicBool::new(false);
@@ -15,13 +17,13 @@ pub fn allowed(method: &str, path: &str) -> bool {
         "GET" | "HEAD" => matches!(path, "/api/look" | "/api/show" | "/api/state" | "/api/health" | "/api/about" | "/api/levels" | "/api/library"
             | "/api/log" | "/api/layers" | "/api/preset" | "/api/preview" | "/api/settings" | "/api/setup/whoami" | "/api/auth/whoami"
             | "/api/companion" | "/api/deck/press" | "/api/deck/dial" | "/api/deck/stale" | "/api/help" | "/api/viewer" | "/api/viewer/room"),
-        "POST" => matches!(path, "/api/cmd" | "/api/command" | "/api/parse" | "/api/print" | "/api/demo/reset"),
+        "POST" => matches!(path, "/api/cmd" | "/api/command" | "/api/parse" | "/api/print" | "/api/demo/reset" | "/api/viewer/room"),
         _ => false,
     }
 }
 
 pub fn changes(method: &str, path: &str) -> bool {
-    matches!((method, path), ("POST", "/api/cmd" | "/api/command") | ("GET", "/api/deck/press" | "/api/deck/dial"))
+    matches!((method, path), ("POST", "/api/cmd" | "/api/command" | "/api/viewer/room") | ("GET", "/api/deck/press" | "/api/deck/dial"))
 }
 
 fn now_ms() -> u64 { crate::util::now_ms() as u64 }
@@ -85,6 +87,7 @@ mod tests {
         for p in ["/api/paths", "/api/locations", "/api/locations/config", "/api/diagnostics/export", "/api/log/export", "/api/native/profile", "/api/backup", "/api/sacn"] {
             assert!(!allowed("GET", p), "{p}");
         }
+        assert!(allowed("POST", "/api/viewer/room") && !allowed("POST", "/api/viewer/model") && !allowed("POST", "/api/viewer/map"));
         assert!(allowed("GET", "/api/look") && allowed("POST", "/api/command") && allowed("POST", "/api/demo/reset"));
     }
 }
