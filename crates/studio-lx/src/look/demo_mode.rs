@@ -18,7 +18,7 @@ pub fn start_pin() -> String {
 
 /// Visitors may unlock and lock SETUP and change settings. Settings live in the throwaway folder and go at reset.
 pub fn allowed(method: &str, path: &str) -> bool {
-    if method == "POST" && matches!(path, "/api/setup/unlock" | "/api/setup/lock" | "/api/settings") { return true; }
+    if method == "POST" && matches!(path, "/api/setup/unlock" | "/api/setup/lock" | "/api/setup/pin" | "/api/settings") { return true; }
     match method {
         "GET" | "HEAD" => matches!(path, "/api/look" | "/api/show" | "/api/state" | "/api/health" | "/api/about" | "/api/levels" | "/api/library"
             | "/api/log" | "/api/layers" | "/api/preset" | "/api/preview" | "/api/settings" | "/api/setup/whoami" | "/api/auth/whoami"
@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn demo_opens_setup_and_settings_only() {
-        for p in ["/api/setup/unlock", "/api/setup/lock", "/api/settings"] { assert!(allowed("POST", p), "{p}"); }
+        for p in ["/api/setup/unlock", "/api/setup/lock", "/api/setup/pin", "/api/settings"] { assert!(allowed("POST", p), "{p}"); }
         for p in ["/api/paths", "/api/outputs", "/api/backup", "/api/show/open", "/api/auth/login", "/api/locations/save", "/api/pair"] { assert!(!allowed("POST", p), "{p}"); }
     }
 
@@ -86,7 +86,11 @@ mod tests {
         let a = super::super::access::Access::new(acc.clone(), None, 30.0);
         assert_eq!(a.unlock(&serde_json::json!("1234"), "t")["ok"], true);
         assert_eq!(a.unlock(&serde_json::json!("9999"), "t")["ok"], false);
-        std::fs::write(&acc, "{}").unwrap(); // a visitor's PIN change
+        assert_eq!(a.pin_change("0000", "5678")["ok"], false);
+        assert_eq!(a.pin_change("1234", "56")["ok"], false);
+        assert_eq!(a.pin_change("1234", "5678")["ok"], true);
+        assert_eq!(a.unlock(&serde_json::json!("1234"), "t2")["ok"], false);
+        assert_eq!(a.unlock(&serde_json::json!("5678"), "t")["ok"], true);
         let file = fresh_show().unwrap();
         let a = super::super::access::Access::new(file.with_file_name("demo.access.json"), None, 30.0);
         assert_eq!(a.unlock(&serde_json::json!("1234"), "t")["ok"], true);

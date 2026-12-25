@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Demo
+- CHANGE PIN (SYSTEM > SETUP, `POST /api/setup/pin`): needs the current PIN, 4 to 12 characters; not with `--setup-pin`.
 - Demo Setup PIN: 1234 at start and after every reset (`QLX_DEMO_PIN` changes the default). Unlock, lock and settings changes answer in the demo; everything else stays closed.
 
 ### Show files

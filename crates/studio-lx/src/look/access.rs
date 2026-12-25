@@ -226,6 +226,21 @@ impl Access {
         json!({ "ok": true, "key": key, "message": "SETUP UNLOCKED" })
     }
 
+    /// Change the Setup PIN: needs the current PIN. A `--setup-pin` start option can't be changed here.
+    pub fn pin_change(&self, old: &str, new: &str) -> Value {
+        let bad = |m: &str| json!({ "ok": false, "message": m });
+        if self.fixed_pin.is_some() { return bad("PIN SET BY START OPTION"); }
+        if !self.take_try(&["pin"]) { return bad("TOO MANY TRIES, WAIT A MINUTE"); }
+        if !self.pin_ok(old) { return bad("WRONG PIN"); }
+        self.good_try(&["pin"]);
+        if !(4..=12).contains(&new.chars().count()) || new.chars().any(|c| c.is_whitespace()) { return bad("NEW PIN: 4 TO 12 CHARACTERS"); }
+        let (salt, hash) = Self::hash_pw(new);
+        match self.save_with(|v| { v["salt"] = json!(salt); v["iter"] = json!(PIN_ITER); v["hash"] = json!(hash); Ok(json!(true)) }) {
+            Ok(_) => json!({ "ok": true, "message": "PIN CHANGED" }),
+            Err(m) => bad(&m),
+        }
+    }
+
     pub fn lock(&self, token: Option<&str>) -> Value {
         if let Some(t) = token {
             self.sessions.lock().unwrap().remove(t);

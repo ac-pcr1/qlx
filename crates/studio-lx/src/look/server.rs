@@ -1901,6 +1901,10 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             (200, sh.access.unlock(&body["pin"], &ctx.addr))
         }
         k if k.starts_with("GET /api/auth/") || k.starts_with("POST /api/auth/") => auth_route(sh, method, &path, &body, ctx),
+        "POST /api/setup/pin" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, sh.access.pin_change(body["old"].as_str().unwrap_or(""), body["new"].as_str().unwrap_or("")))
+        }
         "POST /api/setup/lock" => (200, sh.access.lock(ctx.setup.as_deref())),
         "GET /api/settings" => (200, json!({ "ok": true, "settings": sh.settings.lock().unwrap().clone(), "defs": super::settings::definitions() })),
         "POST /api/settings" => {
