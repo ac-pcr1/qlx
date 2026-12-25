@@ -1,4 +1,4 @@
-//! Public demo (`QLX_DEMO=1`): a throwaway copy of the sample show, no output and no inputs, and an API that answers
+//! Public demo (`QLX_DEMO=1`): a throwaway copy of the sample show, output seen only in the sACN monitor, no inputs, and an API that answers
 //! only what a visitor needs to run the panel. Anything not listed here is refused, so a new route is closed by default.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,11 +13,11 @@ pub fn enabled() -> bool { std::env::var("QLX_DEMO").map_or(false, |v| v == "1")
 /// There is no PIN in the demo (`Access::open_to_all`): visitors may change settings, which live in the throwaway
 /// folder and go at reset. Unlock and lock still answer, for a page loaded from an older build.
 pub fn allowed(method: &str, path: &str) -> bool {
-    if method == "POST" && matches!(path, "/api/setup/unlock" | "/api/setup/lock" | "/api/settings") { return true; }
+    if method == "POST" && matches!(path, "/api/setup/unlock" | "/api/setup/lock" | "/api/settings" | "/api/sacn/watch") { return true; }
     match method {
         "GET" | "HEAD" => matches!(path, "/api/look" | "/api/show" | "/api/state" | "/api/health" | "/api/about" | "/api/levels" | "/api/library"
             | "/api/log" | "/api/layers" | "/api/preset" | "/api/preview" | "/api/settings" | "/api/setup/whoami" | "/api/auth/whoami"
-            | "/api/companion" | "/api/deck/press" | "/api/deck/dial" | "/api/deck/stale" | "/api/help" | "/api/viewer" | "/api/viewer/room"),
+            | "/api/companion" | "/api/deck/press" | "/api/deck/dial" | "/api/deck/stale" | "/api/help" | "/api/viewer" | "/api/viewer/room" | "/api/sacn"),
         "POST" => matches!(path, "/api/cmd" | "/api/command" | "/api/parse" | "/api/print" | "/api/demo/reset"),
         _ => false,
     }
@@ -91,7 +91,7 @@ mod tests {
         for p in ["/api/paths", "/api/outputs", "/api/rdm/open", "/api/pair", "/api/locations/save", "/api/backup", "/api/show/open", "/api/kiosk/key", "/api/auth/login", "/api/something/new"] {
             assert!(!allowed("POST", p), "{p}");
         }
-        for p in ["/api/paths", "/api/locations", "/api/locations/config", "/api/diagnostics/export", "/api/log/export", "/api/native/profile", "/api/backup", "/api/sacn"] {
+        for p in ["/api/paths", "/api/locations", "/api/locations/config", "/api/diagnostics/export", "/api/log/export", "/api/native/profile", "/api/backup"] {
             assert!(!allowed("GET", p), "{p}");
         }
         assert!(allowed("GET", "/api/look") && allowed("POST", "/api/command") && allowed("POST", "/api/demo/reset"));
