@@ -2424,7 +2424,8 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 "roomFile": has_room(&room_dir(sh, dir.as_deref())), "glbOnly": dir.as_ref().map_or(false, |d| !has_room(d)) })
         }),
         "GET /api/viewer/room" => (200, json!({ "ok": true, "room": read_room(&room_dir(sh, viewer_pack_dir(sh).as_deref())), "show": engine.lock().unwrap().show.name.clone() })),
-        "POST /api/viewer/room" => (200, if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
+        "POST /api/viewer/room" => (200, if !sh.demo && !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
+            else if sh.demo && body["room"].to_string().len() > super::demo_mode::ROOM_MAX { json!({ "ok": false, "message": "ROOM TOO LARGE FOR THE DEMO" }) }
             else if !crate::util::truthy(&body["room"]) || !(body["room"].is_object() || body["room"].is_array()) { json!({ "ok": false, "message": "NO ROOM" }) }
             else { save_pack(sh, &body["room"]) }),
         "POST /api/viewer/model" => (200, if !sh.viewer_on { json!({ "ok": false, "message": "VIEWER OFF" }) }

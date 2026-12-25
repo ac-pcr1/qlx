@@ -87,7 +87,7 @@
 
 ### Demo
 - Default demo show is a made-up TV station: Studio A (desk, couch, weather wall, cyc, accents), Studio B1 and B2. 57 fixtures, 4 universes, 18 looks, 17 palettes, 6 overlays, 15 FX, GPI/RossTalk/closure triggers, 3 kiosks, 6 talent.
-- Demo opens with a 3D room for all three studios in the viewer.
+- Demo opens with a 3D room for all three studios in the viewer (large, mid, small). The room editor loads the same rooms from `/viewer/room/editor/?example=demo-studios`, and in the public demo SAVE TO QLX works with no PIN (200 KB cap, resets with the show). MODEL stays closed there.
 
 ## 0.8.0 (2026-12-24)
 
