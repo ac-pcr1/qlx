@@ -718,8 +718,8 @@
     Q.menu.close = close;
     m.querySelector('button')?.focus();
   };
-  Q.prompt = (text, value = '') => new Promise(res => {
-    const inp = h('input', { class: 'm', value, style: { width: '100%', marginTop: '10px' } });
+  Q.prompt = (text, value = '', attrs = {}) => new Promise(res => {
+    const inp = h('input', { class: 'm', value, style: { width: '100%', marginTop: '10px' }, ...attrs });
     const d = h('dialog', {}, h('div', { class: 'm' }, text), inp,
       h('menu', {}, h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'OK')));
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });

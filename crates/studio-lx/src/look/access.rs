@@ -58,6 +58,11 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
+/// What a Setup PIN or override PIN may look like.
+fn valid_pin(p: &str) -> bool {
+    (4..=12).contains(&p.chars().count()) && !p.chars().any(|c| c.is_whitespace())
+}
+
 pub struct Access {
     file: PathBuf,
     fixed_pin: Option<String>,
@@ -184,7 +189,45 @@ impl Access {
     }
 
     pub fn whoami(&self, token: Option<&str>) -> Value {
-        json!({ "setup": self.is_setup(token, false), "pinSet": self.pin_set() })
+        let setup = self.is_setup(token, false);
+        let mut out = json!({ "setup": setup, "pinSet": self.pin_set() });
+        if setup && self.override_set() { out["override"] = json!(true); } // only SETUP is told there is one
+        out
+    }
+
+    // ---- the override PIN ----
+    // A second way into SETUP for when the Setup PIN is lost, chosen while the show is being set up. Nothing is built
+    // in: there is one only if someone set it here. Kept like the PIN, as a salted hash in `<show>.access.json`
+    // ("override"), never in the show.
+
+    pub fn override_set(&self) -> bool {
+        self.data.lock().unwrap().as_ref().map_or(false, |d| d["override"]["hash"].is_string())
+    }
+
+    fn override_ok(&self, pin: &str) -> bool {
+        self.data.lock().unwrap().as_ref().map_or(false, |d| Self::pw_ok(&d["override"], pin))
+    }
+
+    /// Set the override PIN, or remove it with "". The caller has checked that the session is an Admin one.
+    pub fn set_override(&self, pin: &str) -> Value {
+        let bad = |m: &str| json!({ "ok": false, "message": m });
+        let remove = pin.is_empty();
+        if !remove {
+            if !self.pin_set() { return bad("SET THE SETUP PIN FIRST"); }
+            if !valid_pin(pin) { return bad("OVERRIDE PIN: 4 TO 12 CHARACTERS, NO SPACES"); }
+            if self.pin_ok(pin) { return bad("SAME AS THE SETUP PIN"); }
+        }
+        let hashed = (!remove).then(|| Self::hash_pw(pin));
+        match self.save_with(|v| {
+            match &hashed {
+                Some((salt, hash)) => v["override"] = json!({ "salt": salt, "iter": PIN_ITER, "hash": hash }),
+                None => { if let Some(o) = v.as_object_mut() { o.shift_remove("override"); } }
+            }
+            Ok(json!(true))
+        }) {
+            Ok(_) => json!({ "ok": true, "message": if remove { "OVERRIDE PIN REMOVED" } else { "OVERRIDE PIN SET" } }),
+            Err(m) => bad(&m),
+        }
     }
 
     pub fn unlock(&self, pin: &Value, addr: &str) -> Value {
@@ -196,7 +239,7 @@ impl Access {
         }
         let pin_s = pin.as_str();
         if !self.pin_set() {
-            let ok = pin_s.map_or(false, |p| (4..=12).contains(&p.chars().count()) && !p.chars().any(|c| c.is_whitespace()));
+            let ok = pin_s.map_or(false, valid_pin);
             if !ok {
                 return json!({ "ok": false, "needPin": true, "message": "SET A SETUP PIN: 4 TO 12 CHARACTERS" });
             }
@@ -215,7 +258,9 @@ impl Access {
                 }
             }
             *d = Some(v);
-        } else if !pin_s.map_or(false, |p| self.pin_ok(p)) {
+        }
+        let by_override = !pin_s.map_or(false, |p| self.pin_ok(p));
+        if by_override && !pin_s.map_or(false, |p| self.override_ok(p)) {
             let mut t = tries;
             t.push(now);
             bad.insert(addr.to_string(), t);
@@ -223,6 +268,7 @@ impl Access {
         }
         let key = random_hex(24);
         self.sessions.lock().unwrap().insert(key.clone(), Sess { exp: now + self.timeout_ms, user: None });
+        if by_override { return json!({ "ok": true, "key": key, "override": true, "message": "SETUP UNLOCKED WITH THE OVERRIDE PIN" }); }
         json!({ "ok": true, "key": key, "message": "SETUP UNLOCKED" })
     }
 

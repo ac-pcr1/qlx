@@ -338,6 +338,19 @@ test('viewer: takes the show again after a lost link', async T => {
   must(S.show.looks.night.name === 'Late', 'it draws the levels on the rig from before the link was lost');
 });
 
+// ---------- override PIN ----------
+test('override PIN: set from SETTINGS, typed twice, and it opens SETUP', async T => {
+  await T.open('setup', 'machine');
+  await press(await until(() => button('SET OVERRIDE PIN')));
+  must($('dialog[open] input').type === 'password', 'the PIN shows as it is typed');
+  fill($('dialog[open] input'), '774411'); await answer('OK'); await sleep(200);
+  fill($('dialog[open] input'), '774411'); await answer('OK');
+  // Hashing a PIN takes a second or two in a debug engine.
+  must(await until(() => button('CHANGE OVERRIDE PIN') && button('REMOVE OVERRIDE PIN'), 15000), 'the panel still reads as not set');
+  const r = await T.post('api/setup/unlock', { pin: '774411' });
+  must(r.ok && r.override, `it does not open SETUP: ${r.message}`);
+});
+
 // ---------- every page ----------
 const BAD = '<img src=x onerror=alert(1)>';
 test('every page draws with no script error, and names are never markup', async T => {

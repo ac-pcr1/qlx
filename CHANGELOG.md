@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Setup
+- **OVERRIDE PIN** (SETTINGS > SYSTEM > MACHINE): an optional second PIN that opens SETUP if the Setup PIN is lost. Set from an unlocked Setup, kept as a salted hash beside the Setup PIN (never in the show), same try limit, each use logged. None is built in.
+
 ### Show files
 - **RESTORE PART** (SHOW page): bring chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks, spaces, fixture types) from a HISTORY copy, a BACKUP or a show file into the live show. MERGE or REPLACE; same id, different content: SOURCE WINS, LIVE WINS or RENAME; what restored items need comes with them. Preview first; one UNDO step; a copy goes to HISTORY. Never removes what is up; asks again when light would move.
 - **EXPORT PART**: save chosen parts, with what they need, as a show file of their own.

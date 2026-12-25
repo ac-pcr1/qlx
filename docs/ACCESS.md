@@ -42,6 +42,11 @@ networks; an account with no authenticator can't sign in from there), `all`. An 
 
 ## Recovery (nobody locked out)
 
+0. **Override PIN**, if one was set when the show was set up: type it where the Setup PIN goes and SETUP opens. Set, change
+   or remove it in SETTINGS > SYSTEM > MACHINE > SETUP PIN (Admin, or an unlocked Setup PIN). There is no built-in code:
+   without one set, there is no override. It is kept as a salted hash in `<show>.access.json` (`override`), never in the
+   show file, has the same five-tries limit as the PIN, obeys the same trusted-network rule, and each use is written to the
+   Trigger Log. Set it on each copy of an A/B pair. Choose it early: it can only be set from an already open SETUP.
 1. **Setup PIN**, from a trusted address: opens SETUP as Admin, so add or fix accounts (ADD, PASSWORD..., RESET 2FA).
 2. **Recovery codes** from enrolment: one per use, in place of the authenticator code.
 3. **On the controller itself:** `studio-lx --show=<show file> --recover-access=NAME` makes NAME an Admin with a new random password
