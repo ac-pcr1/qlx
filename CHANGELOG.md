@@ -8,6 +8,7 @@
 
 ### Demo shows
 - Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
+- Each starter show has 9 or more effects across its groups (colour waves and punches, chases, pulses, sparkle, fire, flicker, lightning, TV glow), with effect buttons on the kiosk pages of the corporate and TV shows.
 - The desktop app's first start offers them (or an empty show) instead of loading the sample show.
 
 ### Show files

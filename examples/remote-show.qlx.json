@@ -261,6 +261,90 @@
       "out": 1,
       "stopOnTake": true,
       "settings": {"steps": [{"intensity": 100, "hue": 0, "sat": 100}, {"intensity": 100, "hue": 220, "sat": 100}], "fade": 20}
+    },
+    "tube-rainbow": {
+      "name": "Tube rainbow",
+      "space": "remote",
+      "generator": "colour_wave",
+      "targets": ["tubes"],
+      "period": 8,
+      "spread": 100,
+      "exclusive": "tube-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 360, "sat": 100}],
+        "blend": "wheel",
+        "shape": "linear",
+        "direction": "forward"
+      }
+    },
+    "tube-punch": {
+      "name": "Tube punch",
+      "space": "remote",
+      "generator": "colour_punch",
+      "targets": ["tubes"],
+      "priority": 10,
+      "settings": {
+        "colours": [{"hue": 35, "sat": 100}, {"hue": 220, "sat": 90}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 0.6,
+        "gap": 0.15
+      }
+    },
+    "tube-sparkle": {
+      "name": "Tube sparkle",
+      "space": "remote",
+      "generator": "random",
+      "targets": ["tubes"],
+      "rate": 8,
+      "seed": 11,
+      "exclusive": "tube-fx",
+      "in": 0.5,
+      "out": 0.5,
+      "settings": {"param": "intensity", "low": 25, "high": 100, "smooth": 40}
+    },
+    "tube-candle": {
+      "name": "Tube candle",
+      "space": "remote",
+      "generator": "fire",
+      "targets": ["tubes"],
+      "period": 1,
+      "exclusive": "tube-fx",
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 55, "shift": 12}
+    },
+    "tube-tv": {
+      "name": "TV glow",
+      "space": "remote",
+      "generator": "tv",
+      "targets": ["tubes"],
+      "exclusive": "tube-fx",
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 50, "scene": 2.5, "colour": 35}
+    },
+    "back-pulse": {
+      "name": "Back pulse",
+      "space": "remote",
+      "generator": "pulse",
+      "targets": ["backs"],
+      "period": 3,
+      "spread": 0,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "storm": {
+      "name": "Storm",
+      "space": "remote",
+      "generator": "lightning",
+      "targets": ["backs", "tubes"],
+      "period": 6,
+      "settings": {"flashes": 3, "decay": 0.12, "peak": 100}
     }
   },
   "showKind": "remote"

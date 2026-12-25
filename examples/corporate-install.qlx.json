@@ -462,6 +462,7 @@
       "space": "lobby",
       "generator": "colour_wave",
       "targets": ["brand-wall"],
+      "exclusive": "wall-fx",
       "period": 14,
       "spread": 100,
       "in": 2,
@@ -472,6 +473,124 @@
         "shape": "smooth",
         "direction": "forward"
       }
+    },
+    "wall-rainbow": {
+      "name": "Wall rainbow",
+      "space": "lobby",
+      "generator": "colour_wave",
+      "targets": ["brand-wall"],
+      "period": 10,
+      "spread": 100,
+      "exclusive": "wall-fx",
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 360, "sat": 100}],
+        "blend": "wheel",
+        "shape": "linear",
+        "direction": "forward"
+      }
+    },
+    "wall-chase": {
+      "name": "Brand chase",
+      "space": "lobby",
+      "generator": "chase",
+      "targets": ["brand-wall"],
+      "bpm": 60,
+      "spread": 100,
+      "exclusive": "wall-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 215, "sat": 90}, {"intensity": 100, "hue": 175, "sat": 85}],
+        "fade": 40,
+        "direction": "forward"
+      }
+    },
+    "wall-punch": {
+      "name": "Arrival punch",
+      "space": "lobby",
+      "generator": "colour_punch",
+      "targets": ["brand-wall"],
+      "priority": 10,
+      "settings": {
+        "colours": [{"hue": 175, "sat": 85}, {"hue": 215, "sat": 90}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.3,
+        "decay": 0.8,
+        "gap": 0.15
+      }
+    },
+    "wall-sparkle": {
+      "name": "Wall sparkle",
+      "space": "lobby",
+      "generator": "random",
+      "targets": ["brand-wall"],
+      "rate": 4,
+      "seed": 9,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "low": 30, "high": 100, "smooth": 60}
+    },
+    "down-breathe": {
+      "name": "Downlight breathe",
+      "space": "lobby",
+      "generator": "pulse",
+      "targets": ["lobby-down"],
+      "period": 8,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 15}
+    },
+    "desk-candle": {
+      "name": "Desk lamp warmth",
+      "space": "lobby",
+      "generator": "fire",
+      "targets": ["reception"],
+      "period": 1.5,
+      "in": 1,
+      "out": 1,
+      "settings": {"amount": 30, "shift": 0}
+    },
+    "screen-wave": {
+      "name": "Screen wave",
+      "space": "boardroom",
+      "generator": "colour_wave",
+      "targets": ["screen-wall"],
+      "period": 12,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 215, "sat": 85}, {"hue": 265, "sat": 70}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "table-pulse": {
+      "name": "Table pulse",
+      "space": "boardroom",
+      "generator": "pulse",
+      "targets": ["table"],
+      "period": 4,
+      "spread": 0,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "room-ripple": {
+      "name": "Ceiling ripple",
+      "space": "boardroom",
+      "generator": "chase",
+      "targets": ["room-down"],
+      "bpm": 60,
+      "spread": 100,
+      "in": 1,
+      "out": 2,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 55}], "fade": 60, "direction": "forward"}
     }
   },
   "triggers": {
@@ -496,13 +615,16 @@
         {"look": "lobby-evening"},
         {"look": "lobby-closed"},
         {"overlay": "wall-teal"},
-        {"overlay": "welcome"}
+        {"overlay": "welcome"},
+        {"fx": "wall-rainbow"},
+        {"fx": "wall-chase"},
+        {"fx": "wall-punch"}
       ]
     },
     "boardroom": {
       "name": "Boardroom",
       "space": "boardroom",
-      "items": [{"look": "room-meeting"}, {"look": "room-video"}, {"look": "room-present"}, {"look": "room-off"}]
+      "items": [{"look": "room-meeting"}, {"look": "room-video"}, {"look": "room-present"}, {"look": "room-off"}, {"fx": "screen-wave"}, {"fx": "table-pulse"}]
     }
   }
 }

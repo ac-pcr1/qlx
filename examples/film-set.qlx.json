@@ -467,6 +467,105 @@
         "steps": [{"intensity": 100, "hue": 0, "sat": 100, "crossfade": 100}, {"intensity": 100, "hue": 230, "sat": 100, "crossfade": 100}],
         "fade": 10
       }
+    },
+    "sunset": {
+      "name": "Sunset roll",
+      "space": "stage",
+      "generator": "colour_wave",
+      "targets": ["bars"],
+      "period": 20,
+      "spread": 60,
+      "exclusive": "bar-fx",
+      "in": 3,
+      "out": 3,
+      "settings": {
+        "colours": [{"hue": 28, "sat": 90}, {"hue": 335, "sat": 75}, {"hue": 228, "sat": 70}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "neon": {
+      "name": "Neon sign",
+      "space": "stage",
+      "generator": "colour_wave",
+      "targets": ["tubes"],
+      "period": 2,
+      "spread": 50,
+      "in": 0,
+      "out": 0.5,
+      "settings": {
+        "colours": [{"hue": 320, "sat": 90}, {"hue": 185, "sat": 90}],
+        "blend": "straight",
+        "shape": "step",
+        "direction": "forward"
+      }
+    },
+    "bar-run": {
+      "name": "Bar run",
+      "space": "stage",
+      "generator": "chase",
+      "targets": ["bars"],
+      "bpm": 90,
+      "spread": 100,
+      "in": 0.5,
+      "out": 1,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 15}], "fade": 40, "direction": "forward"}
+    },
+    "soft-punch": {
+      "name": "Police flash",
+      "space": "stage",
+      "generator": "colour_punch",
+      "targets": ["soft"],
+      "priority": 10,
+      "out": 0.5,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 230, "sat": 100}],
+        "hits": 0,
+        "attack": 0.02,
+        "hold": 0.12,
+        "decay": 0.2,
+        "gap": 0.1
+      }
+    },
+    "storm": {
+      "name": "Storm",
+      "space": "stage",
+      "generator": "lightning",
+      "targets": ["windows", "sun"],
+      "period": 7,
+      "seed": 5,
+      "settings": {"flashes": 4, "decay": 0.15, "peak": 100}
+    },
+    "faulty-tube": {
+      "name": "Faulty tube",
+      "space": "stage",
+      "generator": "flicker",
+      "targets": ["tubes"],
+      "period": 0.15,
+      "in": 0.5,
+      "out": 0.5,
+      "settings": {"amount": 60, "dips": 30}
+    },
+    "moon-breathe": {
+      "name": "Passing cloud",
+      "space": "stage",
+      "generator": "pulse",
+      "targets": ["moon"],
+      "period": 8,
+      "spread": 0,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 30}
+    },
+    "soft-tv": {
+      "name": "TV bounce",
+      "space": "stage",
+      "generator": "tv",
+      "targets": ["soft"],
+      "in": 1,
+      "out": 1,
+      "settings": {"amount": 40, "scene": 1.8, "colour": 40}
     }
   },
   "showKind": "film"

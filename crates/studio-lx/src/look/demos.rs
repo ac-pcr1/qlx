@@ -309,6 +309,52 @@ mod tests {
         }
     }
 
+    /// Every effect in every starter show does something you can see: over at least one of its space's looks,
+    /// a lit fixture changes. A colour change on a dark fixture does not count.
+    #[test]
+    fn starter_show_effects_are_all_visible() {
+        use crate::look::engine::LookEngine;
+        use std::sync::{Arc, Mutex};
+        let lit = |v: &std::collections::HashMap<String, f64>| ["intensity", "warm", "cool"].iter().any(|p| v.get(*p).is_some_and(|n| *n > 0.5));
+        let mut hidden = vec![];
+        for entry in &list_demos(Path::new(BUILT_IN_DIR)) {
+            let file = entry["file"].as_str().unwrap();
+            let (_, doc) = read_demo(entry["id"].as_str().unwrap(), Path::new(BUILT_IN_DIR)).unwrap();
+            let effects = doc["effects"].as_object().unwrap();
+            assert!(effects.len() >= 9, "{file}: too few effects to show the program off");
+            for (id, fx) in effects {
+                let space = fx["space"].as_str().unwrap();
+                let shows_over = |look: &str| {
+                    let t = Arc::new(Mutex::new(1_000_000.0));
+                    let clock = Arc::clone(&t);
+                    let load = crate::look::show::load_show(doc.clone());
+                    let mut eng = LookEngine::with_now(load.show, Box::new(move || *clock.lock().unwrap()));
+                    assert!(eng.exec(&json!({ "op": "fire", "space": space, "look": look })).ok, "{file}: {id}: fire {look}");
+                    *t.lock().unwrap() += 20_000.0;
+                    eng.tick(None);
+                    let before = eng.space(space);
+                    let r = eng.exec(&json!({ "op": "fx", "space": space, "fx": id, "on": true }));
+                    assert!(r.ok, "{file}: {id}: {}", r.message);
+                    // 20 s in 25 ms steps: long enough for a slow wave, fine enough to catch a lightning flash.
+                    (0..800).any(|_| {
+                        *t.lock().unwrap() += 25.0;
+                        eng.tick(None);
+                        eng.space(space).iter().any(|(f, now)| {
+                            before.get(f).is_some_and(|was| {
+                                (lit(was) || lit(now)) && now.iter().any(|(p, v)| !p.starts_with('_') && (v - was.get(p).copied().unwrap_or(0.0)).abs() > 0.5)
+                            })
+                        })
+                    })
+                };
+                // Fire and flicker dim what is there, so they need a look that lights their fixtures.
+                if !doc["looks"].as_object().unwrap().iter().any(|(k, l)| l["space"] == space && shows_over(k)) {
+                    hidden.push(format!("{file} {id}"));
+                }
+            }
+        }
+        assert!(hidden.is_empty(), "effects with nothing to see over any look: {hidden:#?}");
+    }
+
     #[test]
     fn describes_and_builds() {
         assert_eq!(describe(&json!({ "_about": "Demo show: film set. Made-up rig, one space. More." })), "Made-up rig, one space.");

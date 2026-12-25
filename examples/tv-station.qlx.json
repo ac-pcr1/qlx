@@ -1006,6 +1006,7 @@
       "space": "studio-b1",
       "generator": "colour_wave",
       "targets": ["b1-cyc"],
+      "exclusive": "b1-cyc-fx",
       "period": 10,
       "spread": 100,
       "in": 1,
@@ -1033,6 +1034,7 @@
       "space": "studio-b2",
       "generator": "colour_wave",
       "targets": ["b2-wall"],
+      "exclusive": "b2-wall-fx",
       "period": 10,
       "spread": 100,
       "in": 1,
@@ -1049,10 +1051,204 @@
       "space": "studio-b2",
       "generator": "fire",
       "targets": ["b2-wall"],
+      "exclusive": "b2-wall-fx",
       "period": 1,
       "in": 1,
       "out": 1.5,
       "settings": {"amount": 40, "shift": 10}
+    },
+    "a-backs-chase": {
+      "name": "Backlight chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-desk-backs", "a-couch-backs"],
+      "bpm": 90,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 25}], "fade": 30, "direction": "forward"}
+    },
+    "a-wall-wave": {
+      "name": "Weather wall wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-weather-wall"],
+      "period": 10,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 205, "sat": 90}, {"hue": 165, "sat": 80}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-accent-wave": {
+      "name": "Accent wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-accents"],
+      "period": 9,
+      "spread": 100,
+      "exclusive": "a-accent-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [{"hue": 220, "sat": 85}, {"hue": 280, "sat": 75}, {"hue": 35, "sat": 90}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-accent-chase": {
+      "name": "Accent chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-accents"],
+      "bpm": 100,
+      "spread": 100,
+      "exclusive": "a-accent-fx",
+      "in": 0.5,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 220, "sat": 85}, {"intensity": 100, "hue": 45, "sat": 100}],
+        "fade": 20,
+        "direction": "bounce"
+      }
+    },
+    "a-cyc-breathe": {
+      "name": "Cyc breathe",
+      "space": "studio-a",
+      "generator": "pulse",
+      "targets": ["a-cyc"],
+      "period": 5,
+      "spread": 0,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "b1-rainbow": {
+      "name": "Cyc rainbow",
+      "space": "studio-b1",
+      "generator": "colour_wave",
+      "targets": ["b1-cyc"],
+      "period": 8,
+      "spread": 100,
+      "exclusive": "b1-cyc-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 360, "sat": 100}],
+        "blend": "wheel",
+        "shape": "linear",
+        "direction": "forward"
+      }
+    },
+    "b1-chase": {
+      "name": "Cyc chase",
+      "space": "studio-b1",
+      "generator": "chase",
+      "targets": ["b1-cyc"],
+      "bpm": 100,
+      "spread": 100,
+      "exclusive": "b1-cyc-fx",
+      "in": 0.5,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 215, "sat": 80}, {"intensity": 100, "hue": 175, "sat": 80}],
+        "fade": 30,
+        "direction": "bounce"
+      }
+    },
+    "b1-punch": {
+      "name": "Breaking punch",
+      "space": "studio-b1",
+      "generator": "colour_punch",
+      "targets": ["b1-cyc"],
+      "priority": 10,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 0.6,
+        "gap": 0.15
+      }
+    },
+    "b1-sparkle": {
+      "name": "Cyc sparkle",
+      "space": "studio-b1",
+      "generator": "random",
+      "targets": ["b1-cyc"],
+      "rate": 8,
+      "seed": 13,
+      "in": 0.5,
+      "out": 1,
+      "settings": {"param": "intensity", "low": 30, "high": 100, "smooth": 50}
+    },
+    "b1-back-pulse": {
+      "name": "Back pulse",
+      "space": "studio-b1",
+      "generator": "pulse",
+      "targets": ["b1-backs"],
+      "period": 2,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "b2-chase": {
+      "name": "Wall chase",
+      "space": "studio-b2",
+      "generator": "chase",
+      "targets": ["b2-wall"],
+      "bpm": 80,
+      "spread": 100,
+      "exclusive": "b2-wall-fx",
+      "in": 0.5,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 30, "sat": 90}, {"intensity": 100, "hue": 275, "sat": 85}],
+        "fade": 40,
+        "direction": "forward"
+      }
+    },
+    "b2-punch": {
+      "name": "Intro punch",
+      "space": "studio-b2",
+      "generator": "colour_punch",
+      "targets": ["b2-wall"],
+      "priority": 10,
+      "settings": {
+        "colours": [{"hue": 30, "sat": 90}, {"hue": 275, "sat": 85}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 0.6,
+        "gap": 0.15
+      }
+    },
+    "b2-tv": {
+      "name": "Screen glow",
+      "space": "studio-b2",
+      "generator": "tv",
+      "targets": ["b2-wall"],
+      "exclusive": "b2-wall-fx",
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 45, "scene": 2.5, "colour": 40}
+    },
+    "b2-back-pulse": {
+      "name": "Back pulse",
+      "space": "studio-b2",
+      "generator": "pulse",
+      "targets": ["b2-backs"],
+      "period": 2,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
     }
   },
   "triggers": {
@@ -1113,19 +1309,22 @@
         {"look": "a-desk-solo"},
         {"look": "a-couch"},
         {"look": "a-work"},
-        {"overlay": "a-cyc-red"}
+        {"overlay": "a-cyc-red"},
+        {"fx": "a-team-wave"},
+        {"fx": "a-team-punch"},
+        {"fx": "a-accent-chase"}
       ]
     },
     "b1-floor": {
       "name": "B1 floor",
       "space": "studio-b1",
-      "items": [{"look": "b1-talk"}, {"look": "b1-interview"}, {"look": "b1-work"}, {"overlay": "b1-onair"}]
+      "items": [{"look": "b1-talk"}, {"look": "b1-interview"}, {"look": "b1-work"}, {"overlay": "b1-onair"}, {"fx": "b1-chase"}, {"fx": "b1-punch"}]
     },
     "b2-floor": {
       "name": "B2 floor",
       "space": "studio-b2",
       "extended": true,
-      "items": [{"look": "b2-podcast"}, {"look": "b2-two-shot"}, {"look": "b2-work"}],
+      "items": [{"look": "b2-podcast"}, {"look": "b2-two-shot"}, {"look": "b2-work"}, {"fx": "b2-chase"}, {"fx": "b2-punch"}],
       "groups": ["b2-keys", "b2-wall"],
       "palettes": ["b2-amber", "b2-purple"]
     }

@@ -709,6 +709,77 @@
       "in": 1,
       "out": 1.5,
       "settings": {"amount": 50, "scene": 2.5, "colour": 30}
+    },
+    "a-backs-chase": {
+      "name": "Backlight chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-desk-backs", "a-couch-backs"],
+      "bpm": 90,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 25}], "fade": 30, "direction": "forward"}
+    },
+    "a-wall-wave": {
+      "name": "Weather wall wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-weather-wall"],
+      "period": 10,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 205, "sat": 90}, {"hue": 165, "sat": 80}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-accent-wave": {
+      "name": "Accent wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-accents"],
+      "period": 9,
+      "spread": 100,
+      "exclusive": "a-accent-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [{"hue": 220, "sat": 85}, {"hue": 280, "sat": 75}, {"hue": 35, "sat": 90}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-accent-chase": {
+      "name": "Accent chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-accents"],
+      "bpm": 100,
+      "spread": 100,
+      "exclusive": "a-accent-fx",
+      "in": 0.5,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 220, "sat": 85}, {"intensity": 100, "hue": 45, "sat": 100}],
+        "fade": 20,
+        "direction": "bounce"
+      }
+    },
+    "a-cyc-breathe": {
+      "name": "Cyc breathe",
+      "space": "studio-a",
+      "generator": "pulse",
+      "targets": ["a-cyc"],
+      "period": 5,
+      "spread": 0,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
     }
   },
   "triggers": {
@@ -742,7 +813,10 @@
         {"look": "a-desk-solo"},
         {"look": "a-couch"},
         {"look": "a-work"},
-        {"overlay": "a-cyc-red"}
+        {"overlay": "a-cyc-red"},
+        {"fx": "a-team-wave"},
+        {"fx": "a-team-punch"},
+        {"fx": "a-accent-chase"}
       ]
     }
   },
