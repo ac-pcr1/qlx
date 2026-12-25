@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Left running for days (the panel stopped answering until a restart)
+- A connection the engine never answers (after a sleep or a Wi-Fi drop) is given up after 8 s and dialled again. It could sit on NO LINK for good.
+- Every request ends. A command with no answer says `NO ANSWER: CHECK BEFORE SENDING AGAIN` after 20 s, and lines queued behind it are not sent late. A show reload with no answer is asked again.
+- A fault in one request no longer ends the engine's feed to the panels, or leaves later requests failing, while the output carries on.
+- The engine drops a connection that stays silent for 30 s before its request is complete (each held a thread).
+- DIAGNOSTICS > OVERVIEW has THIS BROWSER · LINK LOG. The engine writes faults and lock warnings to `qlx-faults.log` beside the show; `/api/health` counts them.
+
 ### Show files
 - **RESTORE PART** (SHOW page): bring chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks, spaces, fixture types) from a HISTORY copy, a BACKUP or a show file into the live show. MERGE or REPLACE; same id, different content: SOURCE WINS, LIVE WINS or RENAME; what restored items need comes with them. Preview first; one UNDO step; a copy goes to HISTORY. Never removes what is up; asks again when light would move.
 - **EXPORT PART**: save chosen parts, with what they need, as a show file of their own.
