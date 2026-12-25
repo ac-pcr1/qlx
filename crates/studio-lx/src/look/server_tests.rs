@@ -1709,6 +1709,71 @@ fn a_peer_with_no_usable_pair_key_raises_the_pair_alert() {
     }
 }
 
+// ---- the override PIN: a way into SETUP when the Setup PIN is lost, chosen when the show is set up ----
+
+fn setup_ctx(key: &str) -> super::server::ReqCtx {
+    super::server::ReqCtx { setup: Some(key.into()), local: true, ..Default::default() }
+}
+
+#[test]
+fn the_override_pin_is_set_from_an_unlocked_setup_and_stays_on_this_machine() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let set = |pin: &str, ctx| s.request_as("POST", "/api/setup/override", Some(json!({ "pin": pin })), ctx).1;
+    // no session, or no Setup PIN yet: refused
+    assert_eq!(set("774411", Default::default())["ok"], false);
+    let key = s.unlock_setup("2468").expect("key");
+    assert_eq!(set("12", setup_ctx(&key))["ok"], false, "too short");
+    assert_eq!(set("2468", setup_ctx(&key))["message"], "SAME AS THE SETUP PIN");
+    let before = std::fs::read(&show).unwrap();
+    assert_eq!(set("774411", setup_ctx(&key))["message"], "OVERRIDE PIN SET");
+    assert_eq!(s.request_as("GET", "/api/setup/whoami", None, setup_ctx(&key)).1["override"], true);
+    assert!(s.request("GET", "/api/setup/whoami", None).1.get("override").is_none(), "only SETUP is told there is one");
+
+    // only as a salted hash, in the access file
+    let access = std::fs::read_to_string(show.with_file_name("show.access.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&access).unwrap();
+    assert!(v["override"]["salt"].as_str().is_some() && v["override"]["hash"].as_str().is_some() && !access.contains("774411"));
+    // the show file is as it was: nothing of this goes into it
+    assert_eq!(std::fs::read(&show).unwrap(), before);
+    let log = s.request("GET", "/api/log", None).1.to_string();
+    assert!(!log.contains("774411"), "{log}");
+
+    // it opens SETUP, also after a restart, and says so in the log
+    s.close();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let r = s.request("POST", "/api/setup/unlock", Some(json!({ "pin": "774411" }))).1;
+    assert_eq!((r["ok"].as_bool(), r["message"].as_str()), (Some(true), Some("SETUP UNLOCKED WITH THE OVERRIDE PIN")));
+    let key = r["key"].as_str().unwrap().to_string();
+    assert!(s.request("GET", "/api/log", None).1.to_string().contains("OVERRIDE PIN"));
+    assert!(s.unlock_setup("2468").is_some(), "the Setup PIN still works");
+
+    // removed: it no longer opens anything
+    let gone = s.request_as("POST", "/api/setup/override", Some(json!({ "pin": "" })), setup_ctx(&key)).1;
+    assert_eq!(gone["message"], "OVERRIDE PIN REMOVED");
+    assert!(s.unlock_setup("774411").is_none());
+    s.close();
+}
+
+#[test]
+fn the_override_pin_keeps_the_try_limit_and_needs_admin() {
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let key = s.unlock_setup("2468").expect("key");
+    let set = |pin: &str, k: &str| s.request_as("POST", "/api/setup/override", Some(json!({ "pin": pin })), setup_ctx(k)).1;
+    assert_eq!(set("774411", &key)["ok"], true);
+    for _ in 0..5 { assert!(s.unlock_setup("0000").is_none()); }
+    assert_eq!(s.request("POST", "/api/setup/unlock", Some(json!({ "pin": "774411" }))).1["message"], "TOO MANY TRIES, WAIT A MINUTE");
+
+    // an Engineer has SETUP, but a PIN session is an Admin one, so choosing the PIN is Admin only
+    let add = s.request_as("POST", "/api/auth/user", Some(json!({ "name": "eng", "password": "secret1", "role": "engineer" })), setup_ctx(&key)).1;
+    assert_eq!(add["ok"], true, "{add}");
+    let eng = s.request("POST", "/api/auth/login", Some(json!({ "user": "eng", "password": "secret1" }))).1;
+    assert_eq!(eng["ok"], true, "{eng}");
+    assert_eq!(set("999999", eng["key"].as_str().unwrap())["ok"], false);
+    s.close();
+}
+
 // ---- left running for days: nothing may stop answering until a restart ----
 
 /// A panic while the show document is held (any request can hit one) used to end the feed to every panel and fail

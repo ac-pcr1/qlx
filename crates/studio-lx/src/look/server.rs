@@ -1930,7 +1930,19 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if sh.access.has_users() && !sh.access.trusted(&ctx.addr, ctx.forwarded) {
                 return (200, json!({ "ok": false, "message": "SIGN IN WITH YOUR ACCOUNT" }));
             }
-            (200, sh.access.unlock(&body["pin"], &ctx.addr))
+            let r = sh.access.unlock(&body["pin"], &ctx.addr);
+            if r["override"] == true { log_setup(sh, "SETUP UNLOCKED WITH THE OVERRIDE PIN"); }
+            (200, r)
+        }
+        // Admin only: a PIN session is an Admin one, so whoever chooses a PIN can make one.
+        "POST /api/setup/override" => {
+            if !matches!(sh.access.session(ctx.setup.as_deref(), true), Some((Role::Admin, _))) {
+                return (403, json!({ "ok": false, "setup": false, "message": "UNLOCK SETUP AS ADMIN" }));
+            }
+            let Some(pin) = body["pin"].as_str() else { return (200, json!({ "ok": false, "message": "NO PIN GIVEN" })) };
+            let r = sh.access.set_override(pin);
+            if r["ok"] == true { log_setup(sh, r["message"].as_str().unwrap_or("OVERRIDE PIN CHANGED")); }
+            (200, r)
         }
         k if k.starts_with("GET /api/auth/") || k.starts_with("POST /api/auth/") => auth_route(sh, method, &path, &body, ctx),
         "POST /api/setup/pin" => {
@@ -4208,6 +4220,13 @@ fn tsl_health(sh: &Shared, eng: &LookEngine, tally: Option<Map<String, Value>>) 
     let doc = sh.doc.lock().unwrap();
     let spaces: Vec<&String> = eng.show.spaces.keys().filter(|id| doc.get("spaces").and_then(|s| s.get(id.as_str())).and_then(|s| s.get("tsl")).map_or(false, |t| t.is_object())).collect();
     json!({ "destinations": Value::Object(tally), "spaces": spaces })
+}
+
+/// A Trigger Log row for a change to who can get into SETUP. Never the PIN itself.
+fn log_setup(sh: &Shared, message: &str) {
+    let mut eng = sh.engine.lock().unwrap();
+    let at = eng.now();
+    eng.log_push(json!({ "at": at, "input": "SETUP", "by": "panel", "cmd": null, "ok": true, "message": message }));
 }
 
 fn auth_whoami(sh: &Shared, ctx: &ReqCtx) -> Value {

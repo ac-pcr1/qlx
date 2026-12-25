@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Setup
+- **OVERRIDE PIN** (SETTINGS > SYSTEM > MACHINE): an optional second PIN that opens SETUP if the Setup PIN is lost. Set from an unlocked Setup, kept as a salted hash beside the Setup PIN (never in the show), same try limit, each use logged. None is built in.
+
 ### Left running for days (the panel stopped answering until a restart)
 - A connection the engine never answers (after a sleep or a Wi-Fi drop) is given up after 8 s and dialled again. It could sit on NO LINK for good.
 - Every request ends. A command with no answer says `NO ANSWER: CHECK BEFORE SENDING AGAIN` after 20 s, and lines queued behind it are not sent late. A show reload with no answer is asked again.
