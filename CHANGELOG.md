@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Demo
-- `QLX_DEMO_PIN` (or `--setup-pin`) sets a shared Setup PIN in the public demo. Unlock, lock and settings changes answer; unset, SETUP stays closed. In memory only; settings reset with the demo.
+- Demo Setup PIN: 1234 at start and after every reset (`QLX_DEMO_PIN` changes the default). Unlock, lock and settings changes answer in the demo; everything else stays closed.
 
 ### Show files
 - **RESTORE PART** (SHOW page): bring chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks, spaces, fixture types) from a HISTORY copy, a BACKUP or a show file into the live show. MERGE or REPLACE; same id, different content: SOURCE WINS, LIVE WINS or RENAME; what restored items need comes with them. Preview first; one UNDO step; a copy goes to HISTORY. Never removes what is up; asks again when light would move.
@@ -70,6 +70,13 @@
 
 ### Recording looks
 - `RECORD LOOK` and `RECORD OVERLAY` take a name of several words or with punctuation (`RECORD LOOK Night Wash`). It was rejected as UNRECOGNIZED. The name is kept as typed; the id is a slug.
+### Viewer
+- MODEL on the viewer page: pick a studio `.glb` (FT or M, up to 50 MB, Setup PIN) and it becomes the room. Fixtures sit on the show's plan map over the model's floor rectangle; TRIM and AIM edits still save. Replaced files go to `.prev/`.
+- `rig.json` `plan { min [x, z], max [x, z], trim? }` sets that rectangle; edit it by hand when one model holds several studios. `POST /api/viewer/model`.
+
+### Demo
+- Default demo show is a made-up TV station: Studio A (desk, couch, weather wall, cyc, accents), Studio B1 and B2. 57 fixtures, 4 universes, 18 looks, 17 palettes, 6 overlays, 15 FX, GPI/RossTalk/closure triggers, 3 kiosks, 6 talent.
+- Demo opens with a 3D room for all three studios in the viewer.
 
 ## 0.8.0 (2026-12-24)
 

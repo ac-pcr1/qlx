@@ -2379,6 +2379,18 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/viewer/room" => (200, if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
             else if !crate::util::truthy(&body["room"]) || !(body["room"].is_object() || body["room"].is_array()) { json!({ "ok": false, "message": "NO ROOM" }) }
             else { save_pack(sh, &body["room"]) }),
+        "POST /api/viewer/model" => (200, if !sh.viewer_on { json!({ "ok": false, "message": "VIEWER OFF" }) }
+            else if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
+            else {
+                let glb = crate::util::b64_decode(body["glb"].as_str().unwrap_or(""));
+                let mut rig = body["rig"].clone();
+                if let Some(o) = rig.as_object_mut() { o.insert("qlxViewerPack".into(), json!(1)); o.entry("fixtures").or_insert_with(|| json!({})); }
+                let dir = viewer_pack_dir(sh).unwrap_or_else(|| sh.show_pack.clone());
+                match super::viewer::write_model(&dir, &glb, &rig) {
+                    Ok(()) => { sh.hub.broadcast_all(&json!({ "type": "viewer", "pack": super::viewer::pack_info(&dir) })); json!({ "ok": true, "message": "MODEL SET", "bytes": glb.len() }) }
+                    Err(e) => json!({ "ok": false, "message": format!("MODEL: {e}") }),
+                }
+            }),
         "POST /api/viewer/map" => {
             if !sh.viewer_on { return (200, json!({ "ok": false, "message": "VIEWER OFF" })); }
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP PIN" })); }

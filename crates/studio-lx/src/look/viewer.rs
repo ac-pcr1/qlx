@@ -67,6 +67,12 @@ pub fn rig_problems(rig: &Value) -> Vec<String> {
             if !f["kind"].is_null() && !matches!(f["kind"].as_str(), Some("spot") | Some("fresnel") | Some("panel")) { p.push(format!("fixture {id}: kind spot, fresnel or panel")); }
         },
     }
+    if !rig["plan"].is_null() {
+        let r = |v: &Value| v.as_array().map_or(false, |a| a.len() == 2 && a.iter().all(|n| n.is_number()));
+        let ok = r(&rig["plan"]["min"]) && r(&rig["plan"]["max"]) && (0..2).all(|i| rig["plan"]["min"][i].as_f64() < rig["plan"]["max"][i].as_f64())
+            && (rig["plan"]["trim"].is_null() || rig["plan"]["trim"].as_f64().map_or(false, |t| t > 0.0 && t < 200.0));
+        if !ok { p.push("rig.json: plan min and max [x, z], min below max, optional trim in feet".into()); }
+    }
     if !rig["camera"].is_null() && !(vec3(&rig["camera"]["pos"]) && vec3(&rig["camera"]["target"])) { p.push("rig.json: camera pos and target [x, y, z]".into()); }
     if !rig["layers"].is_null() {
         let ok = rig["layers"].as_object().map_or(false, |m| m.values().all(strs));
@@ -81,6 +87,31 @@ pub fn rig_problems(rig: &Value) -> Vec<String> {
         if !ok { p.push("rig.json: clip min and max [x, y, z], min below max".into()); }
     }
     p
+}
+
+/// A studio model dropped in as the room: `glb` (binary glTF 2, checked) and a rig that places fixtures from the show's plan
+/// map over the model's floor rectangle (`plan`). Files it replaces go to `.prev/`. Any room spec is kept there too, since
+/// it no longer matches the model.
+pub const MODEL_MAX: usize = 50 << 20;
+pub fn write_model(dir: &Path, glb: &[u8], rig: &Value) -> Result<(), String> {
+    if glb.len() < 20 || &glb[..4] != b"glTF" || u32::from_le_bytes([glb[4], glb[5], glb[6], glb[7]]) != 2 { return Err("NOT A GLB FILE (GLTF 2 BINARY)".into()); }
+    if u32::from_le_bytes([glb[8], glb[9], glb[10], glb[11]]) as usize != glb.len() { return Err("GLB FILE IS CUT SHORT".into()); }
+    if glb.len() > MODEL_MAX { return Err("MODEL OVER 50 MB".into()); }
+    let p = rig_problems(rig);
+    if !p.is_empty() { return Err(p[0].to_uppercase()); }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let old: Vec<&str> = ["room.json", "rig.json", "model.glb"].into_iter().filter(|f| dir.join(f).exists()).collect();
+    if !old.is_empty() {
+        let prev = dir.join(".prev");
+        let _ = std::fs::remove_dir_all(&prev);
+        std::fs::create_dir_all(&prev).map_err(|e| e.to_string())?;
+        for f in &old { std::fs::copy(dir.join(f), prev.join(f)).map_err(|e| e.to_string())?; }
+    }
+    let _ = std::fs::remove_file(dir.join("room.json"));
+    super::files::write_json_atomic(&dir.join("rig.json"), rig)?;
+    let tmp = dir.join(format!("model.glb.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, glb).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join("model.glb")).map_err(|e| e.to_string())
 }
 
 /// What the page needs before it loads the files. The folder path stays on the box.
@@ -106,6 +137,19 @@ pub fn pack_info(dir: &Path) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn model_drop_in() {
+        let dir = std::env::temp_dir().join(format!("qlx-model-{}", std::process::id()));
+        let mut glb = b"glTF".to_vec(); glb.extend_from_slice(&2u32.to_le_bytes()); glb.extend_from_slice(&20u32.to_le_bytes()); glb.extend_from_slice(&[0u8; 8]);
+        let rig = json!({ "qlxViewerPack": 1, "units": "m", "name": "x", "plan": { "min": [-5, -4], "max": [5, 4] }, "fixtures": {} });
+        write_model(&dir, &glb, &rig).unwrap();
+        assert!(dir.join("model.glb").exists() && !dir.join("room.json").exists());
+        assert!(write_model(&dir, b"nope nope nope nope nope", &rig).is_err());
+        let bad = json!({ "qlxViewerPack": 1, "plan": { "min": [5, 0], "max": [1, 1] }, "fixtures": {} });
+        assert!(write_model(&dir, &glb, &bad).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn problems() {
         assert!(rig_problems(&json!({ "qlxViewerPack": 1, "fixtures": { "a": { "pos": [0, 1, 2] } } })).is_empty());

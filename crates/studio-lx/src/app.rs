@@ -73,9 +73,8 @@ pub fn run(argv: Vec<String>) -> i32 {
     let demo = crate::look::demo_mode::enabled();
     let again: Vec<String> = std::env::args().skip(1).collect();
     if demo {
-        crate::look::demo_mode::set_pin(crate::look::demo_mode::pin_from_env().or_else(|| o.setup_pin.clone()));
         let file = crate::look::demo_mode::fresh_show().unwrap_or_else(|e| die(&format!("demo show: {e}")));
-        o = LookServerOpts { port: o.port, host: o.host, log: false, persist: false, demo: true, setup_pin: crate::look::demo_mode::pin(), no_tsl: true, sacn_monitor: Some(false), show: Some(file), pair_cli: serde_json::json!({}), ..Default::default() };
+        o = LookServerOpts { port: o.port, host: o.host, log: false, persist: false, demo: true, no_tsl: true, sacn_monitor: Some(false), show: Some(file), pair_cli: serde_json::json!({}), ..Default::default() };
         data = None;
         recover = None;
         seed = None;
