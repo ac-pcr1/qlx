@@ -2,6 +2,7 @@
 //! only what a visitor needs to run the panel. Anything not listed here is refused, so a new route is closed by default.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 
 /// Put the show back this long after the last change.
 pub const IDLE_RESET_MS: u64 = 30 * 60 * 1000;
@@ -10,7 +11,19 @@ static LAST_CHANGE: AtomicU64 = AtomicU64::new(0);
 
 pub fn enabled() -> bool { std::env::var("QLX_DEMO").map_or(false, |v| v == "1") }
 
-pub fn allowed(method: &str, path: &str) -> bool {
+/// The shared demo Setup PIN: `QLX_DEMO_PIN`, else `--setup-pin`. Held in memory only; never written to disk.
+static PIN: Mutex<Option<String>> = Mutex::new(None);
+pub fn set_pin(p: Option<String>) { *PIN.lock().unwrap() = p.filter(|p| !p.is_empty()); }
+pub fn pin() -> Option<String> { PIN.lock().unwrap().clone() }
+/// `QLX_DEMO_PIN`, when set and not empty.
+pub fn pin_from_env() -> Option<String> { std::env::var("QLX_DEMO_PIN").ok().filter(|p| !p.is_empty()) }
+
+pub fn allowed(method: &str, path: &str) -> bool { allowed_with(method, path, pin().is_some()) }
+
+/// With a demo PIN, visitors may unlock and lock SETUP and change settings (kept in the throwaway folder, gone at reset).
+/// Without one, unlock stays closed: the first visitor would otherwise set the PIN.
+fn allowed_with(method: &str, path: &str, pin_set: bool) -> bool {
+    if pin_set && method == "POST" && matches!(path, "/api/setup/unlock" | "/api/setup/lock" | "/api/settings") { return true; }
     match method {
         "GET" | "HEAD" => matches!(path, "/api/look" | "/api/show" | "/api/state" | "/api/health" | "/api/about" | "/api/levels" | "/api/library"
             | "/api/log" | "/api/layers" | "/api/preset" | "/api/preview" | "/api/settings" | "/api/setup/whoami" | "/api/auth/whoami"
@@ -47,6 +60,17 @@ pub fn fresh_show() -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demo_pin_opens_unlock_and_settings_only() {
+        for p in ["/api/setup/unlock", "/api/setup/lock", "/api/settings"] {
+            assert!(allowed_with("POST", p, true), "{p}");
+            assert!(!allowed_with("POST", p, false), "{p}");
+        }
+        for p in ["/api/paths", "/api/outputs", "/api/backup", "/api/show/open", "/api/auth/login", "/api/locations/save", "/api/pair"] {
+            assert!(!allowed_with("POST", p, true), "{p}");
+        }
+    }
 
     #[test]
     fn only_listed_routes_answer() {

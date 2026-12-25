@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Demo
+- `QLX_DEMO_PIN` (or `--setup-pin`) sets a shared Setup PIN in the public demo. Unlock, lock and settings changes answer; unset, SETUP stays closed. In memory only; settings reset with the demo.
+
 ### Show files
 - **RESTORE PART** (SHOW page): bring chosen parts (patch, groups, palettes, looks, overlays, FX, triggers, kiosks, decks, spaces, fixture types) from a HISTORY copy, a BACKUP or a show file into the live show. MERGE or REPLACE; same id, different content: SOURCE WINS, LIVE WINS or RENAME; what restored items need comes with them. Preview first; one UNDO step; a copy goes to HISTORY. Never removes what is up; asks again when light would move.
 - **EXPORT PART**: save chosen parts, with what they need, as a show file of their own.
