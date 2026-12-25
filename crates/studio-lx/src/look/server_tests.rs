@@ -837,7 +837,7 @@ fn https_serves_the_panel_api_and_ca_with_a_chain_a_tablet_can_trust() {
     assert!(body["https"]["names"].as_array().unwrap().iter().any(|n| n == "localhost"));
     // The service worker, from the root.
     let sw = https_get(port, &ca_der, "/sw.js", "");
-    assert!(sw.contains("Service-Worker-Allowed: /") && sw.contains("qlx-0.8.0-"), "{sw}");
+    assert!(sw.contains("Service-Worker-Allowed: /") && sw.contains("qlx-0.8.1-"), "{sw}");
     // The CA certificate is the DER the browser downloads, the same bytes on https.
     let der_resp = {
         use std::io::{Read, Write};
