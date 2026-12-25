@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 (2026-12-25)
 
 ### Setup
 - **OVERRIDE PIN** (SETTINGS > SYSTEM > MACHINE): an optional second PIN that opens SETUP if the Setup PIN is lost. Set from an unlocked Setup, kept as a salted hash beside the Setup PIN (never in the show), same try limit, each use logged. None is built in.
