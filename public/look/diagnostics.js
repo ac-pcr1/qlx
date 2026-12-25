@@ -47,14 +47,14 @@
     const rows = h('tbody');
     const spaces = panel('Spaces', h('div', { class: 'diag-scroll' }, h('table', { class: 't', 'aria-label': 'Spaces' },
       head(['Space', 'Look', 'Air', 'Safety', 'GM', 'Overlays', 'FX', 'Programmer / Manual']), rows)));
-    const output = h('div'), inputs = h('div'), tally = h('div'), show = h('div');
+    const output = h('div'), inputs = h('div'), tally = h('div'), show = h('div'), link = h('div');
     const status = h('div', { class: 'diag-note dim', role: 'status' }, 'LOADING HEALTH…');
     const onAirBanner = h('div', { class: 'diag-onair', role: 'status', 'aria-live': 'polite' });
     onAirBanner.hidden = true;
     host.append(h('div', { class: 'pad diag-overview' },
       tools(exportLink('/api/diagnostics/export?part=overview', 'EXPORT', 'Save health, spaces and warnings as JSON')),
       status, onAirBanner, spaces,
-      h('div', { class: 'diag-health' }, panel('sACN Output', output), panel('Inputs', inputs), panel('TSL Tally', tally), panel('Show', show))));
+      h('div', { class: 'diag-health' }, panel('sACN Output', output), panel('Inputs', inputs), panel('TSL Tally', tally), panel('Show', show), panel('This Browser · Link Log', link))));
     let health, prevShow, prevSpaces;
 
     function renderHealth() {
@@ -87,7 +87,11 @@
         }),
         ...destinations.filter(d => !d.space && d.error).map(d => text(d.error, 'diag-error')));
       const warnings = Q.show.warnings || [];
-      show.replaceChildren(text(health?.showFile || Q.show.name), ...(warnings.length ? warnings.map(warning => text(warning, 'diag-warn')) :
+      const log = Q.linkLog().slice(-15).reverse();
+      link.replaceChildren(...(log.length ? log.map(e => text(`${new Date(e.at).toLocaleString()} · ${e.what}${e.n ? ` ×${e.n}` : ''}`, 'm dim')) : [text(EMPTY, 'dim')]));
+      show.replaceChildren(text(health?.showFile || Q.show.name),
+        ...(health?.faults ? [text(`${health.faults} engine faults since start · see qlx-faults.log beside the show`, 'diag-warn')] : []),
+        ...(warnings.length ? warnings.map(warning => text(warning, 'diag-warn')) :
         [tag('NO WARNINGS', 'live')]));
     }
 

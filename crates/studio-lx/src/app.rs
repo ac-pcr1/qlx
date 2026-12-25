@@ -129,6 +129,10 @@ pub fn run(argv: Vec<String>) -> i32 {
         }
     }
     install_stop_handlers();
+    if !demo {
+        let beside = o.show.as_ref().and_then(|s| s.parent()).filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf()).unwrap_or_else(|| ".".into());
+        crate::look::faults::record(beside.join("qlx-faults.log"));
+    }
     match start_look_server(o) {
         Ok(server) => {
             while !stop_requested() {

@@ -147,6 +147,44 @@ test('a feed that goes silent reads NO LINK', async T => {
   must(!shown, 'the engine is frozen and the panel still reads as linked');
   must(await until(() => QLX.connected), 'does not link again');
 });
+// A socket or a request that is never answered (the PC slept, Wi-Fi dropped): no error and no close ever arrives.
+const never = (u, o) => new Promise((_, no) => o?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
+test('left running: a connection attempt that is never answered is given up and tried again', async T => {
+  await T.open();
+  const Real = globalThis.WebSocket;
+  let dials = 0;
+  globalThis.WebSocket = class { constructor() { dials++; this.readyState = 0; } send() {} close() { this.readyState = 3; } };
+  await T.stop(); await T.start(); await sleep(3000);
+  must(dials > 0, 'the panel did not dial');
+  globalThis.WebSocket = Real;
+  must(await until(() => QLX.connected, 15000), 'the engine is back and the panel still waits on the dead attempt: NO LINK until a reload');
+});
+test('left running: a command that gets no answer ends, and the line behind it is not sent late', async T => {
+  await T.open();
+  if (QLX.waitMs) QLX.waitMs.short = 1500;
+  const was = minidom.fetch;
+  let sent = 0;
+  minidom.fetch = (u, o) => (/api\/cmd/.test(u) && !sent++ ? never(u, o) : was(u, o));
+  fill($('#cmdline'), 'TAKE LOOK NIGHT'); await key('Enter');
+  fill($('#cmdline'), 'TAKE LOOK DAY'); await key('Enter');
+  must(await until(() => /NO ANSWER/.test($('#cmdres').innerText), 5000), `the command line waits for ever: ${$('#cmdres').innerText}`);
+  await sleep(800); minidom.fetch = was;
+  must(sent === 1, `${sent - 1} queued line(s) went out after the stall`);
+  fill($('#cmdline'), 'TAKE LOOK NIGHT'); await key('Enter');
+  must(await until(async () => (await T.state()).spaces.interview.look === 'night'), 'a new line does not go out');
+});
+test('left running: a reload of the show that gets no answer is asked again', async T => {
+  await T.open();
+  if (QLX.waitMs) QLX.waitMs.short = 1500;
+  const was = minidom.fetch;
+  let asked = 0;
+  minidom.fetch = (u, o) => (/api\/look/.test(u) && !asked++ ? never(u, o) : was(u, o));
+  // The show changes while the panel is off the engine, so only its own reload can bring it.
+  await T.stop(); await T.start();
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' });
+  must(await until(() => QLX.show.looks.night.name === 'Late', 8000), 'the screen keeps the old show');
+  minidom.fetch = was;
+});
 test('a load that fails on reconnect recovers', async T => {
   await T.open();
   const ok = T.answerWith(/api\/look/, 502, 'bad gateway');
