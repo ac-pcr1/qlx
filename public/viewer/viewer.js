@@ -372,11 +372,9 @@ function syncEdit() {
 }
 async function setupKey() {
   let key = session.get('qlx.setup');
-  if (key) {
-    const w = await fetch('/api/setup/whoami', { headers: { 'x-qlx-setup': key } }).then(r => r.json()).catch(() => ({}));
-    if (w.setup) return key;
-    session.set('qlx.setup', null); key = null;
-  }
+  const w = await fetch('/api/setup/whoami', key ? { headers: { 'x-qlx-setup': key } } : {}).then(r => r.json()).catch(() => ({}));
+  if (w.setup) return key || 'demo'; // no key and SETUP all the same: the demo, which has no PIN
+  session.set('qlx.setup', null);
   const pin = prompt('SETUP PIN');
   if (pin == null || pin === '') return null;
   const r = await fetch('/api/setup/unlock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }) }).then(x => x.json()).catch(e => ({ ok: false, message: e.message }));

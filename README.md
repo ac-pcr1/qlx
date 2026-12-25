@@ -64,7 +64,7 @@ docker run --rm -p 8080:8080 -v qlx-data:/data qlx
 ```
 
 Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. Extra flags go in `LX_ARGS`.
-`-e QLX_DEMO=1` is the public demo: a throwaway show, no output, no inputs; `/data` and the flags are ignored.  The demo Setup PIN is 1234 at start and after every reset (visitors can change it in SYSTEM > SETUP, CHANGE PIN); `-e QLX_DEMO_PIN=PIN` changes that default.
+`-e QLX_DEMO=1` is the public demo: a throwaway show, no output, no inputs; `/data` and the flags are ignored. The demo asks for no PIN: SETTINGS is open to visitors, and a reset puts everything back.
 
 ## Install
 

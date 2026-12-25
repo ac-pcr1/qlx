@@ -1768,3 +1768,41 @@ fn a_connection_that_never_finishes_its_request_is_closed() {
     ws.until("show");
     s.close();
 }
+
+// ---- the public demo: no PIN at all ----
+
+#[test]
+fn the_demo_asks_for_no_pin_and_still_opens_only_its_own_routes() {
+    let show = sample_copy();
+    let mut o = LookServerOpts::for_tests(&show);
+    o.demo = true;
+    let s = start_look_server(o).expect("start");
+    for who in ["/api/setup/whoami", "/api/auth/whoami"] {
+        let w = s.request("GET", who, None).1;
+        assert_eq!((w["setup"].as_bool(), w["open"].as_bool(), w["pinSet"].as_bool()), (Some(true), Some(true), Some(false)), "{who} {w}");
+    }
+    // SETUP-only writes work with no key
+    let r = s.request("POST", "/api/settings", Some(json!({ "set": { "chipPrefix": 60 } }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    let r = s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "config", "section": "show", "key": "name", "value": "Visitor" } }))).1;
+    assert_eq!(r["ok"], true, "{r}");
+    // an unlock or a lock left over from an older page is harmless, and no PIN is ever made
+    assert_eq!(s.request("POST", "/api/setup/unlock", Some(json!({ "pin": "9999" }))).1["ok"], true);
+    assert_eq!(s.request("POST", "/api/setup/lock", None).1["ok"], true);
+    assert_eq!(s.request("GET", "/api/setup/whoami", None).1["setup"], true);
+    assert!(!show.with_file_name("show.access.json").exists());
+    // nothing else opens up
+    for p in ["/api/setup/pin", "/api/setup/override", "/api/paths", "/api/outputs", "/api/backup", "/api/show/open", "/api/auth/user", "/api/pair", "/api/viewer/model"] {
+        assert_eq!(s.request("POST", p, Some(json!({}))).0, 403, "{p}");
+    }
+    s.close();
+
+    // and a normal engine is as locked as before
+    let show = sample_copy();
+    let s = start_look_server(LookServerOpts::for_tests(&show)).expect("start");
+    let w = s.request("GET", "/api/setup/whoami", None).1;
+    assert_eq!(w["setup"], false, "{w}");
+    assert!(w.get("open").is_none());
+    assert_eq!(s.request("POST", "/api/settings", Some(json!({ "set": { "chipPrefix": 60 } }))).0, 403);
+    s.close();
+}

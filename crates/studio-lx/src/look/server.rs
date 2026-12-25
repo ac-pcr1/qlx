@@ -340,7 +340,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         started,
         port,
         hub: Arc::clone(&hub),
-        access: Arc::new(super::access::Access::new(sibling(&show_path, "access.json"), opts.setup_pin.clone(), opts.setup_timeout.unwrap_or(30.0))),
+        access: Arc::new(super::access::Access::new(sibling(&show_path, "access.json"), opts.setup_pin.clone(), opts.setup_timeout.unwrap_or(30.0)).open_to_all(opts.demo)),
         settings: Arc::new(Mutex::new(super::settings::from_raw(std::fs::read_to_string(sibling(&show_path, "settings.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).as_ref()))),
         settings_file: sibling(&show_path, "settings.json"),
         files: Arc::new(super::files::ShowFiles::new(&show_path, &base_of(&show_path))),
@@ -4213,11 +4213,13 @@ fn tsl_health(sh: &Shared, eng: &LookEngine, tally: Option<Map<String, Value>>) 
 fn auth_whoami(sh: &Shared, ctx: &ReqCtx) -> Value {
     let a = &sh.access;
     let role = ctx.role.unwrap_or(Role::View);
-    json!({
+    let mut out = json!({
         "setup": a.is_setup(ctx.setup.as_deref(), false), "pinSet": a.pin_set(),
         "accounts": a.has_users(), "user": ctx.user, "role": role.name(),
         "trusted": a.trusted(&ctx.addr, ctx.forwarded), "policy": a.policy(),
-    })
+    });
+    if a.is_open() { out["open"] = json!(true); }
+    out
 }
 
 /// `/api/auth/*`: sign in and out, your own password and authenticator, and (Admin) accounts and policy.

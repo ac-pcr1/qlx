@@ -1273,6 +1273,7 @@
     e.preventDefault(); if (e.repeat) return; if (e.shiftKey) Q.saveShowAs(); else Q.saveShow();
   });
   Q.lock = (msg) => {
+    if (Q.auth?.open) return; // the demo has no PIN, so there is nothing to lock
     if (Q.setupKey) Q.call('POST', '/api/setup/lock', {}).catch(() => {});
     Q.setupKey = null; Q.setupOk = false; session.set('qlx.setup', null); built = false;
     if (msg) Q.toast(msg, true);
@@ -1389,7 +1390,7 @@
       ...(Q.about?.viewer === true ? [{ label: 'VIEWER', run: () => window.open('/viewer', '_blank') }] : []),
       ...(Q.mode !== 'run' ? [{ label: 'SAVE', run: () => Q.saveShow() }] : []),
       { label: 'LABS', title: 'Test tweaks and simulators, not final settings', run: () => Q.go('labs') },
-      ...(Q.mode === 'setup' && Q.setupOk ? [{ label: 'LOCK', run: () => Q.lock() }] : []),
+      ...(Q.mode === 'setup' && Q.setupOk && !Q.auth?.open ? [{ label: 'LOCK', run: () => Q.lock() }] : []),
     ];
     // A phone never configures: no SETTINGS, SHOW FILE or LABS in its menu.
     return Q.phone ? items.filter(it => !['SETTINGS', 'SHOW FILE', 'LABS', 'LOCK', 'SAVE'].includes(it.label)) : items;
