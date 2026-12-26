@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### FX editor
+- Picking through templates, effects and effect types no longer asks to discard when nothing was changed. A template or new effect can still be saved as it is.
+- Back on a saved effect's own type, its settings come back instead of the defaults.
+- A real change asks once, and the item you clicked opens after DISCARD.
+
 ### Viewer
 - Lights can be picked again: a click dropped a footcandle pin whenever FC was on. Pins now drop only with the DROP PIN tool.
 - A saved trim or aim stays. It was in the show file, but the viewer was never told and drew the default again.
