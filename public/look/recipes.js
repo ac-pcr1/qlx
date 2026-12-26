@@ -51,7 +51,8 @@
 
   // ---- graph: asked of the engine 150 ms after the last change ----
   // graph: { data, svg, note, page, at } what is drawn; page counts windows from the effect's start.
-  let graph = null, frame = 0, phase = null;
+  let graph = null, frame = 0, phase = null, painted = 0;
+  const PAINT_EVERY = 80; // ms between repaints of the picked icons
   function schedulePreview() {
     clearTimeout(timer);
     timer = setTimeout(() => preview(), 150);
@@ -59,18 +60,33 @@
   async function preview(page = null) {
     if (!$('#fxgraphbox') || !draft) return;
     const n = ++asked, from = page != null && graph ? page * graph.data.cycles : undefined;
-    const r = await Q.call('POST', '/api/fx/preview', { effect: draft, from });
+    const r = await Q.call('POST', '/api/fx/preview', { effect: draft, from, open: Q.fxPicker.open || '' });
     const box = $('#fxgraphbox');
     if (n !== asked || !box) return;
     graph = null;
+    if (r.ok) Q.fxPicker.drawn(r);
     if (!r.ok) box.replaceChildren(h('div', { class: 'busmsg bad m', role: 'alert' }, r.message));
-    else if (!r.tracks.length) box.replaceChildren(h('div', { class: 'dim m' }, `NONE OF THE TARGETS CAN DO ${draft.generator.startsWith('colour_') ? 'COLOUR' : up(draft.settings.param || 'INTENSITY')}`));
+    else if (!r.tracks.length) box.replaceChildren(h('div', { class: 'dim m' }, 'NONE OF THE CHANNELS PICKED CAN DO THIS EFFECT'));
     else {
       const note = h('div', { class: 'dim busfield-hint', id: 'fxgraphnote' });
-      graph = { data: r, svg: Q.fxGraph(r), note, page: Math.round(r.from / r.cycles), at: performance.now() };
-      box.replaceChildren(...[r.example ? h('div', { class: 'fxexample m', role: 'status' }, h('b', {}, 'EXAMPLE FIXTURES'), ' NO TARGETS PICKED: THIS EFFECT PUTS OUT NOTHING') : null, graph.svg, note].filter(Boolean));
+      const map = r.map ? Q.fxMap(r, { open: Q.fxPicker.show, name: Q.fxPicker.chan, group: groupOf() }) : null;
+      graph = { data: r, svg: Q.fxGraph(r), map, note, page: Math.round(r.from / r.cycles), at: performance.now() };
+      box.replaceChildren(...[r.example ? h('div', { class: 'fxexample m', role: 'status' }, h('b', {}, 'EXAMPLE FIXTURES'), ' NO CHANNELS PICKED: THIS EFFECT PUTS OUT NOTHING') : null, map ? openBar(r) : null, graph.svg, map, note].filter(Boolean));
       if (!frame) sweep();
     }
+  }
+  // Which of the channels in the map is drawn as a waveform: a tap on its row, these, or SHOW on the line.
+  function openBar(r) {
+    const id = r.tracks[0].id, at = r.line.indexOf(id);
+    return h('div', { class: 'fxopenbar m' }, h('button', { type: 'button', class: 'mini', 'data-action': 'open-last', 'aria-label': 'Last channel', onclick: () => Q.fxPicker.step(-1) }, '◀'),
+      h('b', { id: 'fxopen' }, Q.fxPicker.chan(id)), h('button', { type: 'button', class: 'mini', 'data-action': 'open-next', 'aria-label': 'Next channel', onclick: () => Q.fxPicker.step(1) }, '▶'),
+      h('span', { class: 'dim' }, `${at + 1} OF ${r.of}`));
+  }
+  // The map's side labels: the smallest group a channel is in, else its type.
+  function groupOf() {
+    const names = new Map();
+    for (const s of Q.rig.groupSections(Q.spaceOf())) if (s.key !== 'g:') for (const f of s.ids) names.set(f, up(s.name));
+    return id => names.get(id) || up(Q.show.fixtures[id]?.type || '');
   }
   // Running and saved: the marker stands where the engine says the effect is. Otherwise it plays the draft through.
   function sweep() {
@@ -89,11 +105,17 @@
       share = windows - page;
     } else share = ((now - graph.at) / 1000 / data.window) % 1;
     svg.mark(share);
+    graph.map?.mark(share);
+    if (now - painted > PAINT_EVERY) {
+      painted = now;
+      const track = new Map(data.tracks.map(t => [t.id, t])), n = data.tracks[0].samples.length, i = Math.max(0, Math.min(n - 1, Math.floor(share * n)));
+      Q.fxPicker.paint(id => (graph.map ? graph.map.colourAt(id, share) : Q.fxColourAt(track.get(id), i)));
+    }
     const live = !!(run && Number.isFinite(run.cycles));
     if (graph.live !== live) {
       graph.live = live;
       svg.classList.toggle('live', live);
-      note.textContent = `${data.window.toFixed(2)} s · over a ${data.under_sat ? 'full colour look at 30% · HUE ALONE DOES NOT SHOW ON WHITE' : 'white look at 30%'}${data.of > data.tracks.length ? ` · ${data.tracks.length} OF ${data.of} FIXTURES` : ''}${live ? ' · MARKER: LIVE OUTPUT' : ''}`;
+      note.textContent = `${data.window.toFixed(2)} s · over a ${data.under_sat ? 'full colour look at 30% · HUE ALONE DOES NOT SHOW ON WHITE' : 'white look at 30%'}${data.map?.each > 1 ? ` · MAP: 1 IN ${data.map.each} CHANNELS` : ''}${live ? ' · MARKER: LIVE OUTPUT' : ''}`;
     }
   }
 
@@ -270,36 +292,7 @@
     ];
   }
 
-  function targetsField() {
-    const count = h('span', { class: 'dim m' });
-    const inp = h('input', { class: 'm', type: 'text', id: 'fxtargets', value: (draft.targets || []).join(' '), placeholder: '1-5+23-30+G3 or group ids', 'aria-label': 'targets' });
-    const say = () => { count.textContent = draft.targets?.length ? `${draft.targets.join(' ')}` : 'NONE YET · NO OUTPUT'; };
-    const commit = () => {
-      const raw = inp.value.trim();
-      let targets = raw ? raw.split(/[\s,]+/).filter(Boolean) : [];
-      // Group and fixture ids go in as typed; anything else is a command-line target expression.
-      if (raw && !targets.every(t => Q.show.fixtures?.[t] || Q.show.groups?.[t]) && Q.parseTargetExpression) {
-        const r = Q.parseTargetExpression(raw, spaceId());
-        if (!r.ok) { inp.classList.add('bad'); Q.toast(r.message || 'BAD TARGETS', true); return; }
-        targets = r.targets;
-      }
-      inp.classList.remove('bad');
-      if (targets.join(' ') === (draft.targets || []).join(' ')) return;
-      draft.targets = targets;
-      say();
-      touch();
-    };
-    inp.addEventListener('change', commit);
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
-    const use = h('button', { type: 'button', class: 'mini', title: 'Copy groups and fixtures from the command bar selection', onclick: () => {
-      const ids = (Q.bar?.targets || []).map(t => String(t).match(/^(group|fix):(.+)$/)?.[2]).filter(Boolean);
-      if (!ids.length) return Q.toast('SELECT GROUPS OR CHANNELS FIRST', true);
-      inp.value = [...new Set(ids)].join(' ');
-      commit();
-    } }, 'USE SELECTION');
-    say();
-    return field('TARGETS', h('span', { class: 'bustarget-wrap' }, h('span', { class: 'busrow' }, inp, use), count), 'in order: the order drives the spread');
-  }
+  const sortBy = word => { if (word === 'pick') delete draft.sort; else draft.sort = word; };
 
   // ---- actions ----
   async function send(label, id, effect) {
@@ -322,7 +315,7 @@
   };
   function create() {
     selected = freeId('new-effect');
-    draft = { name: 'New effect', space: spaceId(), generator: 'colour_wave', period: 6, targets: [], settings: structuredClone(NEW_SETTINGS.colour_wave) };
+    draft = { name: 'New effect', space: spaceId(), generator: 'colour_wave', period: 6, targets: Q.fxPicker.selected(spaceId()), gaps: false, settings: structuredClone(NEW_SETTINGS.colour_wave) };
     dirty = true;
     message = null;
     remount();
@@ -334,12 +327,12 @@
     sig = '';
     Q.render();
   }
-  // A template opens as an unsaved effect in this space; SAVE stores the copy. Targets are set after.
+  // A template opens as an unsaved effect in this space, on the channels selected; SAVE stores the copy.
   function fromTemplate(tid) {
     const T = templates?.[tid];
     if (!T) return;
     selected = freeId(tid);
-    draft = { ...structuredClone(T), space: spaceId(), targets: [] };
+    draft = { ...structuredClone(T), space: spaceId(), targets: Q.fxPicker.selected(spaceId()), gaps: false };
     dirty = true;
     message = null;
     remount();
@@ -412,8 +405,7 @@
     const section = h('section', { class: 'busedit' },
       head,
       message ? h('div', { class: 'busmsg bad m', role: 'alert' }, message) : null,
-      h('div', { class: 'fxgraphbox', id: 'fxgraphbox' }, h('div', { class: 'dim m' }, 'DRAWING…')),
-      h('div', { class: 'busgrid' },
+      h('div', { class: 'busgrid fxwhat' },
         field('NAME', name),
         field('GENERATOR', seg('fxgenerator', GENERATORS, draft.generator, g => change(() => {
           const colours = draft.settings.colours || [];
@@ -423,13 +415,17 @@
           for (const k of RATE_KEYS) delete draft[k];
           delete draft.spread;
           if (PERIODS[g]) draft.period = PERIODS[g];
-        }))),
-        targetsField(),
+        })))),
+      h('div', { class: 'fxwork' },
+        h('div', { class: 'fxgraphbox', id: 'fxgraphbox' }, h('div', { class: 'dim m' }, 'DRAWING…')),
+        Q.fxPicker.mount(draft, { changed: touch, open: () => preview(graph?.data.map ? graph.page : null), sort: word => change(() => sortBy(word)) })),
+      h('div', { class: 'busgrid' },
         draft.generator.startsWith('colour_') ? colourList() : null,
         ...generatorFields(),
         common('spread', 'SPREAD %', punch ? 0 : 100, { min: 0, max: 100, step: 1 }),
         field('ORDER', h('select', { class: 'm', 'aria-label': 'order', onchange: e => { draft.order = e.target.value; touch(); } },
           ORDERS.map(o => h('option', { value: o, selected: (draft.order ?? 'forward') === o }, up(o))))),
+        field('SORT', seg('fxsort', [['pick', 'AS PICKED'], ['channel', 'CHANNEL'], ['stage', 'STAGE']], draft.sort ?? 'pick', v => change(() => sortBy(v))), 'before ORDER · STAGE: left to right'),
         field('FADE IN s', number('in', '0')),
         field('FADE OUT s', number('out', punch ? '0.5' : '0')),
         field('PRIORITY', number('priority', punch ? '100' : '0'), 'higher wins'),

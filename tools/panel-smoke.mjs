@@ -1,7 +1,7 @@
 // Smoke test: the panel must render (not sit on CONNECTING…) on a fresh start with no show, and with the sample show.
 // Needs a built engine (cargo build -p studio-lx) and playwright (NODE_PATH). Run: node tools/panel-smoke.mjs
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -170,8 +170,7 @@ async function effectEditor(port) {
     await redrawn();
     await page.click('[data-action="add-colour"]');
     await redrawn();
-    await page.fill('#fxtargets', 'bg-1 bg-2 bg-3');
-    await page.press('#fxtargets', 'Enter');
+    for (const id of ['bg-1', 'bg-2', 'bg-3']) await page.click(`#fxpicker [data-ch="${id}"]`);
     await page.waitForFunction(() => document.querySelectorAll('svg.fxgraph .fxtrack').length === 3, null, { timeout: 8000 });
     await page.click('[data-action="save-effect"]');
     await page.waitForSelector('.busitem[data-effect="goal-punch"]', { timeout: 8000 });
@@ -217,8 +216,7 @@ async function effectEditor(port) {
     for (const g of ['pulse', 'chase', 'random', 'fire', 'flicker', 'lightning', 'tv', 'colour_wave']) {
       await page.click('[data-action="new-effect"]');
       await redrawn();
-      await page.fill('#fxtargets', 'bg-1 bg-2');
-      await page.press('#fxtargets', 'Enter');
+      for (const id of ['bg-1', 'bg-2']) await page.click(`#fxpicker [data-ch="${id}"]`);
       await page.click(`#fxgenerator [data-key="${g}"]`);
       await redrawn();
       await page.waitForTimeout(700);
@@ -233,6 +231,64 @@ async function effectEditor(port) {
   } finally { await browser.close(); srv.kill(); }
 }
 await effectEditor(18184);
+
+// EDIT · FX on a rig of 130: the picker, the map and the open waveform fit and line up at every width.
+async function bigPicker(port) {
+  const data = mkdtempSync(join(tmpdir(), 'qlx-smoke-')), show = join(data, 'show.qlx.json');
+  const d = JSON.parse(readFileSync(join(root, 'test/fixtures/sample-show.qlx.json'), 'utf8'));
+  Object.assign(d.spaces.interview.universes, { 21: { priority: 150 }, 22: { priority: 150 } });
+  for (let i = 0; i < 130; i++) {
+    const colour = i < 100;
+    d.fixtures[201 + i] = { ...structuredClone(d.fixtures[colour ? 'bg-1' : 'back-l']), label: `L${201 + i}`, universe: colour ? 21 : 22, address: 1 + (i % 100) * 5, map: { x: 4 + (i % 13) * 7.6, y: 8 + Math.floor(i / 13) * 9 } };
+  }
+  const run = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
+  Object.assign(d.groups, { cyc: { name: 'Cyc', number: 7, members: run(201, 250) }, sides: { name: 'Sides', number: 8, members: run(251, 280) }, set: { name: 'Set', number: 9, members: run(281, 300) } });
+  writeFileSync(show, JSON.stringify(d));
+  const srv = spawn(bin, [`--data=${data}`, `--port=${port}`, `--show=${show}`, '--no-sacn', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore' });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const url = `http://127.0.0.1:${port}/`;
+    for (let i = 0; i < 40; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(r => setTimeout(r, 500)); }
+    await page.goto(url);
+    await page.waitForSelector('#cmdline', { timeout: 15000 });
+    await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
+    await page.click('[data-action="new-effect"]');
+    const type = async line => { await page.fill('#cmdline', line); await page.press('#cmdline', 'Enter'); await page.waitForTimeout(400); };
+    await page.waitForFunction(() => window.QLX.check('CH 201').state === 'ok', null, { timeout: 8000 });
+    await type('GROUP 7 + GROUP 8 + CH 301 THRU 304');
+    await page.waitForSelector('.fxmap[data-rows="80"]', { timeout: 8000 });
+    await type('SHOW 230');
+    if (await page.locator('#fxopen').innerText() !== 'CH 230') throw new Error(`picker: open is ${await page.locator('#fxopen').innerText()}`);
+    // A tap on a row of the map opens that channel.
+    const box = await page.locator('.fxmapplot').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 10.5 / 80);
+    await page.waitForFunction(() => document.querySelector('#fxopen')?.textContent === 'CH 211', null, { timeout: 8000 });
+    await page.locator('#fxpicker .fxfold[aria-expanded="false"]').first().click();
+    const shot = async name => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name), fullPage: true }); };
+    for (const width of [1920, 1400, 1180, 1000]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const layout of ['TYPES', 'GROUPS', 'PLAN']) {
+        await type(`VIEW ${layout}`);
+        const bad = await page.evaluate(() => {
+          const out = [], r = s => document.querySelector(s).getBoundingClientRect(), pick = r('#fxpicker');
+          for (const el of document.querySelectorAll('#fxpicker button')) { const b = el.getBoundingClientRect(); if (b.right > pick.right + 1 || b.left < pick.left - 1) out.push(`${el.textContent} runs out of the picker`); }
+          const wave = r('svg.fxgraph .fxplot'), map = r('.fxmapplot');
+          if (Math.abs(wave.left - map.left) > 4 || Math.abs(wave.right - map.right) > 4) out.push(`waveform ${wave.left}..${wave.right}, map ${map.left}..${map.right}`);
+          return out.slice(0, 3);
+        });
+        if (bad.length) throw new Error(`picker at ${width} px, ${layout}: ${bad}`);
+        if (width >= 1400) await shot(`fx-picker-${layout.toLowerCase()}-${width}.png`);
+      }
+    }
+    if (errors.length) throw new Error(`picker: ${JSON.stringify(errors)}`);
+    console.log('ok  fx channel picker');
+  } finally { await browser.close(); srv.kill(); }
+}
+await bigPicker(18187);
 
 // Recordings: save a capture, run it, set it up, take a snapshot, and save another from the sACN page.
 async function recordings(port) {

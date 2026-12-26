@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### FX editor
+- **Channel picker** in place of the TARGETS field and USE SELECTION: the space's fixtures as icons, by TYPES (in their groups), GROUPS or on the PLAN. The lens shows what a fixture can do (white, warm and cool, colour); what cannot do the effect is left out and named with the reason. Tap to add or take out, THRU for a run, a heading for all of it, UNDO PICK, CLEAR. Picked icons carry their number in the spread and show the effect's colour as it moves.
+- A whole group goes in by its name, so the effect follows the group; taking one channel out leaves the rest as channels. + NEW EFFECT and the templates start on what is selected on the line.
+- **Every channel is in the graph.** Up to four are a waveform each. More are a map, one row a channel in the order the spread runs, with one of them open as a waveform above it (◀ ▶, a tap on its row, or `SHOW 214`). It drew four channels of however many.
+- Channels an effect does nothing on are marked SKIPPED. They still hold a place in the spread of an effect saved before, so it runs as it did, until CLOSE GAPS. New effects have no gaps.
+- SORT: AS PICKED, CHANNEL or STAGE (left to right on the plan), before ORDER.
+- On this page, with an effect open, a line that only selects picks its channels (`CH 201 THRU 224`, `+ GROUP 6 - CH 210`) and leaves the selection for MANUAL as it was. Also `TYPE PANEL`, `- SKIPPED`, `SORT STAGE`, `GAPS CLOSED`, `SHOW 214`, `VIEW PLAN`, `UNDO PICK`, `CLEAR CHANNELS` (F1, FX PAGE: CHANNELS).
+- 0.8.1 and older open a show with SORT or closed gaps, and run those effects in the order picked, gaps and all.
 - Colour effects have the waveform graph intensity effects have. Each thing an effect drives has its own line: INTENSITY, HUE, SAT, CCT, or COLOUR, which climbs through the effect's colours by their number in the list and is filled with the colour at that moment. A colour effect whose levels differ shows INTENSITY too.
 - While a saved effect runs, the marker stands where the output is.
 - An effect with no targets is drawn on example fixtures, marked as an example that puts out nothing. A pulse, chase or random drew nothing.
