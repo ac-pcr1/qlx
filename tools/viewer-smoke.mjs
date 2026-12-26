@@ -47,7 +47,7 @@ try {
   const feet = (page, id, what = 'pos') => page.evaluate(([id, what]) => window.viewerTest.S.fx.get(id)[what].toArray(), [id, what]);
   const picked = page => page.evaluate(() => window.viewerTest.edit.selection);
   const pins = page => page.evaluate(() => window.viewerTest.FCS.pins.length);
-  const shot = async (page, name) => { if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
+  const shot = async (page, name) => { if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: join(shots, `${name}.png`) }); if (process.env.VIEWER_LOG) { const b = (await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css' })).toString('base64'); for (let i = 0; i < b.length; i += 6000) console.log(`IMG ${name} ${b.slice(i, i + 6000)}`); } } };
   const near = (a, b, e = 0.1) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a.map(n => n.toFixed(2))} is not ${b.map(n => n.toFixed(2))}`));
   // A light clear of the panels and of its neighbours on screen.
   const clear = page => page.evaluate(() => { const { S, camera, THREE } = window.viewerTest, at = id => { const v = new THREE.Vector3().copy(S.fx.get(id).pos).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
@@ -127,6 +127,7 @@ try {
     await fetch(`${url}/api/command`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: { op: 'place', positions: { [a]: { x: 40, y: 40 } } } }) });
     const m = JSON.parse(readFileSync(show)).fixtures[a].map; assert.equal(m.x, 40); assert.equal(m.trim, 13); assert.equal(m.target.length, 3);
   });
+  await page.context().close();   // one 3D page at a time: the runner draws in software
   const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await step('phone: options start folded, a tap picks a light, the card fits', async () => {
     assert.ok(await phone.evaluate(() => document.querySelector('#hud').classList.contains('fold'))); await shot(phone, 'phone-folded');
@@ -136,6 +137,7 @@ try {
     assert.ok(over.gap >= 0 && over.right >= 0 && over.bottom >= 0, JSON.stringify(over));
     await phone.tap('#fold'); assert.ok(await phone.isVisible('#space')); await shot(phone, 'phone-options');
   });
+  await phone.context().close();
   const elo = await open({ viewport: { width: 1024, height: 600 }, hasTouch: true });
   await step('small touch screen: the options scroll inside the screen and fold', async () => {
     await shot(elo, 'small'); await elo.click('#fold').catch(() => {});
