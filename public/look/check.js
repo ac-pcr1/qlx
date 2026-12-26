@@ -41,7 +41,8 @@ async function showFor() {
 // { state: 'empty' | 'ok' | 'incomplete' | 'error', message, echo, at, confirm }.
 Q.check = line => {
   if (!String(line).trim()) return { state: 'empty' };
-  const local = Q.part?.check(line); // RESTORE … FROM, APPLY, CANCEL are the panel's own (part.js)
+  // The panel's own: RESTORE … FROM, APPLY, CANCEL (part.js), and the open effect's channels (fx-picker.js).
+  const local = Q.part?.check(line) || Q.fxPicker?.check(line);
   if (local) return local;
   if (!compiled || compiledSeq !== Q.show?.seq) { showFor(); if (!compiled) return { state: 'unknown' }; }
   const ctx = { space: Q.bar?.space || Q.space, mode: Q.mode === 'run' ? 'run' : 'edit', ui: Q.mode, selection: Q.bar?.targets || [], open: Q.bar?.open || null };
@@ -100,6 +101,20 @@ Q.parseTargetExpression = (text, space) => {
     echo: p.echo,
     line,
   };
+};
+
+// A line that is a selection and nothing else, for the FX page's channel picker: what each part of it means, in order.
+// `selection` is what + and - are added to. Null when the line does something else, or does not parse.
+Q.parseSelection = (text, selection, space) => {
+  if (!compiled || compiledSeq !== Q.show?.seq) { showFor(); if (!compiled) return null; }
+  let p;
+  try { p = cli.parse(String(text), { space, mode: 'edit', selection, open: null }); } catch { return null; }
+  if (!p.ok || !p.selection?.length || p.commands?.length || p.go || p.help || p.recall) return p.ok === false ? { ok: false, message: p.message } : null;
+  const items = p.selection.map(s => {
+    const out = String(s).startsWith('-'), ref = out ? s.slice(1) : s;
+    return { out, group: ref.match(/^group:(.+)$/)?.[1], fixtures: expandTargets(compiled, null, [ref]).fixtures };
+  });
+  return { ok: true, echo: p.echo, items };
 };
 
 // ---------- the bar ----------
@@ -426,7 +441,8 @@ function openHelp(word = '') {
   const show = () => {
     const w = find.value.trim();
     const hit = w ? findTopic(w) : null;
-    const list = hit ? [hit] : w ? TOPICS.filter(t => (t.title + ' ' + t.words.join(' ') + ' ' + t.syntax.join(' ')).toUpperCase().includes(w.toUpperCase())) : TOPICS;
+    const all = [...TOPICS, ...(Q.helpTopics || [])], own = w && (Q.helpTopics || []).filter(t => t.words.includes(w.toUpperCase()));
+    const list = hit ? [hit, ...own] : w ? all.filter(t => (t.title + ' ' + t.words.join(' ') + ' ' + t.syntax.join(' ')).toUpperCase().includes(w.toUpperCase())) : all;
     const catalog = commandCatalog().filter(r => r.kind === 'command');
     const filteredCatalog = !w ? catalog : catalog.filter(r => `${r.command} ${r.topic} ${r.example} ${r.meaning}`.toUpperCase().includes(w.toUpperCase()));
     Q.put(body,

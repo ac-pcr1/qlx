@@ -8,7 +8,7 @@ use super::bus::{compile_recipe, BusInst, BusRecipe};
 use super::fx::{positions, RateSpec, ORDERS};
 use super::params::{lerp_param, progress};
 use super::resolve::{cm_tag, SpaceState};
-use super::show::{compile_set_in, Show};
+use super::show::{compile_set_in, Fixture, Show};
 use super::colour::{native_xy, xy_to_hs};
 use super::resolve::{cm_from_tag, FixState};
 use indexmap::IndexMap;
@@ -18,6 +18,7 @@ pub mod colour_punch;
 pub mod fire;
 pub mod flicker;
 pub mod lightning;
+pub mod limits;
 pub mod tv;
 pub mod colour_wave;
 pub mod mix;
@@ -84,21 +85,75 @@ pub(crate) fn colours(s: &Value, min: usize) -> Result<Vec<Colour>, String> {
     }
     list.iter()
         .map(|c| {
-            let get = |k: &str, hi: f64| c.get(k).and_then(Value::as_f64).filter(|n| (0.0..=hi).contains(n));
-            let (Some(hue), Some(sat)) = (get("hue", 360.0), get("sat", 100.0)) else {
+            let get = |k: &str| c.get(k).and_then(Value::as_f64).filter(|n| limits::colour(k).ok(*n));
+            let (Some(hue), Some(sat)) = (get("hue"), get("sat")) else {
                 return Err("a colour needs hue 0..360 and sat 0..100".to_string());
             };
             let intensity = match c.get("intensity") {
                 None => None,
-                Some(_) => Some(get("intensity", 100.0).ok_or("colour intensity must be 0..100")?),
+                Some(_) => Some(get("intensity").ok_or("colour intensity must be 0..100")?),
             };
             Ok(Colour { hue, sat, intensity })
         })
         .collect()
 }
 
+/// What SORT may be: the order the spread runs in before ORDER is applied.
+pub const SORTS: [&str; 3] = ["pick", "channel", "stage"];
+
 /// Compile one `effects.<id>` entry. Problems go to `errors`, prefixed `Effect <id>:`.
+///
+/// `sort` puts the targets in channel or stage order (left to right on the plan) instead of the order they are listed.
+/// `gaps: false` spreads the effect over only the fixtures it works on; without it a fixture that cannot do the effect
+/// keeps its place in the spread. An effect with neither compiles as it always has.
 pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>) -> Option<EffectDef> {
+    let def = compile_listed(id, raw, show, errors, warnings)?;
+    let mut ok = true;
+    let sort = raw.get("sort").map_or(Some("pick"), Value::as_str).filter(|s| SORTS.contains(s)).unwrap_or_else(|| {
+        errors.push(format!("Effect {id}: sort must be pick, channel or stage"));
+        ok = false;
+        "pick"
+    });
+    let gaps = raw.get("gaps").map_or(Some(true), Value::as_bool).unwrap_or_else(|| {
+        errors.push(format!("Effect {id}: gaps must be true or false"));
+        ok = false;
+        true
+    });
+    if !ok {
+        return None;
+    }
+    if gaps && sort == "pick" {
+        return Some(def);
+    }
+    let mut list = def.listed().to_vec();
+    if !gaps {
+        list.retain(|f| show.fixtures.get(f).is_some_and(|x| def.drives(x)));
+    }
+    sort_fixtures(&mut list, sort, show);
+    // With none it works on there is nothing to spread: it stays as listed, and puts nothing out.
+    if list.is_empty() || list == def.listed() {
+        return Some(def);
+    }
+    let mut raw = raw.clone();
+    raw["targets"] = serde_json::json!(list);
+    compile_listed(id, &raw, show, errors, &mut vec![])
+}
+
+fn sort_fixtures(list: &mut [String], sort: &str, show: &Show) {
+    if sort == "pick" {
+        return;
+    }
+    // The channel number the panel shows: the id, or the address of a fixture with a name. What is not on the plan
+    // comes after what is.
+    let key = |f: &String| {
+        let fixture = show.fixtures.get(f);
+        let x = if sort == "stage" { fixture.and_then(|x| x.map).map_or(f64::INFINITY, |m| m.0) } else { 0.0 };
+        (x, f.parse::<f64>().ok().or(fixture.map(|x| x.address as f64)).unwrap_or(f64::INFINITY), f.clone())
+    };
+    list.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
+}
+
+fn compile_listed(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>) -> Option<EffectDef> {
     let before = errors.len();
     let mut bad = |m: String| errors.push(format!("Effect {id}: {m}"));
     if !raw.is_object() {
@@ -142,20 +197,21 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
     };
     let punch = matches!(generator, Generator::ColourPunch(_));
 
-    let mut num = |k: &str, dflt: f64, lo: f64, hi: f64| match raw.get(k) {
+    let mut num = |k: &str, dflt: f64| match raw.get(k) {
         None => dflt,
-        Some(v) => v.as_f64().filter(|n| (lo..=hi).contains(n)).unwrap_or_else(|| {
-            bad(format!("{k} must be a number from {lo} to {hi}"));
+        Some(v) => v.as_f64().filter(|n| limits::common(k).ok(*n)).unwrap_or_else(|| {
+            let l = limits::common(k);
+            bad(format!("{k} must be a number from {} to {}", l.min, l.max.unwrap_or(f64::INFINITY)));
             dflt
         }),
     };
-    let spread = num("spread", if punch { 0.0 } else { 100.0 }, 0.0, 100.0);
-    let inn = num("in", 0.0, 0.0, 3600.0);
-    let out = num("out", if punch { 0.5 } else { 0.0 }, 0.0, 3600.0);
-    let level = num("level", 1.0, 0.0, 1.0);
-    let duration = raw.get("duration").map(|_| num("duration", 1.0, 0.001, 86_400.0));
-    let priority = num("priority", if punch { 100.0 } else { 0.0 }, -1000.0, 1000.0) as i64;
-    let seed = num("seed", 1.0, i32::MIN as f64, i32::MAX as f64) as i32;
+    let spread = num("spread", if punch { 0.0 } else { 100.0 });
+    let inn = num("in", 0.0);
+    let out = num("out", if punch { 0.5 } else { 0.0 });
+    let level = num("level", 1.0);
+    let duration = raw.get("duration").map(|_| num("duration", 1.0));
+    let priority = num("priority", if punch { 100.0 } else { 0.0 }) as i64;
+    let seed = num("seed", 1.0) as i32;
 
     let order = word(raw, "order", "forward").to_string();
     if !ORDERS.contains(&order.as_str()) {
@@ -205,7 +261,7 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         }
         let mut r = RateSpec { hz: None, bpm: None, period: Some(dflt) };
         if let Some(k) = given.first() {
-            match raw.get(*k).and_then(Value::as_f64).filter(|n| *n > 0.0) {
+            match raw.get(*k).and_then(Value::as_f64).filter(|n| limits::common(k).ok(*n)) {
                 Some(n) => {
                     r.period = None;
                     match *k {
@@ -350,6 +406,26 @@ pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
 }
 
 impl EffectDef {
+    /// Every fixture it is put on, in the order the spread is worked out from.
+    pub fn listed(&self) -> &[String] {
+        match &self.generator {
+            Generator::Recipe(r) => &r.fx.fixtures,
+            _ => &self.fixtures,
+        }
+    }
+
+    /// Whether it does anything on this fixture: a colour effect does nothing on a white one.
+    pub fn drives(&self, f: &Fixture) -> bool {
+        match &self.generator {
+            Generator::Recipe(r) => match &r.fx.param {
+                Some(p) => f.params.contains(p),
+                None => r.fx.params.get(&f.id).is_some_and(|own| own.iter().any(|p| f.params.contains(p))),
+            },
+            _ if self.is_texture() => f.params.contains("intensity"),
+            _ => f.params.contains("hue"),
+        }
+    }
+
     /// Fire, flicker, lightning and TV: they shape intensity and leave the fixture's colour unless asked.
     pub fn is_texture(&self) -> bool {
         matches!(self.generator, Generator::Fire(_) | Generator::Flicker(_) | Generator::Lightning(_) | Generator::Tv(_))
@@ -541,11 +617,12 @@ fn compile_recipe_effect(id: &str, name: &str, raw: &Value, show: &Show, errors:
     Some(def)
 }
 
-/// A setting from 0 to `max`, or `dflt` when it is left out.
-pub(crate) fn num(s: &Value, key: &str, dflt: f64, max: f64) -> Result<f64, String> {
+/// A generator's setting within its limits, or `dflt` when it is left out.
+pub(crate) fn num(s: &Value, generator: &str, key: &str, dflt: f64) -> Result<f64, String> {
+    let l = limits::setting(generator, key);
     match s.get(key) {
         None => Ok(dflt),
-        Some(v) => v.as_f64().filter(|n| (0.0..=max).contains(n)).ok_or_else(|| format!("{key} must be a number from 0 to {max}")),
+        Some(v) => v.as_f64().filter(|n| l.ok(*n)).ok_or_else(|| format!("{key} must be a number from {} to {}", l.min, l.max.unwrap_or(f64::INFINITY))),
     }
 }
 

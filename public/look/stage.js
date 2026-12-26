@@ -95,6 +95,9 @@
       .map(s => ({ ...s, select: selectionLine(s.ids) }));
   }
 
+  // The FX page's channel picker shows the same sections and plan.
+  Q.rig = { byChannel, selectionLine, groupMembers, groupSections, typeSections, planLayout };
+
   // ---- placing (EDIT > PLACE) ----
   const clampPct = n => Math.round(Math.min(100, Math.max(0, n)) * 10) / 10;
   async function place(positions, what) {

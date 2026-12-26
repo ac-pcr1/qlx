@@ -276,6 +276,216 @@ test('effect editor: another space asks about unsaved edits', async T => {
   pickOption($('#cmdspace'), 'flash1'); await sleep(200); await answer('DISCARD'); await sleep(500);
   must(QLX.space === 'flash1', 'DISCARD did not go on');
 });
+test('effect graph: the marker stands where the live output is, for a wave and for one that never repeats', async T => {
+  await T.open('edit', 'bus');
+  await T.cmd({ op: 'fire', space: 'interview', look: 'day', fade: 0 });
+  const bg1 = Object.entries((await T.doc()).fixtures).filter(([, F]) => F.space === 'interview').findIndex(([id]) => id === 'bg-1');
+  for (const id of ['team-wave', 'hues']) {
+    await press($(`.busitem[data-effect="${id}"]`));
+    await T.cmd({ op: 'fx', space: 'interview', fx: id, on: true });
+    must(await until(() => $('svg.fxgraph')?.classList.contains('live')), `${id}: the graph does not follow the running effect`);
+    await sleep(1500);
+    const seen = new Set();
+    let far = 0;
+    for (let i = 0; i < 12; i++) {
+      const live = (await T.get('api/levels?space=interview')).spaces.interview.c[bg1];
+      const dot = $('svg.fxgraph .fxdot.colour'), rgb = dot.getAttribute('fill').match(/\d+/g).map(Number);
+      if (Math.max(...rgb.map((v, j) => Math.abs(v - parseInt(live.slice(1 + 2 * j, 3 + 2 * j), 16)))) > 30) { far++; T.note = `${rgb} for ${live}`; }
+      seen.add(dot.getAttribute('cx'));
+      await sleep(330);
+    }
+    // One reading may straddle a scene's cut.
+    must(far <= (id === 'hues' ? 2 : 0), `${id}: the marker was not on the output ${far} times of 12 (${T.note})`);
+    must(seen.size > 9, `${id}: the marker stood still`);
+    await T.cmd({ op: 'fx', space: 'interview', fx: id, on: false });
+  }
+}, { edit: d => { d.effects.hues = { name: 'Hues', space: 'interview', generator: 'tv', targets: ['bg'], settings: { scene: 0.8, colour: 90, amount: 20 } }; } });
+test('command line: a colour wave takes SHAPE by the names an intensity wave uses', async T => {
+  await T.open('edit', 'bus');
+  for (const [word, kept] of [['RAMP', 'ramp'], ['TRIANGLE', 'linear'], ['SQUARE', 'step'], ['SINE', 'smooth']]) {
+    const r = await QLX.line(`FX team-wave SHAPE ${word}`); must(r?.ok !== false, `${word}: ${r?.message}`);
+    must((await T.doc()).effects['team-wave'].settings.shape === kept, `${word}: saved ${(await T.doc()).effects['team-wave'].settings.shape}`);
+  }
+});
+test('effect graph: every template draws with no targets, and says it puts out nothing', async T => {
+  await T.open('edit', 'bus');
+  const ids = await until(() => { const l = $$('#fxtemplates [data-template]').map(b => b.dataset.template); return l.length > 5 && l; });
+  for (const id of ids) {
+    await press($(`[data-template="${id}"]`));
+    must(await until(() => $$('svg.fxgraph .fxtrack').length === 4), `${id}: not drawn`);
+    must($('.fxexample')?.innerText.includes('PUTS OUT NOTHING'), `${id}: not marked as an example`);
+    await press($('.bushead button.danger')); await sleep(60);
+  }
+});
+// 130 channels on the interview space: 201 to 300 colour (groups CYC 201-250 and SIDES 251-260), 301 to 330 white.
+const bigRig = d => {
+  Object.assign(d.spaces.interview.universes, { 21: { priority: 150 }, 22: { priority: 150 } });
+  const add = (id, like, u, a, x) => { d.fixtures[id] = { ...structuredClone(d.fixtures[like]), label: `L${id}`, universe: u, address: a, map: { x, y: id % 7 * 12 + 10 } }; };
+  for (let i = 0; i < 100; i++) add(String(201 + i), 'bg-1', 21, 1 + i * 5, 99 - i * 0.9);
+  for (let i = 0; i < 30; i++) add(String(301 + i), 'back-l', 22, 1 + i * 5, 5 + i * 3);
+  const run = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
+  Object.assign(d.groups, { cyc: { name: 'Cyc', number: 7, members: run(201, 250) }, sides: { name: 'Sides', number: 8, members: run(251, 260) } });
+  d.effects.old = { name: 'Old', space: 'interview', generator: 'colour_wave', period: 4, targets: ['201', '301', '202', '203'], settings: { colours: [{ hue: 0, sat: 100 }, { hue: 240, sat: 100 }] } };
+};
+const ch = id => $(`#fxpicker [data-ch="${id}"]`);
+const picked = () => $$('#fxpicker .fxch.on').map(e => e.dataset.ch);
+const badge = id => ch(id)?.querySelector('i').textContent;
+const newEffect = async () => { await press($('[data-action="new-effect"]')); await sleep(300); };
+test('channel picker: icons by type, only what can do the effect, a tap in and a tap out', async T => {
+  await T.open('edit', 'bus');
+  await newEffect();
+  must(ch('bg-1') && !ch('back-l'), 'a colour effect should offer colour fixtures only');
+  must($('.fxcannot').innerText.includes('NO COLOUR'), 'what is left out is not named');
+  must(!$('#fxtargets'), 'the target field is still there');
+  await press(ch('bg-2')); await press(ch('bg-1'));
+  must(await until(() => badge('bg-1') === '2' && badge('bg-2') === '1'), 'the order is not on the icons');
+  must($$('svg.fxgraph .fxtrack').length === 2 && !$('.fxmap'), 'two channels should be two waveforms');
+  must(await until(() => /^rgb/.test(ch('bg-1').querySelector('.lit').getAttribute('fill') || '')), 'the icon does not show its colour');
+  await press(ch('bg-2')); must(picked().join() === 'bg-1', `a second tap left ${picked()}`);
+  await press($('[data-action="undo-pick"]')); must(picked().length === 2, 'UNDO PICK did not put it back');
+  await press($('#fxgenerator [data-key="pulse"]')); await sleep(200);
+  must(ch('back-l') && picked().length === 2, 'a level effect should offer the white ones too and keep the picks');
+  await press($('[data-action="save-effect"]')); await sleep(400);
+  const E = Object.values((await T.doc()).effects).find(e => e.name === 'New effect');
+  must(E.targets.join() === 'bg-2,bg-1' && E.gaps === false, `saved ${JSON.stringify(E)}`);
+});
+test('channel picker: a hundred channels, each in the map, one open as a waveform', async T => {
+  await T.open('edit', 'bus');
+  await newEffect();
+  must(ch('201') && ch('300'), 'a hundred icons should all show');
+  await press($('#fxpicker .fxtype .fxall')); // the whole type
+  const map = await until(() => $('.fxmap')); must(map, 'no map');
+  must(map.dataset.rows === '103', `${map.dataset.rows} rows for 103 channels`);
+  must($$('svg.fxgraph .fxtrack').length === 1, 'more than the open channel is drawn as a waveform');
+  must($('.fxmaplabels').innerText.includes('CYC'), `the map does not name its groups: ${$('.fxmaplabels').innerText}`);
+  const was = $('#fxopen').innerText;
+  await press($('[data-action="open-next"]'));
+  must(await until(() => $('#fxopen').innerText !== was), 'the next channel did not open');
+  must((await QLX.line('SHOW 250')).ok, 'SHOW 250 refused');
+  must(await until(() => $('#fxopen').innerText === 'CH 250' && $('svg.fxgraph .fxtrack').dataset.fixture === '250'), 'SHOW did not open 250');
+  // Groups go in by name, and come apart when one channel is taken out.
+  await press($('[data-action="clear-picks"]')); await press($('#fxpicker [data-key="groups"]'));
+  await press($('#fxpicker [data-all="G:sides"]')); await sleep(50);
+  must(!$('#fxpicker [data-group="backs"]') && $('.fxcannot').innerText.includes('BACKS'), 'a group that cannot do the effect is offered');
+  must($('.fxpicked').innerText.includes('GROUP 8 SIDES'), `the readout says ${$('.fxpicked').innerText}`);
+  if (!ch('255')) await press($('#fxpicker [data-fold="G:sides"]'));
+  must(await until(() => badge('260') === '10'), 'group members are not numbered');
+  await press(ch('255'));
+  must($('.fxpicked').innerText.includes('CH 251 THRU 254 + CH 256 THRU 260'), `after one is out: ${$('.fxpicked').innerText}`);
+  // THRU: two taps, everything between.
+  await press($('[data-action="clear-picks"]')); await press($('#fxpicker [data-key="thru"]'));
+  await press(ch('252')); must($('.fxpicked').innerText.includes('THRU …'), 'THRU does not ask for the second channel');
+  await press(ch('258')); must(picked().join() === '252,253,254,255,256,257,258', `THRU picked ${picked()}`);
+  await press($('#fxpicker [data-key="plan"]')); await sleep(50);
+  must($$('.fxplan .fxch').length === 130, `${$$('.fxplan .fxch').length} on the plan`);
+}, { edit: bigRig });
+test('channel picker: an effect saved before keeps its gaps until they are closed', async T => {
+  await T.open('edit', 'bus');
+  await press($('.busitem[data-effect="old"]')); await sleep(400);
+  must($('.fxskip').innerText.includes('1 SKIPPED') && $('.fxskip').innerText.includes('GAP'), 'the skipped channel is not named');
+  must($('[data-action="save-effect"]').disabled, 'opening it changed it');
+  await press($('[data-action="close-gaps"]')); await sleep(300);
+  must(!$('[data-action="close-gaps"]') && $('.fxskip'), 'CLOSE GAPS is still offered');
+  await press($('[data-action="take-out-skipped"]')); await sleep(300);
+  must(!$('.fxskip'), 'still skipped after TAKE OUT');
+  await press($('[data-action="save-effect"]')); await sleep(400);
+  const E = (await T.doc()).effects.old;
+  must(E.targets.join() === '201,202,203' && E.gaps === false, `saved ${JSON.stringify(E)}`);
+}, { edit: bigRig });
+test('channel picker: the command line picks for the open effect and leaves MANUAL alone', async T => {
+  await T.open('edit', 'bus');
+  await newEffect();
+  must(await until(() => QLX.check('CH 201').state === 'ok'), 'the line check is not ready');
+  const says = async (line, want) => { const r = await QLX.line(line); await sleep(30); const got = $('.fxpicked b').innerText; must(r?.ok && got === want, `${line}: ${r?.message}, ${got}`); };
+  must(QLX.check('CH 201 THRU 224').echo.startsWith('EFFECT CHANNELS'), 'the check does not say where it goes');
+  await says('CH 201 THRU 224', '24 CHANNELS');
+  await says('+ GROUP 8 - CH 255', '33 CHANNELS');
+  await says('- 201 THRU 210', '23 CHANNELS');
+  await says('+ CH 301', '24 CHANNELS'); must($('.fxskip'), 'a white one is not marked as skipped');
+  await says('- SKIPPED', '23 CHANNELS');
+  await says('UNDO PICK', '24 CHANNELS');
+  await says('CLEAR CHANNELS', 'NONE PICKED · NO OUTPUT');
+  await says('TYPE RGBW', '103 CHANNELS');
+  await says('CH 260 + CH 205 + CH 230', '3 CHANNELS');
+  must((await QLX.line('VIEW PLAN')).ok && (await QLX.line('SORT STAGE')).ok, 'VIEW PLAN or SORT STAGE refused');
+  must(await until(() => badge('260') === '1' && badge('230') === '2' && badge('205') === '3'), 'SORT STAGE is not left to right');
+  must(QLX.check('SHOW 299').state === 'error' && QLX.check('TYPE NOPE').state === 'error', 'a wrong line is not refused');
+  must(!QLX.bar?.targets?.length, `the selection on the line changed: ${QLX.bar?.targets}`);
+  await press($('[data-action="save-effect"]')); await sleep(400);
+  must(Object.values((await T.doc()).effects).some(e => e.sort === 'stage' && e.targets.join() === '260,205,230'), 'not saved with its sort');
+  // With a level it is MANUAL's, and off this page a selection is the line's own again.
+  must((await QLX.line('CH 201 @ 50')).ok !== false && $('.fxpicked b').innerText === '3 CHANNELS', 'a level line changed the effect');
+  await QLX.go('groups'); await sleep(200);
+  await QLX.line('CH 202'); must(QLX.bar.targets.join().includes('202'), 'the line does not select away from the FX page');
+  await QLX.go('bus'); await sleep(300); await newEffect();
+  must($('.fxpicked b').innerText === '1 CHANNEL', 'a new effect does not start on what is selected');
+}, { edit: bigRig });
+test('channel picker: a pick is asked about before it is dropped, one put back is not', async T => {
+  await T.open('edit', 'bus');
+  await press($('.busitem[data-effect="team-wave"]')); await sleep(300);
+  await press(ch('bg-2')); must(!$('[data-action="save-effect"]').disabled, 'a pick cannot be saved');
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(150);
+  must(dialog(), 'a pick was dropped without a question'); await answer('KEEP'); await sleep(200);
+  await press($('[data-action="undo-pick"]')); await sleep(100);
+  must($('[data-action="save-effect"]').disabled, 'put back, it still reads as changed');
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(300);
+  must(!dialog() && $('#bushead').innerText.includes('BG WIPE'), `asked, or did not go on: ${$('#bushead').innerText}`);
+});
+test('channel picker: a line typed on the bar and sent with Enter picks too', async T => {
+  await T.open('edit', 'bus');
+  await newEffect();
+  must(await until(() => QLX.check('CH 201').state === 'ok'), 'the line check is not ready');
+  fill($('#cmdline'), 'GROUP 7 + GROUP 8 + CH 301 THRU 304'); await key('Enter', $('#cmdline'));
+  must(await until(() => $('.fxmap')?.dataset.rows === '60'), `picked ${$('.fxpicked').innerText}, map ${$('.fxmap')?.dataset.rows}, result ${$('#cmdres').innerText}`);
+}, { edit: bigRig });
+test('effect editor: a number field never holds or sends one the engine refuses', async T => {
+  await T.open('edit', 'bus');
+  must(await until(() => $('.busitem[data-effect="back-pulse"]')), 'no effect list');
+  const sent = [], was = QLX.call;
+  QLX.call = (m, p, b) => { if (p === '/api/fx/preview') sent.push(structuredClone(b.effect)); return was(m, p, b); };
+  const { limits } = await T.get('api/fx/templates');
+  const start = async id => { await press($(`.busitem[data-effect="${id}"]`)); await sleep(300); };
+  const input = label => $(`.busgrid input[type=number][aria-label="${label}"]`);
+  const leave = () => $('.busgrid input[aria-label="name"]').focus();
+  const typed = async (label, text) => { const b = input(label); b.focus(); b.value = ''; b.dispatchEvent(new Event('input')); await type(text, 5); return b; };
+  // SPREAD 100 with 10 typed on its end (what AC's screen showed as 0..100 refused).
+  await start('back-pulse');
+  let box = input('SPREAD %');
+  must(box.value === '100', `SPREAD starts at ${box.value}`);
+  box.focus(); await type('10', 5);
+  must(box.value === '100' && $$('.fxlimit').some(n => n.innerText === '0 TO 100'), `SPREAD holds ${box.value}`);
+  box = await typed('SPREAD %', '10'); must(box.value === '10', `typed 10, holds ${box.value}`);
+  await type('5', 5); must(box.value === '10', `10 then 5 holds ${box.value}`);
+  // Emptied and left: the last good one is back.
+  box.value = ''; box.dispatchEvent(new Event('input')); await sleep(250); leave();
+  must(box.value === '10', `left empty, SPREAD holds "${box.value}"`);
+  // On the way to a good number: held back, then taken; left short, put back.
+  box = await typed('SPEED', '0'); await sleep(250); must(box.value === '0', 'a leading 0 was refused');
+  await type('.5', 5); must(box.value === '0.5', `SPEED holds ${box.value}`);
+  box = await typed('SPEED', '0'); leave(); must(box.value === '0.5', `SPEED left at 0 holds ${box.value}`);
+  for (const [label, text, want] of [['priority', '1001', '100'], ['in', '9999', '999'], ['duration', '864001', '86400'], ['number', '0', '']]) {
+    box = await typed(label, text); leave(); must(box.value === want, `${label} ${text} holds "${box.value}", not "${want}"`);
+  }
+  // White temperature starts at 1000: 3 and 32 are not sent.
+  const param = $('.busgrid select[aria-label="parameter"]');
+  param.dispatchEvent(new minidom.Ev('pointerdown', { bubbles: true })); pickOption(param, 'cct'); await sleep(300);
+  box = await typed('LOW', '3200'); must(box.value === '3200', `LOW holds ${box.value}`);
+  await press($('.busitem[data-effect="team-punch"]'));
+  must(await until(() => dialog(), 2000), 'left with an unsaved edit and no question');
+  await answer('DISCARD'); must(await until(() => input('GAP s'), 3000), `no punch fields: ${$('.bushead')?.innerText}`);
+  // The four times of a punch may each be 0, but not all.
+  for (const label of ['ATTACK s', 'HOLD s', 'DECAY s']) { box = await typed(label, '0'); leave(); must(box.value === '0', `${label} holds ${box.value}`); }
+  box = await typed('GAP s', '0'); leave(); must(box.value === '0.15', `all four at 0: GAP holds ${box.value}`);
+  $('.busgrid input[aria-label="GAP s slider"]').value = '0'; $('.busgrid input[aria-label="GAP s slider"]').dispatchEvent(new Event('input'));
+  must(input('GAP s').value === '0.15', 'the slider took all four to 0');
+  box = await typed('HITS', '1.5'); leave(); must(Number.isInteger(Number(box.value)), `HITS holds ${box.value}`);
+  await sleep(400);
+  for (const e of sent) {
+    const r = await T.post('api/fx/preview', { effect: e }); must(r.ok, `sent ${JSON.stringify(e)}: ${r.message}`);
+  }
+  must(sent.length > 5 && limits.common.spread.max === 100, `${sent.length} drafts sent`);
+  must(!$('.busmsg.bad'), `an error shows: ${$('.busmsg.bad')?.innerText}`);
+});
 test('effect editor: browsing templates, effects and types asks nothing', async T => {
   await T.open('edit', 'bus'); must(await until(() => $$('[data-template]').length > 1), 'no templates');
   const tpl = n => $$('[data-template]')[n], head = () => $('#bushead').innerText, saveOff = () => $('[data-action="save-effect"]').disabled;

@@ -20,11 +20,8 @@ const CUT: f64 = 0.1;
 
 impl Tv {
     pub fn from_settings(s: &Value) -> Result<Self, String> {
-        let scene = num(s, "scene", 2.5, 600.0)?;
-        if scene < 0.1 {
-            return Err("scene must be at least 0.1 seconds".into());
-        }
-        Ok(Self { amount: num(s, "amount", 50.0, 100.0)? / 100.0, scene, colour: num(s, "colour", 0.0, 100.0)? })
+        let scene = num(s, "tv", "scene", 2.5)?;
+        Ok(Self { amount: num(s, "tv", "amount", 50.0)? / 100.0, scene, colour: num(s, "tv", "colour", 0.0)? })
     }
 
     pub fn at(&self, seed: i32, index: i32, cf: f64) -> (f64, Option<Colour>) {
