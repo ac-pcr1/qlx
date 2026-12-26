@@ -2,11 +2,20 @@
 html,body{overflow:hidden;font-family:var(--mono)}
 #c{position:fixed;inset:0;touch-action:none}
 #c canvas{display:block;touch-action:none}
-#hud{position:fixed;top:10px;left:10px;width:270px;background:#14181dee;border:1px solid var(--ln);border-radius:8px;padding:10px 12px;font:12px var(--mono);display:flex;flex-direction:column;gap:8px;backdrop-filter:blur(6px)}
+#hud{position:fixed;top:10px;left:10px;width:284px;max-height:calc(100dvh - 20px);overflow-y:auto;scrollbar-width:thin;z-index:6;background:#14181dee;border:1px solid var(--ln);border-radius:8px;padding:10px 12px;font:12px var(--mono);display:flex;flex-direction:column;gap:8px;backdrop-filter:blur(6px)}
 #hud .row{display:flex;gap:8px;align-items:center}
 #hud b{font:700 15px var(--mono);letter-spacing:.12em;color:var(--sel)}
 #hud .ttl{font:600 12px var(--mono);letter-spacing:.1em}
 #hud #link{margin-left:auto}
+/* Folded: the title bar only. */
+#hud.fold{width:auto;overflow:visible}
+#hud.fold>:not(:first-child),#hud .shut{display:none}
+#hud .sec{display:flex;align-items:center;gap:8px;margin:2px -12px 0;padding:8px 12px 2px;border:0;border-top:1px solid var(--ln);border-radius:0;background:none;color:var(--dim);font:600 10px var(--mono);letter-spacing:.1em;text-align:left}
+#hud button.sec::after{content:"+";margin-left:auto;font-size:13px;line-height:1}
+#hud button.sec[aria-expanded=true]::after{content:"\2013"}
+#hud button.sec:hover{color:var(--tx)}
+#hud .row:empty,#hud .row:not(:has(>:not([hidden]))){display:none}
+#layers{flex-wrap:wrap}
 #hud select{flex:1;min-width:0}
 #hud button{padding:5px 9px;font:600 11px var(--mono)}
 #hud .seg button.sel,#hud button.on{border-color:var(--sel);color:#cfe4ff;background:#12263d}
@@ -14,22 +23,56 @@ html,body{overflow:hidden;font-family:var(--mono)}
 #hud .links a{color:var(--mut);text-decoration:none;font:600 11px var(--mono);letter-spacing:.08em}
 #hud .links a:hover{color:var(--tx)}
 #hud .links{flex-wrap:wrap;gap:6px 12px}
-#hud .links a[hidden]{display:none}
+#hud [hidden]{display:none}
 #info{white-space:pre-line;line-height:1.5}
-#edit{display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--ln)}
-#edit input[type=number]{width:72px;min-width:0;background:#0c1016;border:1px solid var(--ln);color:var(--tx);padding:4px 6px;font:12px var(--mono)}
-#editsay{margin-left:auto;font-size:10px;letter-spacing:.06em}
+/* The tool bar: always in reach, whatever the options panel does. */
+#tools,#edit{position:fixed;background:#14181dee;border:1px solid var(--ln);border-radius:8px;backdrop-filter:blur(6px);font:12px var(--mono);z-index:5}
+#tools{left:50%;bottom:10px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;padding:8px;max-width:calc(100vw - 20px)}
+#tools .row,#edit .row{display:flex;gap:6px;align-items:center}
+#tools button,#edit button{padding:7px 10px;font:600 11px var(--mono)}
+#tools .seg button.sel,#edit .seg button.sel,#tools button.on{border-color:var(--sel);color:#cfe4ff;background:#12263d;box-shadow:none}
+#tools [hidden],#edit [hidden],#edit[hidden],#marq[hidden]{display:none}
+#savepos{border-color:var(--live);color:var(--live)}
+#editsay{flex-basis:100%;text-align:center;font-size:11px;letter-spacing:.04em;color:var(--dim)}
+#editsay:empty{display:none}
+#editsay.bad{color:#ff8a80}
+#edit{top:10px;right:10px;width:300px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+#editid{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#editnote{margin-left:auto;font-size:10px;white-space:nowrap}
+.xyz{display:grid;grid-template-columns:44px 1fr 1fr 1fr;gap:6px;align-items:end}
+.xyz .lab{padding-bottom:8px}
+.xyz label{display:flex;flex-direction:column;gap:2px;font:600 10px var(--mono);color:var(--mut)}
+.xyz .ax{color:#ff6b6b}.xyz .ay{color:#4cd964}.xyz .az{color:#5aa7ff}   /* as the handles */
+.xyz input{width:100%;min-width:0;background:#0c1016;border:1px solid var(--ln);color:var(--tx);padding:5px 6px;font:12px var(--mono);appearance:textfield;-moz-appearance:textfield}
+.xyz input::-webkit-inner-spin-button{display:none}
+#marq{position:fixed;border:1px solid var(--sel);background:#2d8cff22;pointer-events:none;z-index:4}
 .ok{color:var(--live)} .bad{color:#ff8a80} .warn{color:var(--warn)}
 #tip{position:fixed;pointer-events:none;background:#07090bee;border:1px solid var(--ln);border-radius:4px;padding:4px 8px;font-size:11px;white-space:nowrap;z-index:5}
 #tip .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
-#hud .lab{color:var(--mut);font:600 10px var(--mono);letter-spacing:.08em}
-#fcopt{display:flex;flex-direction:column;gap:8px}
-#fcopt[hidden],#fcleg[hidden],#pins[hidden]{display:none}
+#hud .lab,#edit .lab{color:var(--mut);font:600 10px var(--mono);letter-spacing:.08em}
+#pinlist{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto}
+#pinlist .v{flex:1;font-size:11px;white-space:nowrap}
+#hud #pinlist button{padding:4px 6px;font-size:10px}
+#pins[hidden]{display:none}
 #cal{width:64px}
 #fcbar{height:8px;border-radius:2px}
 #fcleg .ticks{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-top:2px}
 #pins{position:fixed;inset:0;pointer-events:none;z-index:4}
 .pin{position:absolute;left:0;top:0;margin:-11px 0 0 -6px;display:flex;align-items:center;gap:4px;pointer-events:auto;background:#07090bdd;border:1px solid var(--sel);border-radius:4px;padding:2px 4px 2px 8px;font-size:11px;white-space:nowrap}
+.pin b{color:var(--sel)}
 .pin::before{content:"";position:absolute;left:-1px;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--sel)}
 .pin button{padding:0 4px;font:600 11px var(--mono);line-height:1.2}
-@media (max-width:600px){#hud{width:auto;right:10px}}
+@media (pointer:coarse){
+  #hud button,#hud select,#tools button,#edit button,.xyz input{min-height:44px}
+  #hud .sec{min-height:36px}
+  .xyz input,#hud input[type=number]{font-size:16px}
+  .xyz .lab{padding-bottom:16px}
+}
+/* Phone upright: the picked light sits over the tool bar, the options open over both. */
+@media (max-width:760px) and (orientation:portrait){
+  #edit{top:auto;left:10px;right:10px;width:auto;bottom:var(--tools-h,120px);gap:6px}
+  #tools{left:10px;right:10px;transform:none;gap:6px}
+  #tools .seg button{padding:7px 8px}
+}
+@media (max-width:420px){#hud:not(.fold){width:auto;right:10px}}
+@media (max-height:520px){#edit{max-height:calc(100dvh - 80px);overflow-y:auto}}

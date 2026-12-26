@@ -1010,6 +1010,37 @@ fn kiosk_extended_mode_allow_list_manual_layer_and_lockouts() {
 }
 
 #[test]
+fn viewer_positions_come_back_and_survive_a_stage_move() {
+    let show = sample_copy();
+    let mut o = LookServerOpts::for_tests(&show);
+    o.setup_pin = Some("2468".into());
+    let s = start_look_server(o).expect("start");
+    let key = s.unlock_setup("2468").unwrap();
+    let ctx = super::server::ReqCtx { setup: Some(key), local: true, ..Default::default() };
+    let map = |s: &super::server::LookServer| s.request("GET", "/api/look", None).1["show"]["fixtures"]["key-l"]["map"].clone();
+    let full = json!({ "x": 10, "y": 20, "trim": 12.5, "aim": 90, "target": [10, 5, 5.2] });
+    // the PIN is still needed
+    assert_eq!(s.request("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": full } }))).1["ok"], false);
+    let (_, r) = s.request_as("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": full } })), ctx.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    // the panels and the viewer read height and aim back (they were left out, so a saved trim was drawn at the default)
+    let m = map(&s);
+    assert_eq!((m["trim"].as_f64(), m["aim"].as_f64(), m["target"].clone()), (Some(12.5), Some(90.0), json!([10, 5, 5.2])));
+    // dragging on STAGE keeps them
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "place", "positions": { "key-l": { "x": 30, "y": 40 } } } })));
+    let m = map(&s);
+    assert_eq!((m["x"].as_f64(), m["trim"].as_f64(), m["target"].clone()), (Some(30.0), Some(12.5), json!([10, 5, 5.2])));
+    // null takes one off; a bad value is refused and changes nothing
+    let (_, r) = s.request_as("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": { "x": 30, "y": 40, "target": null } } })), ctx.clone());
+    assert!(r["ok"] == true && r["fixtures"]["key-l"].get("target").is_none(), "{r}");
+    for bad in [json!({ "trim": -1 }), json!({ "target": [1, 2] }), json!({ "aim": "north" })] {
+        assert_eq!(s.request_as("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": bad } })), ctx.clone()).1["ok"], false);
+    }
+    assert_eq!(map(&s)["trim"].as_f64(), Some(12.5));
+    s.close();
+}
+
+#[test]
 fn scheduled_backup_settings_now_list_and_restore() {
     let show = sample_copy();
     let mut o = LookServerOpts::for_tests(&show);

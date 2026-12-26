@@ -12,35 +12,56 @@
 <body>
 <div id="c"></div>
 <div id="hud">
-  <div class="row"><b>QLX</b><span class="ttl">VIEWER</span><span id="link" class="dim">…</span></div>
+  <div class="row"><b>QLX</b><span class="ttl">VIEWER</span><span id="link" class="dim">…</span><button id="fold" title="Fold or open the options (T)" aria-expanded="true">HIDE</button></div>
   <div class="row"><select id="space" aria-label="Space"></select>
     <div class="seg" id="src"><button data-v="live" title="What goes out">LIVE</button><button data-v="stage" title="With the programmer">STAGE</button></div></div>
-  <div class="row"><button id="beams" title="Beams (B)">BEAMS</button><button id="pools" title="Fixtures light the set (L)">LIGHT</button><button id="frame" title="Frame the rig (F)">FRAME</button></div>
-  <div class="row" id="viewmode" hidden>
+
+  <button class="sec" data-sec="view">VIEW</button>
+  <div class="row" data-in="view"><button id="frame" title="Frame the rig (F)">FRAME</button><button data-from="top" title="From above: X and Y">TOP</button><button data-from="front" title="From the front: X and trim">FRONT</button><button data-from="side" title="From the side: Y and trim">SIDE</button></div>
+  <div class="row" id="viewmode" data-in="view" hidden>
     <div class="seg" id="mode"><button data-v="pack" title="Studio pack">PACK</button><button data-v="plain" title="Show map floor/grid (M)">PLAIN</button></div>
   </div>
-  <div class="row"><button id="fc" title="Footcandle pins: click the set to place (C)">FC</button><button id="map" title="Footcandle map: off, face height toward the view, floor (H)">MAP OFF</button></div>
-  <div id="fcopt" hidden>
-    <div class="row"><span class="lab">DIM</span><div class="seg" id="curve"><button data-v="linear" title="LED output follows level">LIN</button><button data-v="square" title="LED output follows level squared">SQ</button></div>
-      <span class="lab">PIN</span><div class="seg" id="pinh"><button data-v="5.2" title="Pin at 5.2 ft">STAND</button><button data-v="4" title="Pin at 4.0 ft">SIT</button></div></div>
-    <div class="row"><label class="lab" for="cal">CAL ×</label><input id="cal" type="number" min="0.05" max="20" step="0.05" title="Meter / calculated"><button id="clrpins" title="Remove all pins">CLR PINS</button></div>
-  </div>
-  <div id="fcleg" class="m" hidden><div id="fcbar"></div><div class="ticks"><span>0</span><span>50</span><span>100</span><span>150</span><span>200 FC</span></div><div id="fcmax" class="dim"></div><div class="dim">DIRECT ONLY · NO BOUNCE · NO SHADOW</div></div>
-  <div class="row" id="layers" hidden><button id="xray" title="See through the set walls (X)">X-RAY</button></div>
-  <label class="row">AMB <input type="range" id="amb" min="0" max="100" value="35"></label>
-  <label class="row">EXP <input type="range" id="exp" min="0" max="100" value="50" title="Exposure"></label>
-  <div id="edit" class="edit" hidden>
-    <div class="row dim" id="editid">—</div>
-    <label class="row">TRIM <input type="number" id="trim" min="1" max="199" step="0.1" title="Head height in feet"> FT</label>
-    <label class="row">AIM <input type="number" id="aim" step="1" title="Plan aim in degrees"> °</label>
-    <div class="row"><button id="savepos" title="Save trim/aim to the show map (Setup)">SAVE</button><span id="editsay" class="dim"></span></div>
-  </div>
+  <div class="row" id="layers" data-in="view" hidden><button id="xray" title="See through the set walls (X)">X-RAY</button></div>
+  <div class="row" data-in="view"><button id="loose" title="Lights with no position, in a waiting grid" hidden>UNPLACED</button></div>
+
+  <button class="sec" data-sec="light">LIGHT</button>
+  <div class="row" data-in="light"><button id="beams" title="Beams (B)">BEAMS</button><button id="pools" title="Fixtures light the set (L)">LIGHT</button></div>
+  <label class="row" data-in="light">AMB <input type="range" id="amb" min="0" max="100" value="35"></label>
+  <label class="row" data-in="light">EXP <input type="range" id="exp" min="0" max="100" value="50" title="Exposure"></label>
+
+  <button class="sec" data-sec="fc">FOOTCANDLES</button>
+  <div class="row" data-in="fc"><button id="fc" title="Show or hide the footcandle pins (C)">PINS</button><button id="clrpins" title="Remove every pin in this room">CLEAR ALL</button></div>
+  <div id="pinlist" class="m" data-in="fc" hidden></div>
+  <div class="row" data-in="fc"><span class="lab">PIN AT</span><div class="seg" id="pinh"><button data-v="5.2" title="New pins at 5.2 ft">STAND</button><button data-v="4" title="New pins at 4.0 ft">SIT</button></div></div>
+  <div class="row" data-in="fc"><span class="lab">MAP</span><div class="seg" id="map" title="Footcandle map (H)"><button data-v="off">OFF</button><button data-v="face" title="Face height, toward the view">FACE</button><button data-v="floor" title="On the floor, facing up">FLOOR</button></div></div>
+  <div class="row" data-in="fc"><span class="lab">DIM</span><div class="seg" id="curve"><button data-v="linear" title="LED output follows level">LIN</button><button data-v="square" title="LED output follows level squared">SQ</button></div>
+    <label class="lab" for="cal">CAL ×</label><input id="cal" type="number" min="0.05" max="20" step="0.05" title="Meter / calculated"></div>
+  <div id="fcleg" class="m" data-in="fc" hidden><div id="fcbar"></div><div class="ticks"><span>0</span><span>50</span><span>100</span><span>150</span><span>200 FC</span></div><div id="fcmax" class="dim"></div><div class="dim">DIRECT ONLY · NO BOUNCE · NO SHADOW</div></div>
+
+  <div class="sec">ROOM MODEL</div>
+  <div class="row"><button id="fromroom" title="Put these channels where the model says they hang. SAVE keeps it" hidden></button></div>
   <div class="row"><button id="model" title="Use a studio GLB as the room (Setup PIN)">MODEL</button>
     <div class="seg" id="munits"><button data-v="ft" title="Model is in feet">FT</button><button data-v="m" title="Model is in metres">M</button></div><span id="modelsay" class="dim"></span>
     <input type="file" id="modelfile" accept=".glb,model/gltf-binary" hidden></div>
   <div id="info" class="m dim"></div>
   <div class="row links"><a href="/viewer/room/editor/" id="editroom" data-win="qlx-room" title="Room builder. SAVE TO QLX (Setup PIN) rebuilds this view" hidden>ROOM EDITOR</a><a href="/sacn" data-win="qlx-sacn">SACN</a><a href="/status" data-win="qlx-status">STATUS</a><a href="/" data-win="qlx-panel">PANEL</a></div>
 </div>
+<div id="edit" class="m" hidden>
+  <div class="row"><span id="editid">—</span><span id="editnote" class="warn"></span></div>
+  <div class="xyz"><span class="lab">HANG</span><label class="ax">X<input type="number" id="px" step="0.5" inputmode="decimal"></label><label class="ay">Y<input type="number" id="py" step="0.5" inputmode="decimal"></label><label class="az">TRIM<input type="number" id="trim" min="0.5" max="150" step="0.5" inputmode="decimal"></label></div>
+  <div class="xyz"><span class="lab">AIM AT</span><label class="ax">X<input type="number" id="ax" step="0.5" inputmode="decimal"></label><label class="ay">Y<input type="number" id="ay" step="0.5" inputmode="decimal"></label><label class="az">Z<input type="number" id="az" step="0.5" inputmode="decimal"></label></div>
+  <div id="editang" class="dim"></div>
+  <div class="row" id="snaprow" hidden><span class="lab">SNAP FT</span><div class="seg" id="snap"><button data-v="0">OFF</button><button data-v="0.5">0.5</button><button data-v="1">1</button></div></div>
+  <div class="row" id="aimrow" hidden><span class="lab">CLICK AIMS AT</span><div class="seg" id="aimhit"><button data-v="face" title="5.2 ft over the spot">FACE</button><button data-v="spot" title="The surface under the click">SURFACE</button></div></div>
+  <div class="row"><span class="lab">PICK</span><button id="selall" title="Every light shown">ALL</button><button id="seltype" title="Every light of this type">SAME TYPE</button><button id="selnone" title="Let go (Esc)">NONE</button></div>
+</div>
+<div id="tools" role="toolbar" aria-label="Tools">
+  <div class="row"><div class="seg"><button data-tool="select" title="Click a light. Shift or Ctrl adds (Q)">SELECT</button><button data-tool="box" title="Drag a box round lights (R)">BOX</button><button data-tool="move" title="Drag the handles to hang it elsewhere (W)">MOVE</button><button data-tool="aim" title="Click where it points, or drag the handles (E)">AIM</button><button data-tool="pin" title="Click the set to drop a footcandle pin (D)">DROP PIN</button></div>
+    <button id="add" title="Clicks add to the pick">ADD</button></div>
+  <div class="row"><button id="undo" title="Undo (Ctrl+Z)">UNDO</button><button id="redo" title="Redo (Ctrl+Y)">REDO</button><span id="pending" class="row" hidden><button id="savepos" title="Save positions to the show (Setup PIN)">SAVE</button><button id="discard" title="Back to the saved positions">DISCARD</button></span></div>
+  <div id="editsay" class="m" role="status"></div>
+</div>
+<div id="marq" hidden></div>
 <div id="pins" hidden></div>
 <div id="tip" class="m" hidden></div>
 <script type="module" src="/viewer/viewer.js"></script>
