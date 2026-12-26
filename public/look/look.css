@@ -1803,6 +1803,80 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 /* SHAPE and DIRECTION wrap in their own column: five shapes are wider than one, and ran under the next field. */
 .busgrid .seg{flex-wrap:wrap;row-gap:4px}
 
+/* EDIT · FX: the waveform and the map over the channels it runs on; side by side where there is room. */
+.fxwhat{margin-bottom:12px}
+.fxwork{display:grid;gap:12px;margin-bottom:12px}
+@media (min-width:1500px){
+  .fxwork{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .fxwork .fxgraphbox{position:sticky;top:48px;order:2}
+}
+.fxopenbar{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.fxopenbar b{min-width:10ch;text-align:center;font:700 13px var(--mono)}
+/* Its columns are the waveform's: names, plot, edge. */
+.fxmap{display:grid;grid-template-columns:13.33% minmax(0,1fr) 1.11%;margin-top:6px;padding:4px;border:1px solid var(--ln);border-radius:6px;background:var(--p2)}
+.fxmaplabels{position:relative;overflow:hidden}
+.fxmaplabels span{position:absolute;left:0;right:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:1px solid var(--ln2);color:var(--dim);font:600 10px/11px var(--mono)}
+.fxmapplot{position:relative;cursor:pointer}
+.fxmapplot canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.fxmapmark{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #fff;box-shadow:0 0 0 1px #000a;pointer-events:none}
+.fxmapopen{position:absolute;left:-2px;right:-2px;min-height:3px;outline:2px solid #fff;box-shadow:0 0 0 4px #000a;pointer-events:none}
+.fxmapopen[hidden]{display:none}
+
+.fxpicker{display:grid;gap:8px;min-width:0;padding:10px;border:1px solid var(--ln);border-radius:6px;background:var(--p2)}
+.fxclips{position:absolute}
+.fxpickbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fxpickbar .k,.fxcannot .k{font:700 10px var(--mono);letter-spacing:.08em;color:var(--dim)}
+.fxpicked{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-height:20px;max-height:64px;overflow:auto;font-size:12px}
+.fxpicked .from{color:#e8b14a}
+.fxskips:empty{display:none}
+.fxskip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 10px;border:1px dashed #e8b14a;border-radius:6px;color:#e8b14a;font-size:12px}
+.fxrig,.fxtype{display:grid;gap:6px;min-width:0}
+.fxrig{gap:12px}
+.fxblock{display:grid;gap:4px}
+.fxhead{display:flex;align-items:stretch;gap:4px;min-width:0}
+.fxall{flex:1;display:flex;align-items:center;gap:8px;min-width:0;min-height:32px;padding:0 8px;border:1px solid var(--ln);border-left:4px solid var(--ln2);border-radius:4px;background:var(--p1);text-align:left;cursor:pointer}
+.fxhead.sub .fxall{min-height:28px;background:none}
+.fxhead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 12px var(--mono)}
+.fxhead.sub b{font-weight:600;color:var(--tx2)}
+.fxhead .can{flex:none;color:var(--dim);font:600 10px var(--mono);letter-spacing:.06em}
+.fxhead .n{flex:none;margin-left:auto;color:var(--dim);font:700 12px var(--mono)}
+.fxhead.some .fxall{border-left-color:var(--sel)}
+.fxhead.some .n{color:var(--tx)}
+.fxhead.all .fxall{border-color:var(--sel)}
+.fxall .fxicon{width:20px;height:20px;flex:none}
+.fxfold{min-width:36px}
+.fxtiles{display:flex;flex-wrap:wrap;gap:4px}
+.fxch{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:44px;height:46px;padding:0;border:2px solid transparent;border-radius:6px;background:var(--p1);cursor:pointer;touch-action:manipulation}
+.fxch b{max-width:42px;overflow:hidden;color:var(--tx2);font:700 11px/12px var(--mono);white-space:nowrap}
+.fxch i{position:absolute;top:-4px;right:-4px;min-width:16px;padding:0 3px;border-radius:8px;background:var(--sel);color:#fff;font:700 9px/14px var(--mono);font-style:normal;text-align:center}
+.fxch i:empty{display:none}
+.fxch.on{border-color:var(--sel);background:#12263d}
+.fxch.on b{color:#fff}
+.fxch.open{outline:2px solid #fff;outline-offset:1px}
+.fxch.from{border:2px dashed #e8b14a}
+.fxch.no{opacity:.45;cursor:not-allowed}
+.fxch.skip{opacity:1;border:2px dashed #e8b14a;cursor:pointer}
+.fxch.skip b{color:#e8b14a}
+.fxch:focus-visible,.fxall:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+.fxicon{display:block;width:26px;height:26px}
+.fxicon .body{fill:none;stroke:#9fb0c0;stroke-width:1.4}
+.fxicon .yoke{fill:none;stroke:#9fb0c0;stroke-width:1.6}
+.fxicon .cut{stroke:#14181c;stroke-width:1}
+.fxicon .lit,.fxicon .cant{display:none}
+.fxch.on .lit{display:block}
+.fxch.on .body,.fxch.on .yoke{stroke:#fff}
+.fxch.no .cant,.fxch.skip .cant{display:block;stroke:#fff;stroke-width:2.4}
+.fxch.skip .cant{stroke:#e8b14a}
+.fxcannot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding-top:8px;border-top:1px solid var(--ln);opacity:.75}
+.fxcannot .k{flex-basis:100%}
+.fxcannot .fxhead{align-items:center;gap:6px}
+.fxcannot .fxicon{width:18px;height:18px}
+.fxplan{position:relative;aspect-ratio:16/9;max-height:460px;border:1px solid var(--ln);border-radius:4px;background:var(--p1)}
+.fxplan .fxch{position:absolute;width:36px;height:38px;transform:translate(-50%,-50%)}
+.fxplan .fxicon{width:20px;height:20px}
+.fxplan .fxch.on{z-index:1}
+.fxplan .fxch i{top:-7px;right:-7px;min-width:14px;padding:0 2px;font-size:8px;line-height:12px}
+
 /* Nine generators: wrap onto more lines rather than under the next field. */
 .busfield:has(#fxgenerator){grid-column:1/-1}
 #fxgenerator{flex-wrap:wrap}

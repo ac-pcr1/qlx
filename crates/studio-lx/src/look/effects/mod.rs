@@ -8,7 +8,7 @@ use super::bus::{compile_recipe, BusInst, BusRecipe};
 use super::fx::{positions, RateSpec, ORDERS};
 use super::params::{lerp_param, progress};
 use super::resolve::{cm_tag, SpaceState};
-use super::show::{compile_set_in, Show};
+use super::show::{compile_set_in, Fixture, Show};
 use super::colour::{native_xy, xy_to_hs};
 use super::resolve::{cm_from_tag, FixState};
 use indexmap::IndexMap;
@@ -98,8 +98,62 @@ pub(crate) fn colours(s: &Value, min: usize) -> Result<Vec<Colour>, String> {
         .collect()
 }
 
+/// What SORT may be: the order the spread runs in before ORDER is applied.
+pub const SORTS: [&str; 3] = ["pick", "channel", "stage"];
+
 /// Compile one `effects.<id>` entry. Problems go to `errors`, prefixed `Effect <id>:`.
+///
+/// `sort` puts the targets in channel or stage order (left to right on the plan) instead of the order they are listed.
+/// `gaps: false` spreads the effect over only the fixtures it works on; without it a fixture that cannot do the effect
+/// keeps its place in the spread. An effect with neither compiles as it always has.
 pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>) -> Option<EffectDef> {
+    let def = compile_listed(id, raw, show, errors, warnings)?;
+    let mut ok = true;
+    let sort = raw.get("sort").map_or(Some("pick"), Value::as_str).filter(|s| SORTS.contains(s)).unwrap_or_else(|| {
+        errors.push(format!("Effect {id}: sort must be pick, channel or stage"));
+        ok = false;
+        "pick"
+    });
+    let gaps = raw.get("gaps").map_or(Some(true), Value::as_bool).unwrap_or_else(|| {
+        errors.push(format!("Effect {id}: gaps must be true or false"));
+        ok = false;
+        true
+    });
+    if !ok {
+        return None;
+    }
+    if gaps && sort == "pick" {
+        return Some(def);
+    }
+    let mut list = def.listed().to_vec();
+    if !gaps {
+        list.retain(|f| show.fixtures.get(f).is_some_and(|x| def.drives(x)));
+    }
+    sort_fixtures(&mut list, sort, show);
+    // With none it works on there is nothing to spread: it stays as listed, and puts nothing out.
+    if list.is_empty() || list == def.listed() {
+        return Some(def);
+    }
+    let mut raw = raw.clone();
+    raw["targets"] = serde_json::json!(list);
+    compile_listed(id, &raw, show, errors, &mut vec![])
+}
+
+fn sort_fixtures(list: &mut [String], sort: &str, show: &Show) {
+    if sort == "pick" {
+        return;
+    }
+    // The channel number the panel shows: the id, or the address of a fixture with a name. What is not on the plan
+    // comes after what is.
+    let key = |f: &String| {
+        let fixture = show.fixtures.get(f);
+        let x = if sort == "stage" { fixture.and_then(|x| x.map).map_or(f64::INFINITY, |m| m.0) } else { 0.0 };
+        (x, f.parse::<f64>().ok().or(fixture.map(|x| x.address as f64)).unwrap_or(f64::INFINITY), f.clone())
+    };
+    list.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
+}
+
+fn compile_listed(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, warnings: &mut Vec<String>) -> Option<EffectDef> {
     let before = errors.len();
     let mut bad = |m: String| errors.push(format!("Effect {id}: {m}"));
     if !raw.is_object() {
@@ -352,6 +406,26 @@ pub fn from_recipe(id: &str, r: &BusRecipe, show: &Show) -> EffectDef {
 }
 
 impl EffectDef {
+    /// Every fixture it is put on, in the order the spread is worked out from.
+    pub fn listed(&self) -> &[String] {
+        match &self.generator {
+            Generator::Recipe(r) => &r.fx.fixtures,
+            _ => &self.fixtures,
+        }
+    }
+
+    /// Whether it does anything on this fixture: a colour effect does nothing on a white one.
+    pub fn drives(&self, f: &Fixture) -> bool {
+        match &self.generator {
+            Generator::Recipe(r) => match &r.fx.param {
+                Some(p) => f.params.contains(p),
+                None => r.fx.params.get(&f.id).is_some_and(|own| own.iter().any(|p| f.params.contains(p))),
+            },
+            _ if self.is_texture() => f.params.contains("intensity"),
+            _ => f.params.contains("hue"),
+        }
+    }
+
     /// Fire, flicker, lightning and TV: they shape intensity and leave the fixture's colour unless asked.
     pub fn is_texture(&self) -> bool {
         matches!(self.generator, Generator::Fire(_) | Generator::Flicker(_) | Generator::Lightning(_) | Generator::Tv(_))

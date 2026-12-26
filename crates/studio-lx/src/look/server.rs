@@ -2369,7 +2369,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             // Sampled from a copy, so a slow graph never holds up the frame being sent.
             let show = sh.engine.lock().unwrap().show.clone();
             let from = body["from"].as_f64().filter(|n| (0.0..=1e9).contains(n));
-            match super::effects::preview::preview_of(&body["effect"], &show, from) {
+            match super::effects::preview::preview_of(&body["effect"], &show, from, body["open"].as_str()) {
                 Ok(p) => {
                     let mut v = json!(p);
                     v["ok"] = json!(true);

@@ -16,6 +16,11 @@ use super::super::resolve::SpaceState;
 use super::super::show::{Curve, Fixture, Show};
 
 pub const SAMPLES: usize = 200;
+/// Up to this many channels are drawn one waveform each; more are drawn as a map, a row for every one.
+pub const WAVES: usize = 4;
+/// Moments across the map, and the most rows it holds: past that it takes every second channel, every third, and so on.
+pub const MAP_CELLS: usize = 100;
+pub const MAP_ROWS: usize = 512;
 /// The look the graph assumes underneath: white at 30%.
 pub const UNDER_INTENSITY: f64 = 30.0;
 
@@ -58,6 +63,16 @@ pub struct Track {
     pub lanes: Vec<Lane>,
 }
 
+/// Every channel over the same window: a row each, in the order the spread runs.
+#[derive(Debug, Serialize)]
+pub struct Map {
+    pub cells: usize,
+    /// A row stands for this many channels.
+    pub each: usize,
+    /// Row after row, three bytes (red, green, blue) a cell, as base64.
+    pub rgb: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Preview {
     /// Seconds shown.
@@ -72,19 +87,24 @@ pub struct Preview {
     pub example: bool,
     /// Saturation of the look it is drawn over.
     pub under_sat: f64,
-    /// Fixtures it runs on; at most four are drawn.
+    /// Fixtures it runs on.
     pub of: usize,
+    /// Those fixtures in the order the spread runs, and the ones picked that it does nothing on.
+    pub line: Vec<String>,
+    pub skipped: Vec<String>,
+    /// The fixtures drawn as waveforms: all of them up to `WAVES`, else the one asked for.
     pub tracks: Vec<Track>,
+    pub map: Option<Map>,
 }
 
 /// Compile an effect as it stands in the editor and draw it. One that has no targets yet, which puts nothing out, is
 /// drawn on four example fixtures that can do everything.
-pub fn preview_of(raw: &Value, show: &Show, from: Option<f64>) -> Result<Preview, String> {
+pub fn preview_of(raw: &Value, show: &Show, from: Option<f64>, open: Option<&str>) -> Result<Preview, String> {
     let id = raw["id"].as_str().unwrap_or("preview");
     let (mut errors, mut warnings) = (vec![], vec![]);
     let def = compile(id, raw, show, &mut errors, &mut warnings).ok_or_else(|| errors.join("; "))?;
     if !def.fixtures.is_empty() || !matches!(def.generator, Generator::Recipe(_)) {
-        return Ok(preview(show, &def, from));
+        return Ok(preview(show, &def, from, open));
     }
     let mut show = show.clone();
     let mut raw = raw.clone();
@@ -110,35 +130,27 @@ pub fn preview_of(raw: &Value, show: &Show, from: Option<f64>) -> Result<Preview
         *st = step;
     }
     let def = compile(id, &raw, &show, &mut errors, &mut warnings).ok_or_else(|| errors.join("; "))?;
-    Ok(Preview { example: true, ..preview(&show, &def, from) })
-}
-
-fn four<T: Clone>(list: &[T]) -> Vec<T> {
-    let (n, m) = (list.len(), list.len().min(4));
-    (0..m).map(|i| list[if m < 2 { 0 } else { i * (n - 1) / (m - 1) }].clone()).collect()
+    Ok(Preview { example: true, ..preview(&show, &def, from, None) })
 }
 
 /// `from` is the cycle to start at: a running effect that never repeats is drawn where it is now. Without it, the
-/// drawing is of the pattern once it repeats.
-pub fn preview(show: &Show, def: &EffectDef, from: Option<f64>) -> Preview {
+/// drawing is of the pattern once it repeats. `open` is the channel drawn as a waveform above the map.
+pub fn preview(show: &Show, def: &EffectDef, from: Option<f64>, open: Option<&str>) -> Preview {
     let hz = rate_hz(def, None);
-    let drives = |f: &Fixture| match &def.generator {
-        Generator::Recipe(r) => r.fx.param.as_ref().map_or(true, |p| f.params.contains(p)),
-        _ if def.is_texture() => true,
-        // Colour generators only reach fixtures that can do colour.
-        _ => f.params.contains("hue"),
-    };
     // Four example places when nothing is picked yet (`preview_of` gives a pulse, chase or random real ones).
-    let places: Vec<(String, String, f64)> = if def.fixtures.is_empty() && !matches!(def.generator, Generator::Recipe(_)) {
+    let mut places: Vec<(String, String, f64)> = if def.fixtures.is_empty() && !matches!(def.generator, Generator::Recipe(_)) {
         (0..4).map(|i| ((i + 1).to_string(), (i + 1).to_string(), i as f64 / 4.0)).collect()
     } else {
-        def.fixtures
+        def.listed()
             .iter()
             .filter_map(|f| show.fixtures.get(f))
-            .filter(|f| drives(f))
+            .filter(|f| def.drives(f))
             .map(|f| (f.id.clone(), f.label.clone(), def.pos.get(&f.id).copied().unwrap_or(0.0)))
             .collect()
     };
+    places.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let line: Vec<String> = places.iter().map(|p| p.0.clone()).collect();
+    let skipped = def.listed().iter().filter(|f| !line.contains(f)).cloned().collect();
     let (cycles, repeats) = match &def.generator {
         Generator::ColourWave(_) => (1.0, Some(0)),
         Generator::ColourPunch(p) => {
@@ -160,7 +172,10 @@ pub fn preview(show: &Show, def: &EffectDef, from: Option<f64>) -> Preview {
     let step = window / SAMPLES as f64;
     let at = |i: usize| from + i as f64 * step * hz;
     let was = Colour { hue: 0.0, sat: 0.0, intensity: None };
-    let tracks = four(&places)
+    let many = places.len() > WAVES;
+    let drawn: Vec<(String, String, f64)> =
+        if many { places.iter().find(|p| Some(p.0.as_str()) == open).or(places.first()).cloned().into_iter().collect() } else { places.clone() };
+    let tracks = drawn
         .into_iter()
         .map(|(id, label, pos)| {
             let lag = pos * def.spread / 100.0;
@@ -195,7 +210,51 @@ pub fn preview(show: &Show, def: &EffectDef, from: Option<f64>) -> Preview {
             Track { id, label, samples, lanes }
         })
         .collect();
-    Preview { window, step, cycles, from, repeats, example: def.fixtures.is_empty(), under_sat: under_sat(def), of: places.len(), tracks }
+    Preview { window, step, cycles, from, repeats, example: def.fixtures.is_empty(), under_sat: under_sat(def), of: places.len(), line, skipped, tracks, map: many.then(|| map(show, def, &places, hz, from, window / MAP_CELLS as f64)) }
+}
+
+/// What every channel puts out at each moment. A colour effect that leaves the level alone is drawn at full, so its
+/// colours can be told apart.
+fn map(show: &Show, def: &EffectDef, places: &[(String, String, f64)], hz: f64, from: f64, step: f64) -> Map {
+    let each = places.len().div_ceil(MAP_ROWS);
+    let rows: Vec<&(String, String, f64)> = places.iter().step_by(each).collect();
+    let index: HashMap<&str, i32> = def.fixtures.iter().enumerate().map(|(i, f)| (f.as_str(), i as i32)).collect();
+    let mut cells = vec![[0.0; 3]; rows.len() * MAP_CELLS];
+    let was = Colour { hue: 0.0, sat: 0.0, intensity: None };
+    match &def.generator {
+        Generator::Recipe(r) => {
+            let names: Vec<&str> = rows.iter().map(|p| p.0.as_str()).collect();
+            for (c, mut state) in states(show, &r.fx, &names, under_sat(def), hz, from, step, MAP_CELLS).into_iter().enumerate() {
+                for (r, name) in names.iter().enumerate() {
+                    cells[r * MAP_CELLS + c] = shown(&state.remove(*name).unwrap_or_default());
+                }
+            }
+        }
+        _ => {
+            for (r, (id, _, pos)) in rows.iter().enumerate() {
+                for c in 0..MAP_CELLS {
+                    let at = from + c as f64 * step * hz;
+                    cells[r * MAP_CELLS + c] = if def.is_texture() {
+                        def.texture(index.get(id.as_str()).copied().unwrap_or(0), at, UNDER_INTENSITY).map_or([UNDER_INTENSITY, 0.0, 0.0], |(v, c)| [v, c.map_or(0.0, |c| c.hue), c.map_or(0.0, |c| c.sat)])
+                    } else {
+                        def.sample(id, at, *pos, was, UNDER_INTENSITY).map_or([UNDER_INTENSITY, 0.0, 0.0], |(c, v)| [v.unwrap_or(UNDER_INTENSITY), c.hue, c.sat])
+                    };
+                }
+            }
+        }
+    }
+    let level = cells.iter().any(|c| (c[0] - UNDER_INTENSITY).abs() > 0.01);
+    let rgb: Vec<u8> = cells.iter().flat_map(|c| rgb_of([if level { c[0] } else { 100.0 }, c[1], c[2]])).collect();
+    Map { cells: MAP_CELLS, each, rgb: crate::util::b64_encode(&rgb) }
+}
+
+/// Level, hue and saturation as the graph on the panel shows them.
+fn rgb_of([level, hue, sat]: [f64; 3]) -> [u8; 3] {
+    let (v, s) = ((level / 100.0).clamp(0.0, 1.0), (sat / 100.0).clamp(0.0, 1.0));
+    [5.0, 3.0, 1.0].map(|n| {
+        let k = (n + hue / 60.0_f64).rem_euclid(6.0);
+        (255.0 * v * (1.0 - s * k.min(4.0 - k).clamp(0.0, 1.0))).round() as u8
+    })
 }
 
 fn lane(param: &str, lo: f64, hi: f64, values: Vec<Option<f64>>) -> Lane {
@@ -247,31 +306,38 @@ fn colour_lane(def: &EffectDef, fixture: &str, lag: f64, at: &dyn Fn(usize) -> f
     }
 }
 
-/// The same drawing the output uses, on one fixture, with fades left out so the graph shows the pattern.
-fn recipe(show: &Show, fx: &FxDef, fixture: &str, sat: f64, hz: f64, from: f64, step: f64) -> (Vec<[f64; 3]>, Vec<Lane>) {
+/// The output's own drawing of a pulse, chase or random on some fixtures, `n` moments a `step` apart, with fades left
+/// out so the graph shows the pattern.
+#[allow(clippy::too_many_arguments)]
+fn states(show: &Show, fx: &FxDef, fixtures: &[&str], sat: f64, hz: f64, from: f64, step: f64, n: usize) -> Vec<SpaceState> {
     let mut fx = fx.clone();
     (fx.inn, fx.duration) = (0.0, None);
-    let map: IndexMap<String, FxDef> = [(fx.id.clone(), fx.clone())].into_iter().collect();
     let inst = FxInst { fx: fx.id.clone(), at: 0.0, p0: 0.0, rel: None, out: None, anchor: FxAnchor { at: 0.0, cycles: from, hz }, rate: None };
-    let states: Vec<HashMap<String, f64>> = (0..SAMPLES)
+    let map: IndexMap<String, FxDef> = [(fx.id.clone(), fx)].into_iter().collect();
+    let mut under: HashMap<String, f64> = [("intensity", UNDER_INTENSITY), ("hue", 0.0), ("sat", sat)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    if let Some(k) = home_default("cct") {
+        under.insert("cct".into(), k);
+    }
+    (0..n)
         .map(|i| {
-            let mut under: HashMap<String, f64> = [("intensity", UNDER_INTENSITY), ("hue", 0.0), ("sat", sat)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-            if let Some(k) = home_default("cct") {
-                under.insert("cct".into(), k);
-            }
-            let mut state: SpaceState = [(fixture.to_string(), under)].into_iter().collect();
+            let mut state: SpaceState = fixtures.iter().map(|f| (f.to_string(), under.clone())).collect();
             apply_fx_map(show, &map, &mut state, std::slice::from_ref(&inst), i as f64 * step * 1000.0);
-            state.remove(fixture).unwrap_or_default()
+            state
         })
-        .collect();
+        .collect()
+}
+
+/// intensity, hue, sat
+fn shown(s: &HashMap<String, f64>) -> [f64; 3] {
+    let c = as_hs(s);
+    [s.get("intensity").copied().unwrap_or(0.0), c.hue, c.sat]
+}
+
+/// One fixture's waveforms.
+fn recipe(show: &Show, fx: &FxDef, fixture: &str, sat: f64, hz: f64, from: f64, step: f64) -> (Vec<[f64; 3]>, Vec<Lane>) {
+    let states: Vec<HashMap<String, f64>> = states(show, fx, &[fixture], sat, hz, from, step, SAMPLES).into_iter().map(|mut s| s.remove(fixture).unwrap_or_default()).collect();
     let of = |p: &str| states.iter().map(|s| s.get(p).copied()).collect::<Vec<Option<f64>>>();
-    let samples: Vec<[f64; 3]> = states
-        .iter()
-        .map(|s| {
-            let c = as_hs(s);
-            [s.get("intensity").copied().unwrap_or(0.0), c.hue, c.sat]
-        })
-        .collect();
+    let samples: Vec<[f64; 3]> = states.iter().map(shown).collect();
     let one = |p: &str| match p {
         "hue" => hue_lane(&samples),
         "cct" => {
@@ -288,7 +354,7 @@ fn recipe(show: &Show, fx: &FxDef, fixture: &str, sat: f64, hz: f64, from: f64, 
         p => lane(p, 0.0, 100.0, of(p)),
     };
     let lanes = if fx.type_ == "chase" {
-        chase_lanes(&fx, fixture, &samples, hz, from, step)
+        chase_lanes(fx, fixture, &samples, hz, from, step)
     } else {
         let param = fx.param.as_deref().unwrap_or("intensity");
         let mut lanes = vec![one(param)];

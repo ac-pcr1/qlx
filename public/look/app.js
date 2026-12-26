@@ -513,6 +513,8 @@
   Q.line = async (line, extra = {}, { quiet = false, shouldSend } = {}) => {
     const fileOp = await Q.files?.line(line);
     if (fileOp) { if (fileOp.ok === false && !fileOp.shown) Q.showResult(fileOp.echo, fileOp); return fileOp; }
+    const pick = Q.fxPicker?.line(line); // the open effect's channels (fx-picker.js)
+    if (pick) { Q.showResult(pick.echo, pick); return pick; }
     const space = Q.space;
     // Pin the home space at Enter so a later room change does not retarget this line, and a late
     // response cannot drag the selector back.

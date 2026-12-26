@@ -320,7 +320,7 @@ fn preview_matches_the_engine() {
     let l = load_with(json!({ "team-punch": team_punch(), "team-wave": team_wave() }));
     for id in ["team-punch", "team-wave"] {
         let def = &l.show.effects[id];
-        let p = preview(&l.show, def, Some(0.0));
+        let p = preview(&l.show, def, Some(0.0), None);
         let start = 1_000_000.0;
         let hz = rate_hz(def, None);
         let inst = BusInst { id: "1".into(), recipe: id.into(), at: start, p0: 0.0, rel: None, let_go: None,
@@ -343,13 +343,13 @@ fn preview_window_and_tracks() {
     bare["targets"] = json!([]);
     bare["settings"]["hits"] = json!(0);
     let l = load_with(json!({ "team-punch": team_punch(), "wide": wide, "bare": bare }));
-    let p = preview(&l.show, &l.show.effects["team-punch"], Some(0.0));
+    let p = preview(&l.show, &l.show.effects["team-punch"], Some(0.0), None);
     near(p.window, 3.0, 1e-9);
     assert_eq!((p.tracks.len(), p.tracks[0].samples.len()), (1, 200));
-    let w = preview(&l.show, &l.show.effects["wide"], Some(0.0));
+    let w = preview(&l.show, &l.show.effects["wide"], Some(0.0), None);
     near(w.window, 6.0, 1e-9);
     assert_eq!(w.tracks.len(), 3, "only the three colour fixtures can show colour");
-    let b = preview(&l.show, &l.show.effects["bare"], Some(0.0));
+    let b = preview(&l.show, &l.show.effects["bare"], Some(0.0), None);
     near(b.window, 3.0, 1e-9);
     assert_eq!(b.tracks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
 }
@@ -363,7 +363,7 @@ fn pulse_chase_and_random_preview_one_cycle() {
     ] {
         let l = load_with(json!({ "x": { "space": "interview", "generator": generator, "period": 2, "in": 5, "targets": ["back-l", "back-r"], "settings": settings } }));
         assert!(l.errors.is_empty(), "{:?}", l.errors);
-        let p = preview(&l.show, &l.show.effects["x"], Some(0.0));
+        let p = preview(&l.show, &l.show.effects["x"], Some(0.0), None);
         near(p.window, if generator == "random" { 16.0 } else { 2.0 }, 1e-9);
         assert_eq!(p.tracks.len(), 2, "{generator}");
         let moves = p.tracks[0].samples.iter().any(|s| (s[0] - p.tracks[0].samples[0][0]).abs() > 1.0);
@@ -482,13 +482,13 @@ fn lightning_lifts_a_dark_look_and_every_texture_previews() {
     assert!(top > 35.0 && top <= 90.0, "{top}");
     for (name, window) in [("fire", 6.0), ("flicker", 4.5), ("lightning", 6.0), ("tv", 15.0)] {
         let l = load_with(json!({ "x": { "space": "interview", "generator": name, "targets": ["back-l", "back-r"] } }));
-        let p = preview(&l.show, &l.show.effects["x"], Some(0.0));
+        let p = preview(&l.show, &l.show.effects["x"], Some(0.0), None);
         near(p.window, window, 1e-9);
         assert_eq!(p.tracks.len(), 2, "{name}");
         assert!(p.tracks[0].samples.iter().any(|s| (s[0] - p.tracks[0].samples[0][0]).abs() > 1.0), "{name} graph is flat");
         // No targets yet: example places, so the pattern can be seen while setting up.
         let l = load_with(json!({ "x": { "space": "interview", "generator": name } }));
-        assert_eq!(preview(&l.show, &l.show.effects["x"], Some(0.0)).tracks.len(), 4, "{name}");
+        assert_eq!(preview(&l.show, &l.show.effects["x"], Some(0.0), None).tracks.len(), 4, "{name}");
     }
 }
 
@@ -676,7 +676,7 @@ fn wave_and_punch_take_their_colours_from_a_saved_palette() {
         assert!((10.0..60.0).contains(&st["bg-2"]["hue"]) && st["bg-2"]["sat"] > 20.0, "{:?}", st["bg-2"]);
         // A fixture the palette leaves out takes its first colour.
         near(st["bg-3"]["hue"], 120.0, 0.001);
-        assert!(preview(&l.show, &l.show.effects["x"], Some(0.0)).tracks.iter().any(|t| (t.samples[5][1] - 120.0).abs() < 0.001));
+        assert!(preview(&l.show, &l.show.effects["x"], Some(0.0), None).tracks.iter().any(|t| (t.samples[5][1] - 120.0).abs() < 0.001));
     }
     assert!(with_palette(json!({ "x": effect("colour_wave", "nope") })).errors.iter().any(|e| e.contains("nope")));
 }
@@ -719,7 +719,7 @@ fn safe_stops_effects_so_nothing_flashes() {
 
 fn drawn(effect: Value) -> super::effects::preview::Preview {
     let show = load_with(json!({})).show;
-    super::effects::preview::preview_of(&effect, &show, None).unwrap()
+    super::effects::preview::preview_of(&effect, &show, None, None).unwrap()
 }
 
 fn wave_of(n: usize, shape: &str) -> ColourWave {
@@ -806,7 +806,7 @@ fn a_chase_draws_its_steps_and_its_level() {
         assert_eq!(p.repeats, Some(1));
     }
     let l = load_with(json!({ "c": { "space": "interview", "generator": "chase", "targets": ["bg-1"], "settings": { "steps": steps, "fade": 20 } } }));
-    assert!(preview(&l.show, &l.show.effects["c"], Some(0.0)).tracks[0].lanes[0].values[0].is_none(), "its first step comes up from the look");
+    assert!(preview(&l.show, &l.show.effects["c"], Some(0.0), None).tracks[0].lanes[0].values[0].is_none(), "its first step comes up from the look");
     let level = drawn(json!({ "space": "interview", "generator": "chase", "settings": { "steps": [{ "intensity": 100, "hue": 220, "sat": 85 }, { "intensity": 20, "hue": 220, "sat": 85 }] } }));
     assert_eq!(level.tracks[0].lanes.iter().map(|l| l.param.as_str()).collect::<Vec<_>>(), ["intensity"]);
     // A palette step shows the palette's colour on the examples too.
@@ -820,7 +820,7 @@ fn every_template_draws_with_no_targets() {
     for (id, t) in super::demos::fx_templates().as_object().unwrap() {
         let mut e = t.clone();
         e["space"] = json!("interview");
-        let p = super::effects::preview::preview_of(&e, &show, None).unwrap_or_else(|m| panic!("{id}: {m}"));
+        let p = super::effects::preview::preview_of(&e, &show, None, None).unwrap_or_else(|m| panic!("{id}: {m}"));
         assert!(p.example && p.tracks.len() == 4, "{id}");
         assert!(p.tracks.iter().all(|t| !t.lanes.is_empty() && t.lanes.iter().all(|l| l.values.len() == t.samples.len() && l.hi > l.lo)), "{id}");
     }
@@ -866,10 +866,10 @@ fn the_graph_at_the_reported_cycle_is_the_live_output() {
             let row = status["interview"]["bus"].as_array().unwrap().iter().find(|o| o["recipe"] == id).cloned().unwrap_or_else(|| panic!("{id} at {ms}"));
             let cycles = row["cycles"].as_f64().unwrap();
             let show = &eng.show;
-            let first = preview(show, &show.effects[id], Some(0.0));
+            let first = preview(show, &show.effects[id], Some(0.0), None);
             let page = (cycles / first.cycles).floor();
             let page = first.repeats.map_or(page, |r| page.min(r as f64));
-            let p = preview(show, &show.effects[id], Some(page * first.cycles));
+            let p = preview(show, &show.effects[id], Some(page * first.cycles), None);
             let share = (cycles / first.cycles).fract();
             let i = ((share * p.tracks[1].samples.len() as f64).round() as usize).min(p.tracks[1].samples.len() - 1);
             let live = eng.space("interview")["bg-2"].clone();
@@ -888,7 +888,7 @@ fn the_limits_sent_to_the_panel_are_the_ones_the_engine_checks() {
         let mut e = json!({ "space": "interview", "generator": generator, "targets": ["bg-1"], "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 90, "sat": 100 }], "steps": [{ "intensity": 100 }] } });
         let v = if v.fract() == 0.0 && v.abs() < 1e15 { json!(v as i64) } else { json!(v) };
         if common { e[key] = v } else { e["settings"][key] = v }
-        super::effects::preview::preview_of(&e, &show, None).err()
+        super::effects::preview::preview_of(&e, &show, None, None).err()
     };
     let check = |generator: &str, key: &str, common: bool, limit: &Value| {
         let (min, max, above, whole) = (limit["min"].as_f64().unwrap(), limit["max"].as_f64(), limit["above"] == true, limit["whole"] == true);
@@ -910,5 +910,126 @@ fn the_limits_sent_to_the_panel_are_the_ones_the_engine_checks() {
     }
     let none = json!({ "attack": 0, "hold": 0, "decay": 0, "gap": 0.019, "colours": [{ "hue": 0, "sat": 100 }] });
     let e = json!({ "space": "interview", "generator": "colour_punch", "settings": none });
-    assert!(super::effects::preview::preview_of(&e, &show, None).is_err());
+    assert!(super::effects::preview::preview_of(&e, &show, None, None).is_err());
+}
+
+// ---- which channels, in which order ----
+
+/// A show with `n` colour fixtures, 1 to n, with a white one after every fourth, all placed right to left on the plan.
+fn rig_of(n: usize) -> Show {
+    let mut doc = sample_doc();
+    for u in 20..=20 + n / 100 {
+        doc["spaces"]["interview"]["universes"][u.to_string()] = json!({ "priority": 150 });
+    }
+    let (colour, white) = (doc["fixtures"]["bg-1"].clone(), doc["fixtures"]["back-l"].clone());
+    for i in 1..=n {
+        let mut f = if i % 5 == 0 { white.clone() } else { colour.clone() };
+        f["label"] = json!(format!("CH {i}"));
+        f["universe"] = json!(20 + i / 100);
+        f["address"] = json!(1 + (i % 100) * 5);
+        f["map"] = json!({ "x": 100.0 - i as f64 * 100.0 / (n + 1) as f64, "y": 50 });
+        doc["fixtures"][i.to_string()] = f;
+    }
+    let l = load_show(doc);
+    assert!(l.errors.is_empty(), "{:?}", &l.errors[..l.errors.len().min(3)]);
+    l.show
+}
+
+fn compiled(show: &Show, effect: &Value) -> super::effects::EffectDef {
+    let (mut e, mut w) = (vec![], vec![]);
+    super::effects::compile("x", effect, show, &mut e, &mut w).unwrap_or_else(|| panic!("{e:?}"))
+}
+
+fn wave_on(targets: Vec<String>, more: Value) -> Value {
+    let mut e = json!({ "space": "interview", "generator": "colour_wave", "period": 4, "targets": targets,
+        "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 240, "sat": 100 }] } });
+    for (k, v) in more.as_object().unwrap() {
+        e[k] = v.clone();
+    }
+    e
+}
+
+fn ids(list: std::ops::RangeInclusive<usize>) -> Vec<String> {
+    list.map(|i| i.to_string()).collect()
+}
+
+#[test]
+fn a_fixture_that_cannot_do_it_keeps_its_place_until_gaps_are_closed() {
+    let show = rig_of(10);
+    let old = compiled(&show, &wave_on(ids(1..=10), json!({})));
+    near(old.pos["6"], 0.5, 1e-9);
+    assert_eq!(old.fixtures.len(), 10, "a saved effect stays as it was");
+    let closed = compiled(&show, &wave_on(ids(1..=10), json!({ "gaps": false })));
+    assert_eq!(closed.fixtures, ["1", "2", "3", "4", "6", "7", "8", "9"]);
+    near(closed.pos["6"], 0.5, 1e-9);
+    near(closed.pos["9"], 7.0 / 8.0, 1e-9);
+    // The same for the ones the recipe compiler makes.
+    let hue = json!({ "space": "interview", "generator": "pulse", "targets": ids(1..=10), "gaps": false, "settings": { "param": "hue", "low": 0, "high": 360 } });
+    assert_eq!(compiled(&show, &hue).listed(), ["1", "2", "3", "4", "6", "7", "8", "9"]);
+    // Nothing it works on: it loads, and puts nothing out.
+    assert_eq!(compiled(&show, &wave_on(vec!["5".into(), "10".into()], json!({ "gaps": false }))).listed(), ["5", "10"]);
+}
+
+#[test]
+fn sort_is_by_channel_or_by_place_on_the_stage() {
+    let show = rig_of(12);
+    let mixed: Vec<String> = ["11", "2", "7", "bg-1"].map(String::from).to_vec();
+    let of = |sort: &str| compiled(&show, &wave_on(mixed.clone(), json!({ "sort": sort }))).listed().to_vec();
+    assert_eq!(of("pick"), mixed);
+    let address = show.fixtures["bg-1"].address as f64;
+    let mut by_number: Vec<(f64, &str)> = vec![(11.0, "11"), (2.0, "2"), (7.0, "7"), (address, "bg-1")];
+    by_number.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(of("channel"), by_number.iter().map(|x| x.1).collect::<Vec<_>>());
+    assert_eq!(of("stage"), ["11", "7", "2", "bg-1"], "left to right, then what is not on the plan");
+    let (mut e, mut w) = (vec![], vec![]);
+    assert!(super::effects::compile("x", &wave_on(mixed, json!({ "sort": "size", "gaps": 1 })), &show, &mut e, &mut w).is_none());
+    assert_eq!(e.len(), 2, "{e:?}");
+}
+
+#[test]
+fn a_hundred_channels_are_all_in_the_map() {
+    use super::effects::preview::{preview_of, MAP_CELLS, SAMPLES, WAVES};
+    let show = rig_of(130);
+    let kinds = [
+        wave_on(ids(1..=130), json!({ "order": "out" })),
+        json!({ "space": "interview", "generator": "pulse", "period": 2, "targets": ids(1..=130), "settings": { "param": "intensity", "shape": "sine", "low": 0, "high": 100 } }),
+        json!({ "space": "interview", "generator": "chase", "period": 2, "targets": ids(1..=130), "settings": { "fade": 20, "steps": [{ "intensity": 100, "hue": 0, "sat": 100 }, { "intensity": 10, "hue": 240, "sat": 100 }] } }),
+        json!({ "space": "interview", "generator": "fire", "targets": ids(1..=130), "settings": { "amount": 60 } }),
+    ];
+    for e in kinds {
+        let g = e["generator"].clone();
+        let p = preview_of(&e, &show, None, Some("77")).unwrap();
+        let m = p.map.as_ref().expect("a map");
+        let rgb = crate::util::b64_decode(&m.rgb);
+        assert_eq!((m.each, p.line.len(), rgb.len()), (1, p.of, p.of * MAP_CELLS * 3), "{g}");
+        assert_eq!(p.of + p.skipped.len(), 130, "{g}");
+        assert_eq!(p.skipped.contains(&"5".to_string()), g == "colour_wave", "{g}");
+        assert_eq!(p.tracks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["77"], "{g}: the open channel");
+        // Its row is its own waveform.
+        let row = p.line.iter().position(|f| f == "77").unwrap() * MAP_CELLS * 3;
+        for c in (0..MAP_CELLS).step_by(9) {
+            let s = p.tracks[0].samples[c * SAMPLES / MAP_CELLS];
+            let level = if g == "colour_wave" { 1.0 } else { s[0] / 100.0 };
+            let top = *rgb[row + c * 3..row + c * 3 + 3].iter().max().unwrap() as f64;
+            near(top, 255.0 * level, 1.0);
+        }
+        // In the order the spread runs.
+        let def = compiled(&show, &e);
+        assert!(p.line.windows(2).all(|w| def.pos[&w[0]] <= def.pos[&w[1]]), "{g}");
+        // A channel it is not on falls back to the first.
+        assert_eq!(preview_of(&e, &show, None, Some("bg-1")).unwrap().tracks[0].id, p.line[0], "{g}");
+    }
+    // Few enough for a waveform each: no map.
+    let few = preview_of(&wave_on(ids(1..=5), json!({})), &show, None, Some("3")).unwrap();
+    assert_eq!((few.tracks.len(), few.map.is_none(), few.skipped), (WAVES, true, vec!["5".to_string()]));
+}
+
+#[test]
+fn a_very_long_list_is_thinned_in_the_map() {
+    use super::effects::preview::{preview_of, MAP_CELLS, MAP_ROWS};
+    let show = rig_of(1500);
+    let p = preview_of(&wave_on(ids(1..=1500), json!({})), &show, None, None).unwrap();
+    let m = p.map.unwrap();
+    let rows = crate::util::b64_decode(&m.rgb).len() / 3 / MAP_CELLS;
+    assert!(rows <= MAP_ROWS && rows * m.each >= p.of, "{rows} rows of {} for {}", m.each, p.of);
 }

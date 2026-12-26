@@ -25,6 +25,8 @@
     return `rgb(${ch(5)},${ch(3)},${ch(1)})`;
   };
   const isColour = L => L.param !== 'intensity';
+  // The colour a track's fixture shows at a sample: at full where the effect leaves the level alone.
+  Q.fxColourAt = (track, i) => rgb(track.lanes.some(L => !isColour(L)) ? track.samples[i] : [100, track.samples[i][1], track.samples[i][2]]);
 
   function drawLane(svg, L, samples, y, height, x) {
     const share = v => Math.max(0, Math.min(1, (v - L.lo) / ((L.hi - L.lo) || 1)));
@@ -111,5 +113,48 @@
     };
     svg.mark(0);
     return svg;
+  };
+
+  // Every channel over the same time, a row each, in the order the spread runs. data.map: { cells, each, rgb (base64) }.
+  // on: open(id) when a row is tapped, name(id) for the readout, group(id) for the labels beside the rows.
+  // mark(share) stands the marker; colourAt(id, share) is what a channel shows then.
+  Q.fxMap = (data, on) => {
+    const { cells, each } = data.map, line = data.line, bytes = Uint8Array.from(atob(data.map.rgb), c => c.charCodeAt(0));
+    const rows = bytes.length / 3 / cells, rowOf = new Map(line.map((id, i) => [id, Math.floor(i / each)]));
+    const h = Q.h, tall = Math.min(420, Math.max(120, rows * (rows > 60 ? 3 : 6)));
+    const canvas = h('canvas', { width: cells, height: rows });
+    const ctx = canvas.getContext?.('2d');
+    if (ctx) {
+      const image = ctx.createImageData(cells, rows);
+      for (let i = 0, j = 0; i < bytes.length; i += 3, j += 4) { image.data[j] = bytes[i]; image.data[j + 1] = bytes[i + 1]; image.data[j + 2] = bytes[i + 2]; image.data[j + 3] = 255; }
+      ctx.putImageData(image, 0, 0);
+    }
+    // One label for each run of rows of a group, where there is room for it.
+    const labels = [];
+    let from = 0, clear = -Infinity;
+    for (let r = 1; r <= rows; r++) {
+      const name = on.group(line[from * each]);
+      if (r < rows && on.group(line[r * each]) === name) continue;
+      const top = Math.max(from / rows * tall, clear + 11);
+      if (r / rows * tall - top >= 8) { labels.push(h('span', { style: { top: `${top.toFixed(1)}px` }, title: name }, name)); clear = top; }
+      from = r;
+    }
+    const mark = h('div', { class: 'fxmapmark' }), openRow = h('div', { class: 'fxmapopen' });
+    const place = id => { const r = rowOf.get(id); openRow.hidden = r == null; if (r != null) Object.assign(openRow.style, { top: `${r / rows * 100}%`, height: `${100 / rows}%` }); };
+    const plot = h('div', { class: 'fxmapplot', style: { height: `${tall}px` }, onclick: e => {
+      const b = plot.getBoundingClientRect(), r = Math.max(0, Math.min(rows - 1, Math.floor((e.clientY - b.top) / b.height * rows)));
+      on.open(line[Math.min(line.length - 1, r * each)]);
+    } }, canvas, openRow, mark);
+    const root = h('div', { class: 'fxmap', 'data-rows': rows, role: 'img', 'aria-label': `${line.length} channels over ${data.window.toFixed(2)} seconds, ${on.name(line[0])} first, ${on.name(line.at(-1))} last` },
+      h('div', { class: 'fxmaplabels' }, labels), plot, h('span'));
+    place(data.tracks[0]?.id);
+    root.mark = share => { mark.style.left = `${(Math.max(0, Math.min(1, share)) * 100).toFixed(2)}%`; };
+    root.colourAt = (id, share) => {
+      const r = rowOf.get(id);
+      if (r == null) return null;
+      const i = (r * cells + Math.max(0, Math.min(cells - 1, Math.floor(share * cells)))) * 3;
+      return `rgb(${bytes[i]},${bytes[i + 1]},${bytes[i + 2]})`;
+    };
+    return root;
   };
 })();
