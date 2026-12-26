@@ -100,6 +100,22 @@ pub(crate) struct Shared {
     persist: Arc<super::persist::Persist>,
 }
 
+/// A connection that has not finished its request after this long is dropped, and so is one that stops taking its
+/// answer. A tablet that sleeps or leaves Wi-Fi otherwise holds a thread for good. A panel's socket, once up, is not
+/// on the read clock.
+const IDLE_CONNECTION: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl Shared {
+    /// A panic in one request poisons the locks it held, and every later `lock().unwrap()` then panics too: the panel
+    /// stops answering while the output carries on. The data is used as it stands, as `relock` does for the output.
+    fn heal(&self) {
+        macro_rules! heal { ($($f:ident),+) => { $( if self.$f.is_poisoned() { self.$f.clear_poison(); super::faults::note(concat!("A fault left the ", stringify!($f), " lock broken; cleared")); } )+ } }
+        heal!(engine, doc, show_seq, warnings, settings, opens, sacn, fail_test, imports, parts, auto_loc, outputs, pair_cfg, backup_cfg,
+            backup_last, pair, pair_ignored, doc_tag, cli_view, handover_at, companion_n, deck_stale, dial_pos, bars);
+        if let Some(t) = &self.tsl { if t.is_poisoned() { t.clear_poison(); } }
+    }
+}
+
 /// What a request carries that the routes care about.
 #[derive(Clone, Default)]
 pub(crate) struct ReqCtx {
@@ -169,6 +185,8 @@ pub struct LookServerOpts {
     pub library: Option<PathBuf>,
     /// Public demo (`QLX_DEMO=1`): only the routes in `demo_mode` answer, and visitors are not recorded.
     pub demo: bool,
+    /// How long a connection may sit silent before its request is complete (None = `IDLE_CONNECTION`).
+    pub head_timeout: Option<std::time::Duration>,
 }
 
 impl LookServerOpts {
@@ -198,6 +216,7 @@ impl LookServerOpts {
             store: None,
             https: None,
             demo: false,
+            head_timeout: None,
         }
     }
 }
@@ -288,7 +307,9 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
         super::pair::config(&raw)
     };
+    // The demo shows output as on, so levels can be seen in the sACN monitor, but nothing goes onto a network.
     let mut sacn_out = match &opts.sacn {
+        _ if opts.demo => Some(super::sacn::SacnOut::local_only().map_err(|e| format!("sACN: {e}"))?),
         Some(c) => Some(super::sacn::SacnOut::new(c.clone()).map_err(|e| format!("sACN: {e}"))?),
         None => None,
     };
@@ -302,9 +323,9 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
             engine.lock().unwrap().log_push(json!({ "at": at, "input": "SYSTEM", "by": "system", "cmd": null, "ok": false, "message": format!("SACN CID NOT SAVED: {e}") }));
         }
     }
-    let mon = if opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
+    let mon = if opts.demo || opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
         let us: Vec<u16> = engine.lock().unwrap().show.spaces.values().flat_map(|s| s.universes.keys().copied()).collect();
-        let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, true);
+        let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, !opts.demo); // the demo listens to nothing
         if let Some(o) = sacn_out.as_mut() {
             m.set_own_cid(&o.cid());
             let t = Arc::clone(&m);
@@ -321,7 +342,7 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         started,
         port,
         hub: Arc::clone(&hub),
-        access: Arc::new(super::access::Access::new(sibling(&show_path, "access.json"), opts.setup_pin.clone(), opts.setup_timeout.unwrap_or(30.0))),
+        access: Arc::new(super::access::Access::new(sibling(&show_path, "access.json"), opts.setup_pin.clone(), opts.setup_timeout.unwrap_or(30.0)).open_to_all(opts.demo)),
         settings: Arc::new(Mutex::new(super::settings::from_raw(std::fs::read_to_string(sibling(&show_path, "settings.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).as_ref()))),
         settings_file: sibling(&show_path, "settings.json"),
         files: Arc::new(super::files::ShowFiles::new(&show_path, &base_of(&show_path))),
@@ -400,14 +421,22 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
     {
         let sh = sh.clone();
         let stop = Arc::clone(&stop);
+        let idle = opts.head_timeout.unwrap_or(IDLE_CONNECTION);
         thread::spawn(move || {
             for stream in listener_accept.incoming() {
                 if stop.load(std::sync::atomic::Ordering::SeqCst) { break; }
-                let Ok(mut stream) = stream else { continue };
+                // Out of handles or the like: wait rather than spin.
+                let Ok(mut stream) = stream else { thread::sleep(std::time::Duration::from_millis(100)); continue };
+                stream.set_read_timeout(Some(idle)).ok();
+                stream.set_write_timeout(Some(IDLE_CONNECTION)).ok();
                 let sh = sh.clone();
-                thread::spawn(move || {
+                // `thread::spawn` panics when the system refuses a thread, which would end this loop for good.
+                if let Err(e) = thread::Builder::new().spawn(move || {
                     let _ = handle_connection(&mut stream, &sh);
-                });
+                }) {
+                    super::faults::note(&format!("No thread for a new connection: {e}"));
+                    thread::sleep(std::time::Duration::from_millis(100));
+                }
             }
         });
     }
@@ -799,11 +828,11 @@ fn lock_watchdog(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         }
         let free = eng && doc;
         if free {
-            if stuck >= 3 { eprintln!("WATCHDOG: engine/show lock is free again"); }
+            if stuck >= 3 { super::faults::note("WATCHDOG: engine/show lock is free again"); }
             stuck = 0;
         } else {
             stuck += 1;
-            if stuck == 3 { eprintln!("WATCHDOG: engine or show lock held for over 6 s; requests will hang (a deadlock). Build {VERSION} ({COMMIT})"); }
+            if stuck == 3 { super::faults::note(&format!("WATCHDOG: engine or show lock held for over 6 s; requests will hang (a deadlock). Engine {} show {}. Build {VERSION} ({COMMIT})", if eng { "free" } else { "HELD" }, if doc { "free" } else { "HELD" })); }
         }
     }
 }
@@ -1001,7 +1030,7 @@ fn sacn_loop(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
 /// The 100 ms pump (Node `setInterval`): tick the engine, push state when it changes (and at least twice a second),
 /// push the show when its sequence changes, push levels to subscribers.
 fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
-    let (mut last_seq, mut last_show, mut last_state_at) = (u64::MAX, 0u64, 0f64);
+    let (mut last_seq, mut last_show, mut last_state_at) = (u64::MAX, 0u64, None::<std::time::Instant>);
     let mut last_log = sh.engine.lock().unwrap().log_total;
     let mut last_poll = std::time::Instant::now();
     let mut last_rdm = std::time::Instant::now();
@@ -1009,10 +1038,13 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
     let (mut last_watch, mut last_sacn) = (0u64, std::time::Instant::now());
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
         thread::sleep(std::time::Duration::from_millis(100));
-        let now = now_ms();
+        sh.heal();
+        // This thread is the only feed to the panels: a bug in one pass must not end it. The tick is caught on its
+        // own, so a tick that keeps failing still leaves the panels linked and showing the state.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { relock(&sh.engine).tick(None); }));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (seq, show_seq) = {
-            let mut e = relock(&sh.engine);
-            e.tick(None);
+            let e = relock(&sh.engine);
             (e.runtime.seq, *sh.show_seq.lock().unwrap())
         };
         if last_save.elapsed().as_millis() >= 500 {
@@ -1037,7 +1069,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
         if sh.hub.is_empty() {
             last_seq = u64::MAX; // a client that connects later gets state straight away
             last_log = sh.engine.lock().unwrap().log_total;
-            continue;
+            return;
         }
         if show_seq != last_show {
             if last_show != 0 {
@@ -1047,9 +1079,10 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             }
             last_show = show_seq;
         }
-        if seq != last_seq || now - last_state_at >= 500.0 {
+        // Timed by the monotonic clock: a PC clock set back after sleep would otherwise hold the heartbeat back.
+        if seq != last_seq || last_state_at.map_or(true, |t| t.elapsed().as_millis() >= 500) {
             last_seq = seq;
-            last_state_at = now;
+            last_state_at = Some(std::time::Instant::now());
             let look = api_look(sh);
             sh.hub.broadcast_all(&json!({ "type": "state", "state": look["state"] }));
         }
@@ -1073,6 +1106,7 @@ fn pump(sh: &Shared, stop: &std::sync::atomic::AtomicBool) {
             let msg = levels_message(&sh.engine, &sub, show_seq);
             sh.hub.send(id, &msg);
         }
+        }));
     }
 }
 
@@ -1898,9 +1932,25 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             if sh.access.has_users() && !sh.access.trusted(&ctx.addr, ctx.forwarded) {
                 return (200, json!({ "ok": false, "message": "SIGN IN WITH YOUR ACCOUNT" }));
             }
-            (200, sh.access.unlock(&body["pin"], &ctx.addr))
+            let r = sh.access.unlock(&body["pin"], &ctx.addr);
+            if r["override"] == true { log_setup(sh, "SETUP UNLOCKED WITH THE OVERRIDE PIN"); }
+            (200, r)
+        }
+        // Admin only: a PIN session is an Admin one, so whoever chooses a PIN can make one.
+        "POST /api/setup/override" => {
+            if !matches!(sh.access.session(ctx.setup.as_deref(), true), Some((Role::Admin, _))) {
+                return (403, json!({ "ok": false, "setup": false, "message": "UNLOCK SETUP AS ADMIN" }));
+            }
+            let Some(pin) = body["pin"].as_str() else { return (200, json!({ "ok": false, "message": "NO PIN GIVEN" })) };
+            let r = sh.access.set_override(pin);
+            if r["ok"] == true { log_setup(sh, r["message"].as_str().unwrap_or("OVERRIDE PIN CHANGED")); }
+            (200, r)
         }
         k if k.starts_with("GET /api/auth/") || k.starts_with("POST /api/auth/") => auth_route(sh, method, &path, &body, ctx),
+        "POST /api/setup/pin" => {
+            if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" })); }
+            (200, sh.access.pin_change(body["old"].as_str().unwrap_or(""), body["new"].as_str().unwrap_or("")))
+        }
         "POST /api/setup/lock" => (200, sh.access.lock(ctx.setup.as_deref())),
         "GET /api/settings" => (200, json!({ "ok": true, "settings": sh.settings.lock().unwrap().clone(), "defs": super::settings::definitions() })),
         "POST /api/settings" => {
@@ -2178,7 +2228,7 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
                 None => json!({ "disabled": true }),
             };
             let mut o = json!({ "started": started, "version": VERSION, "commit": COMMIT, "now": now_ms(), "sacn": sacn, "tsl": tsl_health(sh, &eng, tally),
-                "clients": clients, "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
+                "clients": clients, "faults": super::faults::count(), "showFile": show_path.display().to_string(), "warnings": warnings.lock().unwrap().len() });
             if let Some(u) = &sh.unicast_text { o["unicast"] = json!(u); }
             if let Some(st) = &sh.store { o["store"] = st.status(); }
             for (k, v) in sh.inputs.health.lock().unwrap().iter() { o[k] = v.clone(); }
@@ -2379,6 +2429,18 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
         "POST /api/viewer/room" => (200, if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
             else if !crate::util::truthy(&body["room"]) || !(body["room"].is_object() || body["room"].is_array()) { json!({ "ok": false, "message": "NO ROOM" }) }
             else { save_pack(sh, &body["room"]) }),
+        "POST /api/viewer/model" => (200, if !sh.viewer_on { json!({ "ok": false, "message": "VIEWER OFF" }) }
+            else if !is_setup(true) { json!({ "ok": false, "setup": false, "message": "SETUP LOCKED" }) }
+            else {
+                let glb = crate::util::b64_decode(body["glb"].as_str().unwrap_or(""));
+                let mut rig = body["rig"].clone();
+                if let Some(o) = rig.as_object_mut() { o.insert("qlxViewerPack".into(), json!(1)); o.entry("fixtures").or_insert_with(|| json!({})); }
+                let dir = viewer_pack_dir(sh).unwrap_or_else(|| sh.show_pack.clone());
+                match super::viewer::write_model(&dir, &glb, &rig) {
+                    Ok(()) => { sh.hub.broadcast_all(&json!({ "type": "viewer", "pack": super::viewer::pack_info(&dir) })); json!({ "ok": true, "message": "MODEL SET", "bytes": glb.len() }) }
+                    Err(e) => json!({ "ok": false, "message": format!("MODEL: {e}") }),
+                }
+            }),
         "POST /api/viewer/map" => {
             if !sh.viewer_on { return (200, json!({ "ok": false, "message": "VIEWER OFF" })); }
             if !is_setup(true) { return (200, json!({ "ok": false, "setup": false, "message": "SETUP PIN" })); }
@@ -4162,14 +4224,23 @@ fn tsl_health(sh: &Shared, eng: &LookEngine, tally: Option<Map<String, Value>>) 
     json!({ "destinations": Value::Object(tally), "spaces": spaces })
 }
 
+/// A Trigger Log row for a change to who can get into SETUP. Never the PIN itself.
+fn log_setup(sh: &Shared, message: &str) {
+    let mut eng = sh.engine.lock().unwrap();
+    let at = eng.now();
+    eng.log_push(json!({ "at": at, "input": "SETUP", "by": "panel", "cmd": null, "ok": true, "message": message }));
+}
+
 fn auth_whoami(sh: &Shared, ctx: &ReqCtx) -> Value {
     let a = &sh.access;
     let role = ctx.role.unwrap_or(Role::View);
-    json!({
+    let mut out = json!({
         "setup": a.is_setup(ctx.setup.as_deref(), false), "pinSet": a.pin_set(),
         "accounts": a.has_users(), "user": ctx.user, "role": role.name(),
         "trusted": a.trusted(&ctx.addr, ctx.forwarded), "policy": a.policy(),
-    })
+    });
+    if a.is_open() { out["open"] = json!(true); }
+    out
 }
 
 /// `/api/auth/*`: sign in and out, your own password and authenticator, and (Admin) accounts and policy.

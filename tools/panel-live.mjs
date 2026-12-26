@@ -29,7 +29,7 @@ async function run({ name, fn, opts }, port) {
   let srv;
   const net = globalThis.fetch;
   const start = async () => {
-    srv = spawn(bin, [`--data=${data}`, `--port=${port}`, '--host=127.0.0.1', `--show=${show}`, '--no-sacn', '--no-https', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore' });
+    srv = spawn(bin, [`--data=${data}`, `--port=${port}`, '--host=127.0.0.1', `--show=${show}`, '--no-sacn', '--no-https', '--osc=0', '--rosstalk=0', '--closures=0'], { stdio: 'ignore', env: { ...process.env, ...opts.env } });
     for (let i = 0; i < 100; i++) { try { if ((await net(url)).ok) return; } catch { /* starting */ } await sleep(100); }
     throw new Error('the engine did not start');
   };
@@ -146,6 +146,44 @@ test('a feed that goes silent reads NO LINK', async T => {
   T.signal('SIGCONT');
   must(!shown, 'the engine is frozen and the panel still reads as linked');
   must(await until(() => QLX.connected), 'does not link again');
+});
+// A socket or a request that is never answered (the PC slept, Wi-Fi dropped): no error and no close ever arrives.
+const never = (u, o) => new Promise((_, no) => o?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
+test('left running: a connection attempt that is never answered is given up and tried again', async T => {
+  await T.open();
+  const Real = globalThis.WebSocket;
+  let dials = 0;
+  globalThis.WebSocket = class { constructor() { dials++; this.readyState = 0; } send() {} close() { this.readyState = 3; } };
+  await T.stop(); await T.start(); await sleep(3000);
+  must(dials > 0, 'the panel did not dial');
+  globalThis.WebSocket = Real;
+  must(await until(() => QLX.connected, 15000), 'the engine is back and the panel still waits on the dead attempt: NO LINK until a reload');
+});
+test('left running: a command that gets no answer ends, and the line behind it is not sent late', async T => {
+  await T.open();
+  if (QLX.waitMs) QLX.waitMs.short = 1500;
+  const was = minidom.fetch;
+  let sent = 0;
+  minidom.fetch = (u, o) => (/api\/cmd/.test(u) && !sent++ ? never(u, o) : was(u, o));
+  fill($('#cmdline'), 'TAKE LOOK NIGHT'); await key('Enter');
+  fill($('#cmdline'), 'TAKE LOOK DAY'); await key('Enter');
+  must(await until(() => /NO ANSWER/.test($('#cmdres').innerText), 5000), `the command line waits for ever: ${$('#cmdres').innerText}`);
+  await sleep(800); minidom.fetch = was;
+  must(sent === 1, `${sent - 1} queued line(s) went out after the stall`);
+  fill($('#cmdline'), 'TAKE LOOK NIGHT'); await key('Enter');
+  must(await until(async () => (await T.state()).spaces.interview.look === 'night'), 'a new line does not go out');
+});
+test('left running: a reload of the show that gets no answer is asked again', async T => {
+  await T.open();
+  if (QLX.waitMs) QLX.waitMs.short = 1500;
+  const was = minidom.fetch;
+  let asked = 0;
+  minidom.fetch = (u, o) => (/api\/look/.test(u) && !asked++ ? never(u, o) : was(u, o));
+  // The show changes while the panel is off the engine, so only its own reload can bring it.
+  await T.stop(); await T.start();
+  await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' });
+  must(await until(() => QLX.show.looks.night.name === 'Late', 8000), 'the screen keeps the old show');
+  minidom.fetch = was;
 });
 test('a load that fails on reconnect recovers', async T => {
   await T.open();
@@ -337,6 +375,28 @@ test('viewer: takes the show again after a lost link', async T => {
   await T.cmd({ op: 'label', kind: 'look', id: 'night', name: 'Late' }); await sleep(2500);
   must(S.show.looks.night.name === 'Late', 'it draws the levels on the rig from before the link was lost');
 });
+
+// ---------- override PIN ----------
+test('override PIN: set from SETTINGS, typed twice, and it opens SETUP', async T => {
+  await T.open('setup', 'machine');
+  await press(await until(() => button('SET OVERRIDE PIN')));
+  must($('dialog[open] input').type === 'password', 'the PIN shows as it is typed');
+  fill($('dialog[open] input'), '774411'); await answer('OK'); await sleep(200);
+  fill($('dialog[open] input'), '774411'); await answer('OK');
+  // Hashing a PIN takes a second or two in a debug engine.
+  must(await until(() => button('CHANGE OVERRIDE PIN') && button('REMOVE OVERRIDE PIN'), 15000), 'the panel still reads as not set');
+  const r = await T.post('api/setup/unlock', { pin: '774411' });
+  must(r.ok && r.override, `it does not open SETUP: ${r.message}`);
+});
+
+// ---------- public demo ----------
+test('demo: SETTINGS opens with no PIN, and offers none to set or lock', async T => {
+  await T.open();
+  must(await until(() => QLX.setupOk), 'the panel still reads as locked');
+  await QLX.setMode('setup'); await QLX.go('machine'); await sleep(900);
+  must(/NONE IN THE DEMO/.test($('#page').innerText), `the machine page reads ${$('#page').innerText.slice(0, 200)}`);
+  must(!button('UNLOCK') && !button('CHANGE PIN') && !button('OVERRIDE PIN') && !button('LOCK', $('#page')), 'a PIN control is shown');
+}, { env: { QLX_DEMO: '1' } });
 
 // ---------- every page ----------
 const BAD = '<img src=x onerror=alert(1)>';

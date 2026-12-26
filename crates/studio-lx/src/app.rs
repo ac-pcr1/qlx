@@ -74,7 +74,7 @@ pub fn run(argv: Vec<String>) -> i32 {
     let again: Vec<String> = std::env::args().skip(1).collect();
     if demo {
         let file = crate::look::demo_mode::fresh_show().unwrap_or_else(|e| die(&format!("demo show: {e}")));
-        o = LookServerOpts { port: o.port, host: o.host, log: false, persist: false, demo: true, no_tsl: true, sacn_monitor: Some(false), show: Some(file), pair_cli: serde_json::json!({}), ..Default::default() };
+        o = LookServerOpts { port: o.port, host: o.host, log: false, persist: false, demo: true, no_tsl: true, show: Some(file), pair_cli: serde_json::json!({}), ..Default::default() };
         data = None;
         recover = None;
         seed = None;
@@ -129,6 +129,10 @@ pub fn run(argv: Vec<String>) -> i32 {
         }
     }
     install_stop_handlers();
+    if !demo {
+        let beside = o.show.as_ref().and_then(|s| s.parent()).filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf()).unwrap_or_else(|| ".".into());
+        crate::look::faults::record(beside.join("qlx-faults.log"));
+    }
     match start_look_server(o) {
         Ok(server) => {
             while !stop_requested() {

@@ -373,14 +373,38 @@
     store.set('qlx.operator', clean || null);
     Q.feedback(clean ? `OPERATOR · ${clean.toUpperCase()}` : 'OPERATOR NAME CLEARED');
   };
+  // ---- link log ----
+  // What happened to this browser's link to the engine, kept here so a freeze found next morning can be read back
+  // (DIAGNOSTICS > OVERVIEW). Times and short reasons only; a repeat adds to the count of the row before it.
+  const LINK_LOG = 'qlx.linklog', LINK_LOG_MAX = 40;
+  Q.linkLog = () => { try { const l = JSON.parse(store.get(LINK_LOG) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+  Q.linkNote = what => {
+    const log = Q.linkLog(), last = log.at(-1), text = String(what).slice(0, 160);
+    if (last?.what === text) { last.n = (last.n || 1) + 1; last.to = Date.now(); }
+    else log.push({ at: Date.now(), what: text });
+    store.set(LINK_LOG, JSON.stringify(log.slice(-LINK_LOG_MAX)));
+  };
+  // Every request ends: one that got no answer held the command line, and the screen's own reload, for as long as the
+  // browser cared to wait. Short for what the panel queues behind; long for the rest (imports, backups, cloud places).
+  Q.waitMs = { short: 20000, long: 180000 };
+  const SHORT_WAIT = /^\/api\/(cmd|command|look|show|health|auth\/whoami|setup\/whoami)(\?|$)/;
   Q.call = async (method, path, body) => {
     const operator = Q.operator();
-    let r;
+    const ctl = new AbortController(), wait = SHORT_WAIT.test(path) ? Q.waitMs.short : Q.waitMs.long;
+    const timer = setTimeout(() => ctl.abort(), wait);
+    // A command with no answer may still have run, so the words say to look before sending it again.
+    const unanswered = () => {
+      Q.linkNote(`no answer: ${method} ${path.split('?')[0]}`);
+      return { ok: false, offline: true, timeout: true, message: method === 'GET' ? 'NO ANSWER FROM SERVER' : 'NO ANSWER: CHECK BEFORE SENDING AGAIN' };
+    };
+    let r, out;
     try {
-      r = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-qlx-mode': Q.mode,
+      r = await fetch(path, { method, signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-qlx-mode': Q.mode,
         ...(operator ? { 'x-qlx-operator': encodeURIComponent(operator) } : {}), ...(Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    } catch { return { ok: false, offline: true, message: 'NO LINK TO SERVER' }; } // an answer like any refusal, so every button says so
-    const out = await r.json().catch(() => ({ ok: false, message: `HTTP ${r.status}` }));
+      out = await r.json().catch(() => (ctl.signal.aborted ? null : { ok: false, message: `HTTP ${r.status}` }));
+    } catch { return ctl.signal.aborted ? unanswered() : { ok: false, offline: true, message: 'NO LINK TO SERVER' }; } // an answer like any refusal, so every button says so
+    finally { clearTimeout(timer); }
+    if (!out) return unanswered();
     if (r.status === 403 && out.setup === false && Q.setupOk) Q.lock('SETUP LOCKED: UNLOCK AGAIN');
     return out;
   };
@@ -463,14 +487,19 @@
     setTimeout(() => { tapKey = null; }, 0);
   }, true);
   // Run a typed line on this tab's command line (EDIT pages type into the PROGRAMMER, RUN pages into MANUAL).
-  let barQueue = Promise.resolve();
+  // Lines waiting behind one that got no answer are dropped, not sent late: the board must not move minutes after
+  // the key was pressed.
+  let barQueue = Promise.resolve(), barStalls = 0;
   // Build the body when the queued request runs so a later room change is not overwritten by a stale space.
   const barRequest = (fields = {}, shouldSend = () => true) => {
     const wantSpace = () => ('space' in fields ? fields.space : Q.space) || undefined;
+    const stalls = barStalls;
     const request = barQueue.then(() => {
       if (!shouldSend()) return null;
       const body = { client, mode: Q.mode === 'run' ? 'run' : 'edit', ui: Q.mode, space: Q.space || undefined, ...fields };
-      return Q.call('POST', '/api/cmd', body).then(r => ({ r, sentSpace: body.space, want: wantSpace() }));
+      const done = r => ({ r, sentSpace: body.space, want: wantSpace() });
+      if (stalls !== barStalls) return done({ ok: false, message: 'NOT SENT: NO ANSWER FROM SERVER' });
+      return Q.call('POST', '/api/cmd', body).then(r => { if (r.timeout) barStalls++; return done(r); });
     });
     barQueue = request.catch(() => {});
     return request;
@@ -718,8 +747,8 @@
     Q.menu.close = close;
     m.querySelector('button')?.focus();
   };
-  Q.prompt = (text, value = '') => new Promise(res => {
-    const inp = h('input', { class: 'm', value, style: { width: '100%', marginTop: '10px' } });
+  Q.prompt = (text, value = '', attrs = {}) => new Promise(res => {
+    const inp = h('input', { class: 'm', value, style: { width: '100%', marginTop: '10px' }, ...attrs });
     const d = h('dialog', {}, h('div', { class: 'm' }, text), inp,
       h('menu', {}, h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'OK')));
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });
@@ -931,18 +960,21 @@
     if (i && typeof document !== 'undefined' && document.activeElement === i) i.dispatchEvent(new Event('input'));
   }
   // The engine sends state at least twice a second. A socket that stays open with nothing on it (network gone, engine
-  // hung) is a lost link: say so and connect again.
-  const SILENT_MS = 5000;
-  let heard = 0;
-  const lost = () => { Q.connected = false; resetLevels(); Q.render(); setTimeout(connect, 1500); };
+  // hung) is a lost link: say so and connect again. So is a socket that is never answered at all: after a sleep or a
+  // Wi-Fi drop it can sit connecting with no error and no close, and nothing else dials.
+  const SILENT_MS = 5000, DIAL_MS = 8000;
+  let heard = 0, dialled = 0;
+  const lost = () => { if (Q.connected) Q.linkNote('link lost'); Q.connected = false; resetLevels(); Q.render(); setTimeout(connect, 1500); };
+  const giveUp = why => { Q.linkNote(why); ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); lost(); };
   setInterval(() => {
-    if (!Q.connected || performance.now() - heard < SILENT_MS) return;
-    ws.onmessage = ws.onclose = null; ws.close();
-    lost();
+    const now = performance.now();
+    if (Q.connected) { if (now - heard >= SILENT_MS) giveUp('link silent for 5 s'); }
+    else if (ws?.readyState === 0 && now - dialled >= DIAL_MS) giveUp('connection not answered in 8 s');
   }, 1000);
   const connect = () => {
+    dialled = performance.now();
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { Q.connected = true; heard = performance.now(); sendLevelSubscription(); load(true); };
+    ws.onopen = () => { Q.connected = true; heard = performance.now(); Q.linkNote('linked'); sendLevelSubscription(); load(true); };
     ws.onmessage = e => {
       heard = performance.now();
       const m = JSON.parse(e.data);
@@ -962,7 +994,7 @@
   };
   Q.refreshLook = async () => {
     const r = await Q.call('GET', '/api/look');
-    if (!r?.show) return { ok: false, offline: r?.offline, message: r?.message || 'NO SHOW FROM ENGINE' };
+    if (!r?.show) return { ok: false, offline: r?.offline, timeout: r?.timeout, message: r?.message || 'NO SHOW FROM ENGINE' };
     Q.loadAppSettings();
     setShow(r.show); Q.state = r.state; Q.version = r.version; Q.trackRuns(r.state);
     if (!Q.show.spaces.some(S => S.id === Q.space)) Q.space = Q.show.spaces[0]?.id;
@@ -981,7 +1013,8 @@
   async function loadNow(rebuild) {
     try { Q.pageTable = (await import('/lib/cli/wasm.js')).cli; } catch { /* no numbers shown; names still jump */ }
     const r = await Q.refreshLook();
-    if (r.offline) return; // the socket's own reconnect loads again
+    // No link: the socket's own reconnect loads again. No answer on a link that is up: ask again here.
+    if (r.offline) { if (r.timeout) { again ||= rebuild; setTimeout(load, 2000); } return; }
     if (!r.ok) {
       failed = true; built = false; setTimeout(load, 2000);
       clearBody();
@@ -1240,6 +1273,7 @@
     e.preventDefault(); if (e.repeat) return; if (e.shiftKey) Q.saveShowAs(); else Q.saveShow();
   });
   Q.lock = (msg) => {
+    if (Q.auth?.open) return; // the demo has no PIN, so there is nothing to lock
     if (Q.setupKey) Q.call('POST', '/api/setup/lock', {}).catch(() => {});
     Q.setupKey = null; Q.setupOk = false; session.set('qlx.setup', null); built = false;
     if (msg) Q.toast(msg, true);
@@ -1356,7 +1390,7 @@
       ...(Q.about?.viewer === true ? [{ label: 'VIEWER', run: () => window.open('/viewer', '_blank') }] : []),
       ...(Q.mode !== 'run' ? [{ label: 'SAVE', run: () => Q.saveShow() }] : []),
       { label: 'LABS', title: 'Test tweaks and simulators, not final settings', run: () => Q.go('labs') },
-      ...(Q.mode === 'setup' && Q.setupOk ? [{ label: 'LOCK', run: () => Q.lock() }] : []),
+      ...(Q.mode === 'setup' && Q.setupOk && !Q.auth?.open ? [{ label: 'LOCK', run: () => Q.lock() }] : []),
     ];
     // A phone never configures: no SETTINGS, SHOW FILE or LABS in its menu.
     return Q.phone ? items.filter(it => !['SETTINGS', 'SHOW FILE', 'LABS', 'LOCK', 'SAVE'].includes(it.label)) : items;
@@ -2228,6 +2262,16 @@
   if (window.isSecureContext && navigator.serviceWorker) navigator.serviceWorker.register('/sw.js').catch(() => {});
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); Q.installPrompt = e; if (Q.page === 'about') Q.render(); });
   addEventListener('appinstalled', () => { Q.installPrompt = null; Q.installed = true; if (Q.page === 'about') Q.render(); });
+  // For the link log: when the panel was opened, script errors (one can stop a page redrawing), and a long time away.
+  Q.linkNote('panel opened');
+  addEventListener('error', e => Q.linkNote(`script error: ${e.message || 'unknown'}`));
+  addEventListener('unhandledrejection', e => Q.linkNote(`script error: ${e.reason?.message || e.reason}`));
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Math.round((Date.now() - hiddenAt) / 60000) : 0;
+    if (away >= 10) Q.linkNote(`page back after ${away} min`);
+  });
   Q.applyCmdChipStyle();
   connect();
 })();

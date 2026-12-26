@@ -234,6 +234,22 @@
     machine = { about, who, outFile: outs?.file || null, locFile: locs?.file || null };
     await loadServer();
   }
+  // OVERRIDE PIN: a second way into SETUP when the Setup PIN is lost. Typed twice, hidden; a slip here would only
+  // be found when it was needed.
+  async function overridePin(remove) {
+    let pin = '';
+    if (remove) { if (!await Q.confirm('REMOVE THE OVERRIDE PIN?', 'REMOVE', true)) return; }
+    else {
+      const hidden = { type: 'password', autocomplete: 'new-password', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': 'true' };
+      pin = await Q.prompt('NEW OVERRIDE PIN (4 TO 12 CHARACTERS):', '', hidden); if (!pin) return;
+      const again = await Q.prompt('TYPE THE OVERRIDE PIN AGAIN:', '', hidden); if (again == null) return;
+      if (again !== pin) return Q.toast('THE TWO DO NOT MATCH: NOT SET', true);
+    }
+    const r = await Q.call('POST', '/api/setup/override', { pin });
+    Q.actionResult('OVERRIDE PIN', r);
+    Q.toast(r.message || 'NOT SAVED', !r.ok);
+    if (r.ok) { await loadMachine(); redraw(true); }
+  }
   const kv = rows => h('div', { class: 'kv' }, ...rows.filter(r => r && r[1] != null && r[1] !== '').flatMap(([k, v]) => [h('span', {}, k), h('b', {}, String(v))]));
   function machinePanels() {
     if (!machine) return [h('div', { class: 'dim m' }, 'LOADING')];
@@ -254,8 +270,18 @@
       serverPanel(),
       Q.account.admin(),
       h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'SETUP PIN'),
-        kv([['PIN', machine.who?.pinSet ? 'SET' : 'NOT SET'], ['THIS BROWSER', Q.setupOk ? 'UNLOCKED' : 'LOCKED'], ['GUARDS', 'SHOW AND SYSTEM PAGES, TABLET DEFAULTS, SHOW FILE']]),
-        h('div', { class: 'row', style: { marginTop: '10px' } }, Q.setupOk ? h('button', { onclick: () => Q.lock() }, 'LOCK') : null)),
+        kv([['PIN', machine.who?.open ? 'NONE IN THE DEMO' : machine.who?.pinSet ? 'SET' : 'NOT SET'], ['OVERRIDE PIN', machine.who?.open ? '' : machine.who?.override ? 'SET' : 'NOT SET'], ['THIS BROWSER', Q.setupOk ? 'UNLOCKED' : 'LOCKED'], ['GUARDS', 'SHOW AND SYSTEM PAGES, TABLET DEFAULTS, SHOW FILE']]),
+        h('div', { class: 'row', style: { marginTop: '10px', gap: '8px', flexWrap: 'wrap' } },
+          Q.setupOk && machine.who?.pinSet ? h('button', { onclick: async () => {
+            const old = await Q.prompt('CURRENT PIN:'); if (old == null) return;
+            const next = await Q.prompt('NEW PIN (4 TO 12):'); if (next == null) return;
+            const r = await Q.call('POST', '/api/setup/pin', { old, new: next });
+            Q.feedback(`SETUP PIN · ${r.ok ? 'CHANGED' : 'NOT CHANGED'}`, !r.ok);
+            Q.toast(r.message || (r.ok ? 'PIN CHANGED' : 'NOT DONE'), !r.ok);
+          } },'CHANGE PIN…') : null,
+          Q.setupOk && machine.who?.pinSet ? h('button', { title: 'A second way into SETUP if the Setup PIN is lost', onclick: () => overridePin(false) }, machine.who?.override ? 'CHANGE OVERRIDE PIN…' : 'SET OVERRIDE PIN…') : null,
+          Q.setupOk && machine.who?.override ? h('button', { onclick: () => overridePin(true) }, 'REMOVE OVERRIDE PIN') : null,
+          Q.setupOk && !machine.who?.open ? h('button', { onclick: () => Q.lock() }, 'LOCK') : null)),
       h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'NETWORK'),
         kv([['HOST', a.host], ['HTTP', p.http], ['HTTPS', on(p.https)], ['ROSSTALK TCP', on(p.rosstalk)], ['CLOSURES UDP', on(p.closures)], ['OSC UDP', on(p.osc)], ['sACN', a.sacn ? 'ON' : 'OFF'], ['TSL', a.tsl ? 'ON' : 'OFF']]),
         h('p', { class: 'dim m' }, 'Listen address and ports: start options (--host, --port, --https-port). Output adapters: OUTPUTS.'),

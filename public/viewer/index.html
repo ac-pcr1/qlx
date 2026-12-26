@@ -35,6 +35,9 @@
     <label class="row">AIM <input type="number" id="aim" step="1" title="Plan aim in degrees"> °</label>
     <div class="row"><button id="savepos" title="Save trim/aim to the show map (Setup)">SAVE</button><span id="editsay" class="dim"></span></div>
   </div>
+  <div class="row"><button id="model" title="Use a studio GLB as the room (Setup PIN)">MODEL</button>
+    <div class="seg" id="munits"><button data-v="ft" title="Model is in feet">FT</button><button data-v="m" title="Model is in metres">M</button></div><span id="modelsay" class="dim"></span>
+    <input type="file" id="modelfile" accept=".glb,model/gltf-binary" hidden></div>
   <div id="info" class="m dim"></div>
   <div class="row links"><a href="/viewer/room/editor/" id="editroom" data-win="qlx-room" title="Room builder. SAVE TO QLX (Setup PIN) rebuilds this view" hidden>ROOM EDITOR</a><a href="/sacn" data-win="qlx-sacn">SACN</a><a href="/status" data-win="qlx-status">STATUS</a><a href="/" data-win="qlx-panel">PANEL</a></div>
 </div>
