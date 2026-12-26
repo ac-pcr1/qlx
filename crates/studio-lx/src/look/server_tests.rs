@@ -1856,6 +1856,25 @@ fn the_demo_asks_for_no_pin_and_still_opens_only_its_own_routes() {
     assert_eq!(s.request("POST", "/api/setup/lock", None).1["ok"], true);
     assert_eq!(s.request("GET", "/api/setup/whoami", None).1["setup"], true);
     assert!(!show.with_file_name("show.access.json").exists());
+    // output shows as on and the monitor sees it, with no socket to send or listen on
+    let t = std::time::Instant::now();
+    let mon = loop {
+        let v = s.request("GET", "/api/sacn", None).1;
+        if v["sources"].as_array().map_or(false, |a| !a.is_empty()) || t.elapsed() > Duration::from_secs(5) { break v; }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!((mon["ok"].as_bool(), mon["listening"].as_bool()), (Some(true), Some(false)), "{mon}");
+    assert_eq!(mon["sources"].as_array().map(|a| a.len()), Some(1), "{mon}");
+    let h = s.request("GET", "/api/health", None).1;
+    assert_eq!(h["sacn"]["packets"], 0, "{h}");
+    let look = s.request("GET", "/api/look", None).1;
+    assert_eq!(look["state"]["output"]["state"], "live", "{}", look["state"]["output"]);
+    // turning output off and on again stays inside the demo too
+    for action in ["off", "on"] {
+        let r = s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "output", "action": action, "confirm": true } }))).1;
+        assert_eq!(r["ok"], true, "{action} {r}");
+    }
+    assert_eq!(s.request("GET", "/api/health", None).1["sacn"]["packets"], 0);
     // nothing else opens up
     for p in ["/api/setup/pin", "/api/setup/override", "/api/paths", "/api/outputs", "/api/backup", "/api/show/open", "/api/auth/user", "/api/pair", "/api/viewer/model"] {
         assert_eq!(s.request("POST", p, Some(json!({}))).0, 403, "{p}");
