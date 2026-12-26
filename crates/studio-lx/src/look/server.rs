@@ -1121,7 +1121,7 @@ fn room_dir(sh: &Shared, pack: Option<&Path>) -> PathBuf {
     match pack { Some(d) if d.join("room.json").exists() => d.to_path_buf(), _ => sh.show_pack.clone() }
 }
 
-/// STAGE plan placement on the show file: map { x, y } plus optional trim and aim. Kept undo (a Setup step).
+/// STAGE plan placement on the show file: map { x, y } plus optional trim, aim and target. Kept undo (a Setup step).
 fn viewer_map(sh: &Shared, b: &Value) -> Value {
     let fail = |m: String| json!({ "ok": false, "message": m });
     let maps: Option<Map<String, Value>> = match (b.get("fixtures"), b.get("id"), b.get("map")) {
@@ -1129,7 +1129,7 @@ fn viewer_map(sh: &Shared, b: &Value) -> Value {
         (_, Some(id), Some(m)) if crate::util::truthy(m) => { let mut o = Map::new(); o.insert(qlx_cli::util::js_str(id), m.clone()); Some(o) }
         _ => None,
     };
-    let Some(maps) = maps.filter(|m| !m.is_empty()) else { return fail("fixtures: { <id>: { x, y, trim?, aim? } }".into()) };
+    let Some(maps) = maps.filter(|m| !m.is_empty()) else { return fail("fixtures: { <id>: { x, y, trim?, aim?, target? } }".into()) };
     let mut eng = sh.engine.lock().unwrap();
     let before = sh.doc.lock().unwrap().clone();
     let mut doc = before.clone();
@@ -1137,13 +1137,16 @@ fn viewer_map(sh: &Shared, b: &Value) -> Value {
         let up = id.to_uppercase();
         if !doc["fixtures"].get(id).map_or(false, |f| f.is_object()) { return fail(format!("NO FIXTURE {up}")); }
         if raw.is_null() { doc["fixtures"][id].as_object_mut().unwrap().shift_remove("map"); continue; }
-        let Some(r) = raw.as_object() else { return fail(format!("FIXTURE {up}: map must be {{ x, y, trim?, aim? }}")) };
+        let Some(r) = raw.as_object() else { return fail(format!("FIXTURE {up}: map must be {{ x, y, trim?, aim?, target? }}")) };
+        if let Some(k) = super::edit::VIEW_KEYS.into_iter().find(|k| r.get(*k).map_or(false, |v| !v.is_null() && !super::edit::view_ok(k, v))) {
+            return fail(format!("FIXTURE {up}: {}", match k { "trim" => "TRIM IS 0..200 FT", "aim" => "AIM IS DEGREES", _ => "TARGET IS [X %, Y %, HEIGHT FT]" }));
+        }
         let cur = doc["fixtures"][id]["map"].as_object().cloned().unwrap_or_default();
         let pick = |k: &str| -> Option<Value> { match r.get(k) { Some(v) if !v.is_null() => Some(v.clone()), _ => cur.get(k).filter(|v| !v.is_null()).cloned() } };
         let mut m = Map::new();
         for k in ["x", "y"] { if let Some(v) = pick(k) { m.insert(k.into(), v); } }
-        for k in ["trim", "aim"] { if let Some(v) = pick(k) { m.insert(k.into(), v); } }
-        for k in ["trim", "aim"] { if r.get(k).map_or(false, |v| v.is_null()) { m.shift_remove(k); } }
+        for k in super::edit::VIEW_KEYS { if let Some(v) = pick(k) { m.insert(k.into(), v); } }
+        for k in super::edit::VIEW_KEYS { if r.get(k).map_or(false, |v| v.is_null()) { m.shift_remove(k); } }
         doc["fixtures"][id]["map"] = Value::Object(m);
     }
     let loaded = load_show(doc);
