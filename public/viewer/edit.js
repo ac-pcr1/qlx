@@ -133,6 +133,7 @@ export function createEditor({ S, $, scene, camera, controls, dom, canEdit, smal
   wrap.addEventListener('pointerdown', e => {   // before the orbit and the handles see it
     if (e.target !== dom) return;
     fingers++; dragged = false;
+    if (tc.object) { camera.updateMatrixWorld(); tc.updateMatrixWorld(); }   // the handles as they are now: a slow machine may not have drawn them yet
     down = e.button === 0 && fingers === 1 ? { x: e.clientX, y: e.clientY, id: e.pointerId, box: tool === 'box' || (tool === 'select' && e.shiftKey) } : null;
     if (down?.box) { controls.enabled = false; dom.setPointerCapture(e.pointerId); }
     else if (fingers > 1) { marq.hidden = true; if (!drag) controls.enabled = true; }
