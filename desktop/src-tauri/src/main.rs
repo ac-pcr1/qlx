@@ -1,12 +1,13 @@
 // QLX desktop shell — native window (WKWebView / WebView2) around the local look server.
 // Spawns the engine (the `studio-lx` binary, installed as `qlx-engine` next to this app, or QLX_ENGINE) as a child,
-// then loads the panel. The engine's show lives in the app data folder (seeded from `sample-show.qlx.json` next to
-// the app, or QLX_SHOW to use another file), never in the install folder.
+// then loads the panel. The engine's show lives in the app data folder (or QLX_SHOW to use another file), never in the
+// install folder. On the first start it is empty and the panel offers the demo shows.
 // Or, with a server set (Dec 15), opens the panel of a QLX on the network (the failover pair at .140) and starts
 // no engine here: `QLX.exe --server=http://10.0.0.140:8080` (kept for later starts), `--server=local` (back to
 // this PC), `--choose-server` (the CONNECT page), or QLX_SERVER for one run. Kept in <app config>/server.json.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -46,8 +47,6 @@ const CONNECT_PAGE: &str = "server.html";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 const DEFAULT_PORT: u16 = 8080;
-const SHOW_FILE: &str = "show.qlx.json";
-const SAMPLE_SHOW: &str = "sample-show.qlx.json";
 const SHELL_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAIN_WINDOW: &str = "main";
 // Window floor (logical px). Matches tauri.conf.json minWidth / minHeight; lowered to the monitor's work area
@@ -237,39 +236,32 @@ Quit whatever owns that port, then start this shell again."
   }
 }
 
-// The show file the local engine runs: QLX_SHOW, else <app data>/show.qlx.json, seeded from the sample show shipped
-// next to the app on first start. The engine needs an existing file; it never writes into the install folder.
-fn resolve_show(app: &AppHandle) -> Result<PathBuf, String> {
-  if let Some(p) = std::env::var_os("QLX_SHOW").filter(|p| !p.is_empty()) {
-    return Ok(PathBuf::from(p));
-  }
-  let dir = data_dir(app)?;
-  let show = dir.join(SHOW_FILE);
-  if show.is_file() {
-    return Ok(show);
-  }
-  let mut seeds: Vec<PathBuf> = Vec::new();
-  if let Ok(exe) = std::env::current_exe() {
-    if let Some(d) = exe.parent() {
-      seeds.push(d.join(SAMPLE_SHOW));
-      seeds.push(d.join("../../../../test/fixtures").join(SAMPLE_SHOW)); // dev: repo checkout
-    }
-  }
-  if let Ok(res) = app.path().resource_dir() {
-    seeds.push(res.join(SAMPLE_SHOW));
-  }
-  let seed = seeds.into_iter().find(|p| p.is_file()).ok_or_else(|| {
-    format!("No show to start with: {SAMPLE_SHOW} is not next to this app. Set QLX_SHOW to a show file.")
-  })?;
-  std::fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
-  std::fs::copy(&seed, &show).map_err(|e| format!("Can't copy {} to {}: {e}", seed.display(), show.display()))?;
-  Ok(show)
+// What tells the local engine which show to run: QLX_SHOW as the show file, else the app data folder. Given a folder,
+// the engine uses `show.qlx.json` in it, makes it empty on the first start, and the panel then offers the demo shows.
+fn show_arg(qlx_show: Option<OsString>, data: &Path) -> OsString {
+  let (flag, path) = match qlx_show.filter(|p| !p.is_empty()) {
+    Some(p) => ("--show=", PathBuf::from(p)),
+    None => ("--data=", data.to_path_buf()),
+  };
+  let mut arg = OsString::from(flag);
+  arg.push(path);
+  arg
 }
 
-fn spawn_engine(path: &Path, show: &Path, port: u16) -> Result<Child, String> {
+fn engine_show_arg(app: &AppHandle) -> Result<OsString, String> {
+  let qlx_show = std::env::var_os("QLX_SHOW").filter(|p| !p.is_empty());
+  if qlx_show.is_some() {
+    return Ok(show_arg(qlx_show, Path::new("")));
+  }
+  let dir = data_dir(app)?;
+  std::fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
+  Ok(show_arg(None, &dir))
+}
+
+fn spawn_engine(path: &Path, show: &OsStr, port: u16) -> Result<Child, String> {
   let mut cmd = Command::new(path);
   cmd
-    .arg(format!("--show={}", show.display()))
+    .arg(show)
     .arg(format!("--port={port}"))
     .stdin(Stdio::null())
     .stdout(Stdio::null())
@@ -687,7 +679,7 @@ fn main() {
       let attached = remote.is_some() || connect_page || attach_or_reject_existing(port)?;
       if !attached {
         let engine = resolve_engine(&handle)?;
-        let show = resolve_show(&handle)?;
+        let show = engine_show_arg(&handle)?;
         let child = spawn_engine(&engine, &show, port)?;
         *handle.state::<EngineState>().0.lock().unwrap() = Some(child);
         if !wait_for_http(port, 80) {
@@ -799,6 +791,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  // No --show on a normal start: that is what makes the engine's first start offer the demo shows.
+  #[test]
+  fn engine_gets_the_data_folder_unless_a_show_is_named() {
+    let data = Path::new("data");
+    assert_eq!(show_arg(None, data), "--data=data");
+    assert_eq!(show_arg(Some("".into()), data), "--data=data");
+    assert_eq!(show_arg(Some("my.qlx.json".into()), data), "--show=my.qlx.json");
+  }
 
   #[test]
   fn min_size_is_1280_by_720_on_a_large_monitor() {

@@ -11,6 +11,8 @@ COPY crates ./crates
 # Every workspace member listed in Cargo.toml must be present or cargo fails to load the manifest.
 COPY tools/soak ./tools/soak
 COPY public ./public
+# The starter shows are built into the program.
+COPY examples ./examples
 RUN cargo build --release --locked -p studio-lx --bin studio-lx ${CARGO_FEATURES:+--features $CARGO_FEATURES} && strip target/release/studio-lx
 
 FROM alpine:3.20

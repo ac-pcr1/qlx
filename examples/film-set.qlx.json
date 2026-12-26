@@ -1,0 +1,572 @@
+{
+  "_about": "Demo show: film set. Made-up rig: one stage, one universe, 15 Aputure fixtures and one dimmer. Check the Aputure DMX modes on real lights before use.",
+  "qlx": 1,
+  "name": "Demo: film set",
+  "output": {"rateHz": 40, "sourceName": "QLX film demo", "priority": 100},
+  "homePalette": "home",
+  "spaces": {
+    "stage": {
+      "name": "Stage",
+      "universes": {"1": {"priority": 100}},
+      "fade": {"intensity": 3, "color": 3, "other": 0, "delay": 0},
+      "safe": {"soft": {"intensity": 100, "cct": 5600, "crossfade": 0}, "windows": {"intensity": 100}}
+    }
+  },
+  "profiles": {
+    "aputure_stormx_cctplus16": {
+      "name": "Aputure STORM 700x / 400x / 1200x, STORM XT52, CCT+ 16-bit (6 ch, profile 2)",
+      "modes": {
+        "cct+16": {
+          "footprint": 6,
+          "params": [["Intensity", 1, 2, 1], ["Color_Temperature", 3, 2, 3], ["Green_Magenta", 5, 2, 3]],
+          "cct": {"min": 2500, "max": 10000},
+          "ranges": {
+            "Green_Magenta": {"points": [[-100, 3933], [-99, 5244], [-1, 30146], [0, 33751], [1, 37356], [99, 62914], [100, 64225]]}
+          }
+        }
+      }
+    },
+    "aputure_blaircg_hsicplus16": {
+      "name": "Aputure NOVA II 2x1 / 1x1, STORM CS32, STORM 1000c / 80c, HSIC+ 16-bit (10 ch, profile 12)",
+      "modes": {
+        "hsic+16": {
+          "footprint": 10,
+          "params": [
+            ["Intensity", 1, 2, 1],
+            ["Color_Temperature", 3, 2, 3],
+            ["Green_Magenta", 5, 2, 3],
+            ["Hue", 7, 2, 3],
+            ["Saturation", 9, 2, 3]
+          ],
+          "cct": {"min": 1800, "max": 20000},
+          "ranges": {
+            "Green_Magenta": {"points": [[-100, 3933], [-99, 5244], [-1, 30146], [0, 33751], [1, 37356], [99, 62914], [100, 64225]]},
+            "Hue": {"min": 0, "max": 359.9}
+          }
+        }
+      }
+    },
+    "aputure_ls_d_5ch": {
+      "name": "Aputure LS 600d Pro / LS 300d II / LS 1200d Pro, Lighting & Effect 8-bit (5 ch)",
+      "modes": {
+        "5ch": {
+          "footprint": 5,
+          "params": [
+            ["Intensity", 1, 1, 1],
+            ["FX_Mode", 2, 1, 5],
+            ["FX_Select", 3, 1, 5],
+            ["FX_Frequency", 4, 1, 5],
+            ["FX_Trigger", 5, 1, 5]
+          ],
+          "ranges": {"FX_Mode": {"home": 0}, "FX_Select": {"home": 0}, "FX_Frequency": {"home": 0}, "FX_Trigger": {"home": 0}}
+        }
+      }
+    },
+    "aputure_ls600c_ccthsi16": {
+      "name": "Aputure LS 600c Pro / LS 600c Pro II, CCT & HSI 16-bit (15 ch, mode 14)",
+      "modes": {
+        "ccthsi16": {
+          "footprint": 15,
+          "params": [
+            ["Intensity", 1, 2, 1],
+            ["Color_Temperature", 3, 2, 3],
+            ["Green_Magenta", 5, 2, 3],
+            ["Crossfade", 7, 2, 3],
+            ["Hue", 9, 2, 3],
+            ["Saturation", 11, 2, 3],
+            ["HSI_Base_CCT", 13, 2, 3],
+            ["Strobe", 15, 1, 5]
+          ],
+          "cct": {"min": 2300, "max": 10000},
+          "ranges": {
+            "Green_Magenta": {"points": [[-100, 7209], [-99, 9831], [-1, 30145], [0, 35061], [1, 39977], [99, 60292], [100, 62914]]},
+            "Crossfade": {"home": 0},
+            "Hue": {"min": 1, "max": 360},
+            "HSI_Base_CCT": {"points": [[2300, 2699], [10000, 65535]], "home": 6500},
+            "Strobe": {"points": [[0, 0], [1, 20], [100, 255]]}
+          }
+        }
+      }
+    },
+    "aputure_novap600c_ccthsi8": {
+      "name": "Aputure Nova P600c, CCT & HSI 8-bit (8 ch, mode 3)",
+      "modes": {
+        "ccthsi8": {
+          "footprint": 8,
+          "params": [
+            ["Intensity", 1, 1, 1],
+            ["Color_Temperature", 2, 1, 3],
+            ["Green_Magenta", 3, 1, 3],
+            ["Crossfade", 4, 1, 3],
+            ["Hue", 5, 1, 3],
+            ["Saturation", 6, 1, 3],
+            ["HSI_Base_CCT", 7, 1, 3],
+            ["Strobe", 8, 1, 5]
+          ],
+          "cct": {"min": 2000, "max": 10000},
+          "ranges": {
+            "Green_Magenta": {"points": [[-100, 15], [-99, 21], [-1, 119], [0, 132], [1, 146], [99, 244], [100, 250]]},
+            "Crossfade": {"home": 0},
+            "Hue": {"min": 1, "max": 360},
+            "HSI_Base_CCT": {"points": [[2000, 0], [10000, 255]], "home": 6500},
+            "Strobe": {"points": [[0, 0], [1, 20], [100, 255]]}
+          }
+        }
+      }
+    },
+    "aputure_pixel_ccthsi8": {
+      "name": "Aputure INFINIBAR PB3 / PB6 / PB12, MT Pro, MC Pro, CCT & HSI 8-bit (7 ch, mode 3)",
+      "modes": {
+        "ccthsi8": {
+          "footprint": 7,
+          "params": [
+            ["Intensity", 1, 1, 1],
+            ["Color_Temperature", 2, 1, 3],
+            ["Green_Magenta", 3, 1, 3],
+            ["Crossfade", 4, 1, 3],
+            ["Hue", 5, 1, 3],
+            ["Saturation", 6, 1, 3],
+            ["Strobe", 7, 1, 5]
+          ],
+          "cct": {"min": 2000, "max": 10000},
+          "ranges": {
+            "Green_Magenta": {"points": [[-100, 15], [-99, 21], [-1, 119], [0, 132], [1, 146], [99, 244], [100, 250]]},
+            "Crossfade": {"home": 0},
+            "Hue": {"min": 1, "max": 360},
+            "Strobe": {"points": [[0, 0], [1, 20], [100, 255]]}
+          }
+        }
+      }
+    },
+    "aputure_mcpro_ccthsi16": {
+      "name": "Aputure MC Pro, CCT & HSI 16-bit (13 ch, mode 15)",
+      "modes": {
+        "ccthsi16": {
+          "footprint": 13,
+          "params": [
+            ["Intensity", 1, 2, 1],
+            ["Color_Temperature", 3, 2, 3],
+            ["Green_Magenta", 5, 2, 3],
+            ["Crossfade", 7, 2, 3],
+            ["Hue", 9, 2, 3],
+            ["Saturation", 11, 2, 3],
+            ["Strobe", 13, 1, 5]
+          ],
+          "cct": {"min": 2000, "max": 10000},
+          "ranges": {
+            "Green_Magenta": {"points": [[-100, 7209], [-99, 9831], [-1, 30145], [0, 35061], [1, 39977], [99, 60292], [100, 62914]]},
+            "Crossfade": {"home": 0},
+            "Hue": {"min": 0, "max": 359},
+            "Strobe": {"points": [[0, 0], [1, 20], [100, 255]]}
+          }
+        }
+      }
+    },
+    "dimmer": {"name": "Dimmer", "modes": {"1ch": {"footprint": 1, "slots": [{"param": "intensity", "ch": 1}]}}}
+  },
+  "fixtures": {
+    "key": {
+      "label": "Key 700x",
+      "profile": "aputure_stormx_cctplus16",
+      "mode": "cct+16",
+      "space": "stage",
+      "universe": 1,
+      "address": 1,
+      "map": {"x": 30, "y": 75}
+    },
+    "sun": {
+      "label": "Sun 1000c",
+      "profile": "aputure_blaircg_hsicplus16",
+      "mode": "hsic+16",
+      "space": "stage",
+      "universe": 1,
+      "address": 7,
+      "map": {"x": 90, "y": 20}
+    },
+    "win-1": {
+      "label": "Window 1",
+      "profile": "aputure_ls_d_5ch",
+      "mode": "5ch",
+      "space": "stage",
+      "universe": 1,
+      "address": 17,
+      "map": {"x": 70, "y": 5}
+    },
+    "win-2": {
+      "label": "Window 2",
+      "profile": "aputure_ls_d_5ch",
+      "mode": "5ch",
+      "space": "stage",
+      "universe": 1,
+      "address": 22,
+      "map": {"x": 85, "y": 5}
+    },
+    "moon": {
+      "label": "Moon 600c",
+      "profile": "aputure_ls600c_ccthsi16",
+      "mode": "ccthsi16",
+      "space": "stage",
+      "universe": 1,
+      "address": 27,
+      "map": {"x": 10, "y": 10}
+    },
+    "soft-1": {
+      "label": "Soft 1",
+      "profile": "aputure_novap600c_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 42,
+      "map": {"x": 45, "y": 85}
+    },
+    "soft-2": {
+      "label": "Soft 2",
+      "profile": "aputure_novap600c_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 50,
+      "map": {"x": 60, "y": 85}
+    },
+    "bar-1": {
+      "label": "Bar 1",
+      "profile": "aputure_pixel_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 58,
+      "map": {"x": 25, "y": 40}
+    },
+    "bar-2": {
+      "label": "Bar 2",
+      "profile": "aputure_pixel_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 65,
+      "map": {"x": 40, "y": 40}
+    },
+    "bar-3": {
+      "label": "Bar 3",
+      "profile": "aputure_pixel_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 72,
+      "map": {"x": 55, "y": 40}
+    },
+    "bar-4": {
+      "label": "Bar 4",
+      "profile": "aputure_pixel_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 79,
+      "map": {"x": 70, "y": 40}
+    },
+    "tube-1": {
+      "label": "Tube 1",
+      "profile": "aputure_pixel_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 86,
+      "map": {"x": 20, "y": 55}
+    },
+    "tube-2": {
+      "label": "Tube 2",
+      "profile": "aputure_pixel_ccthsi8",
+      "mode": "ccthsi8",
+      "space": "stage",
+      "universe": 1,
+      "address": 93,
+      "map": {"x": 80, "y": 55}
+    },
+    "eye": {
+      "label": "Eye MC",
+      "profile": "aputure_mcpro_ccthsi16",
+      "mode": "ccthsi16",
+      "space": "stage",
+      "universe": 1,
+      "address": 100,
+      "map": {"x": 40, "y": 60}
+    },
+    "tv": {
+      "label": "TV MC",
+      "profile": "aputure_mcpro_ccthsi16",
+      "mode": "ccthsi16",
+      "space": "stage",
+      "universe": 1,
+      "address": 113,
+      "map": {"x": 55, "y": 45}
+    },
+    "lamp": {
+      "label": "Practical",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "stage",
+      "universe": 1,
+      "address": 126,
+      "map": {"x": 70, "y": 50}
+    }
+  },
+  "groups": {
+    "windows": {"name": "Windows", "number": 1, "members": ["win-1", "win-2"]},
+    "soft": {"name": "Soft", "number": 2, "members": ["soft-1", "soft-2"]},
+    "bars": {"name": "Bars", "number": 3, "members": ["bar-1", "bar-2", "bar-3", "bar-4"]},
+    "tubes": {"name": "Tubes", "number": 4, "members": ["tube-1", "tube-2"]},
+    "practicals": {"name": "Practicals", "number": 5, "members": ["tubes", "lamp"]},
+    "front": {"name": "Front", "number": 6, "members": ["key", "soft"]}
+  },
+  "presets": {
+    "home": {
+      "name": "Home 5600 K",
+      "profiles": {
+        "aputure_stormx_cctplus16": {"cct": 5600},
+        "aputure_blaircg_hsicplus16": {"cct": 5600},
+        "aputure_ls600c_ccthsi16": {"cct": 5600},
+        "aputure_novap600c_ccthsi8": {"cct": 5600},
+        "aputure_pixel_ccthsi8": {"cct": 5600},
+        "aputure_mcpro_ccthsi16": {"cct": 5600}
+      }
+    },
+    "daylight": {"name": "Daylight", "palette": "color", "number": 1, "values": {"front": {"cct": 5600, "tint": 0, "crossfade": 0}}},
+    "tungsten": {"name": "Tungsten", "palette": "color", "number": 2, "values": {"front": {"cct": 3200, "tint": 0, "crossfade": 0}}},
+    "golden": {"name": "Golden", "palette": "color", "number": 3, "values": {"sun": {"cct": 2800, "tint": 10, "sat": 0}}},
+    "moon": {
+      "name": "Moon",
+      "palette": "color",
+      "number": 4,
+      "values": {"moon": {"hue": 220, "sat": 60, "crossfade": 100}, "bars": {"hue": 210, "sat": 55, "crossfade": 100}}
+    },
+    "sodium": {"name": "Sodium", "palette": "color", "number": 5, "values": {"bars": {"hue": 30, "sat": 90, "crossfade": 100}}},
+    "candle": {"name": "Candle", "palette": "color", "number": 6, "values": {"tubes": {"cct": 2200, "tint": 5, "crossfade": 0}}}
+  },
+  "looks": {
+    "day-int": {
+      "name": "Day INT",
+      "space": "stage",
+      "tags": ["day", "interior"],
+      "set": {
+        "windows": {"intensity": 100},
+        "key": {"intensity": 60},
+        "soft": {"intensity": 40},
+        "front": {"preset": "daylight"},
+        "tv": {"intensity": 30, "cct": 6500, "crossfade": 0}
+      }
+    },
+    "golden": {
+      "name": "Golden hour",
+      "space": "stage",
+      "tags": ["day", "exterior"],
+      "timing": {"intensity": 6, "color": 6},
+      "set": {
+        "sun": {"intensity": 90, "cct": {"preset": "golden"}, "tint": {"preset": "golden"}, "sat": {"preset": "golden"}},
+        "windows": {"intensity": 60},
+        "key": {"intensity": 45, "cct": 3800, "tint": 0},
+        "soft": {"intensity": 25, "cct": 3600, "crossfade": 0},
+        "lamp": {"intensity": 40}
+      }
+    },
+    "night-int": {
+      "name": "Night INT",
+      "space": "stage",
+      "tags": ["night", "interior"],
+      "timing": {"intensity": {"up": 3, "down": 5}, "color": 5},
+      "set": {
+        "moon": {"intensity": 35, "hue": {"preset": "moon"}, "sat": {"preset": "moon"}, "crossfade": {"preset": "moon"}},
+        "key": {"intensity": 40},
+        "soft": {"intensity": 12},
+        "front": {"preset": "tungsten"},
+        "tubes": {"intensity": 50},
+        "lamp": {"intensity": 70},
+        "eye": {"intensity": 8, "cct": 4300, "crossfade": 0}
+      }
+    },
+    "night-ext": {
+      "name": "Night EXT",
+      "space": "stage",
+      "tags": ["night", "exterior"],
+      "timing": {"intensity": 5, "color": 5},
+      "set": {
+        "moon": {"intensity": 75, "hue": {"preset": "moon"}, "sat": {"preset": "moon"}, "crossfade": {"preset": "moon"}},
+        "bars": {"intensity": 35, "hue": {"preset": "moon"}, "sat": {"preset": "moon"}, "crossfade": {"preset": "moon"}},
+        "key": {"intensity": 25, "cct": 4300, "tint": -10},
+        "soft": {"intensity": 8, "cct": 4300, "crossfade": 0}
+      }
+    }
+  },
+  "overlays": {
+    "lightning": {
+      "name": "Lightning",
+      "space": "stage",
+      "priority": 10,
+      "merge": "htp",
+      "in": 0,
+      "out": 0.4,
+      "hit": {"hold": 0.15, "retrigger": "restart"},
+      "set": {"windows": {"intensity": 100}, "sun": {"intensity": 100, "cct": 7500, "sat": 0}}
+    },
+    "street": {
+      "name": "Street sodium",
+      "space": "stage",
+      "priority": 1,
+      "in": 2,
+      "out": 2,
+      "exclusive": "bar-colour",
+      "set": {"bars": {"preset": "sodium"}}
+    },
+    "candle": {"name": "Candle tubes", "space": "stage", "priority": 1, "in": 1, "out": 1, "set": {"tubes": {"preset": "candle"}}}
+  },
+  "triggers": {
+    "gpi": {
+      "1": {"op": "fire", "space": "stage", "look": "day-int"},
+      "2": {"op": "fire", "space": "stage", "look": "golden"},
+      "3": {"op": "fire", "space": "stage", "look": "night-int"},
+      "4": {"op": "fire", "space": "stage", "look": "night-ext"},
+      "5": {"op": "overlay", "space": "stage", "overlay": "lightning", "on": true},
+      "6": {"op": "fx", "space": "stage", "fx": "police", "on": true},
+      "7": {"op": "fx", "space": "stage", "fx": "all", "on": false},
+      "8": {"op": "release", "space": "stage"},
+      "9": {"op": "panic", "space": "stage"}
+    }
+  },
+  "effects": {
+    "tv-flicker": {
+      "name": "TV flicker",
+      "space": "stage",
+      "generator": "random",
+      "targets": ["tv"],
+      "rate": 6,
+      "seed": 3,
+      "in": 0.5,
+      "out": 0.5,
+      "settings": {"param": "intensity", "low": 15, "high": 70, "smooth": 30}
+    },
+    "fire": {
+      "name": "Fire",
+      "space": "stage",
+      "generator": "fire",
+      "targets": ["practicals"],
+      "in": 1,
+      "out": 1,
+      "period": 1,
+      "settings": {"amount": 45, "shift": 10}
+    },
+    "police": {
+      "name": "Police",
+      "space": "stage",
+      "generator": "chase",
+      "targets": ["bars"],
+      "exclusive": "bar-fx",
+      "priority": 5,
+      "bpm": 150,
+      "spread": 50,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 0, "sat": 100, "crossfade": 100}, {"intensity": 100, "hue": 230, "sat": 100, "crossfade": 100}],
+        "fade": 10
+      }
+    },
+    "sunset": {
+      "name": "Sunset roll",
+      "space": "stage",
+      "generator": "colour_wave",
+      "targets": ["bars"],
+      "period": 20,
+      "spread": 60,
+      "exclusive": "bar-fx",
+      "in": 3,
+      "out": 3,
+      "settings": {
+        "colours": [{"hue": 28, "sat": 90}, {"hue": 335, "sat": 75}, {"hue": 228, "sat": 70}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "neon": {
+      "name": "Neon sign",
+      "space": "stage",
+      "generator": "colour_wave",
+      "targets": ["tubes"],
+      "period": 2,
+      "spread": 50,
+      "in": 0,
+      "out": 0.5,
+      "settings": {
+        "colours": [{"hue": 320, "sat": 90}, {"hue": 185, "sat": 90}],
+        "blend": "straight",
+        "shape": "step",
+        "direction": "forward"
+      }
+    },
+    "bar-run": {
+      "name": "Bar run",
+      "space": "stage",
+      "generator": "chase",
+      "targets": ["bars"],
+      "bpm": 90,
+      "spread": 100,
+      "in": 0.5,
+      "out": 1,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 15}], "fade": 40, "direction": "forward"}
+    },
+    "soft-punch": {
+      "name": "Police flash",
+      "space": "stage",
+      "generator": "colour_punch",
+      "targets": ["soft"],
+      "priority": 10,
+      "out": 0.5,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 230, "sat": 100}],
+        "hits": 0,
+        "attack": 0.02,
+        "hold": 0.12,
+        "decay": 0.2,
+        "gap": 0.1
+      }
+    },
+    "storm": {
+      "name": "Storm",
+      "space": "stage",
+      "generator": "lightning",
+      "targets": ["windows", "sun"],
+      "period": 7,
+      "seed": 5,
+      "settings": {"flashes": 4, "decay": 0.15, "peak": 100}
+    },
+    "faulty-tube": {
+      "name": "Faulty tube",
+      "space": "stage",
+      "generator": "flicker",
+      "targets": ["tubes"],
+      "period": 0.15,
+      "in": 0.5,
+      "out": 0.5,
+      "settings": {"amount": 60, "dips": 30}
+    },
+    "moon-breathe": {
+      "name": "Passing cloud",
+      "space": "stage",
+      "generator": "pulse",
+      "targets": ["moon"],
+      "period": 8,
+      "spread": 0,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 30}
+    },
+    "soft-tv": {
+      "name": "TV bounce",
+      "space": "stage",
+      "generator": "tv",
+      "targets": ["soft"],
+      "in": 1,
+      "out": 1,
+      "settings": {"amount": 40, "scene": 1.8, "colour": 40}
+    }
+  },
+  "showKind": "film"
+}

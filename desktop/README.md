@@ -19,7 +19,7 @@ If an engine of the same version is already running on the port, the shell attac
 port is refused with a message.
 
 The local engine's show is `show.qlx.json` in the app data folder (Windows: `%APPDATA%\io.wds.qlx.desktop`). The
-first start copies `sample-show.qlx.json` (installed next to the app) there. `QLX_SHOW=<file>` runs another show. `--data=<dir>`, `QLX_DATA` or `qlx-data.txt` next to the app moves the show, `server.json` and the WebView profile to that folder (portable and shared installs).
+first start makes it empty and the panel offers the demo shows (or an empty show, or LATER). `QLX_SHOW=<file>` runs another show. `--data=<dir>`, `QLX_DATA` or `qlx-data.txt` next to the app moves the show, `server.json` and the WebView profile to that folder (portable and shared installs).
 `QLX_PORT` changes the port. Nothing is written into the install folder, so updates and uninstall never touch shows.
 
 ## Kiosk
@@ -64,7 +64,7 @@ cargo build --release -p studio-lx
 cd desktop
 npm ci
 npm run tauri -- build --no-bundle      # desktop\src-tauri\target\release\QLX.exe
-# Dev run: the shell finds ..\target\{debug,release}\studio-lx.exe and test\fixtures\sample-show.qlx.json itself
+# Dev run: the shell finds ..\target\{debug,release}\studio-lx.exe itself
 npm run tauri dev
 ```
 

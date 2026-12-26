@@ -35,6 +35,15 @@
 - A model or pack can carry its units, floor rectangle, camera, layers and light positions (`docs/design/viewer-3d.md`). Channels with no position in the show hang there and can be moved.
 - `fixtures.<id>.map.target` `[x %, y %, height ft]`: the point a light is aimed at. `aim` is still read, and still written for older versions. Moving a light on STAGE keeps its trim and aim.
 
+### 3D viewer
+- A viewer pack that holds none of a space's fixtures (another studio's, in `~/QLX/viewer`) no longer takes over and leaves the set dark: that space draws from the show's plan.
+- Hidden viewer controls (PACK/PLAIN, trim/aim) now stay hidden.
+
+### Demo shows
+- Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
+- Each starter show has 9 or more effects across its groups (colour waves and punches, chases, pulses, sparkle, fire, flicker, lightning, TV glow), with effect buttons on the kiosk pages of the corporate and TV shows.
+- The desktop app's first start offers them (or an empty show) instead of loading the sample show.
+
 ### Demo
 - Output is on in the public demo: the banner reads LIVE and DIAGNOSTICS > sACN shows the levels. Nothing is sent on any network and the demo listens to none.
 
