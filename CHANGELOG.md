@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 (2026-12-26)
 
 ### Viewer
 - Lights can be picked again: a click dropped a footcandle pin whenever FC was on. Pins now drop only with the DROP PIN tool.
