@@ -10,6 +10,9 @@
 - SHAPE's buttons no longer run under the next field.
 - COLOUR WAVE uses PULSE's shapes: SINE, TRIANGLE, SQUARE (SMOOTH, LINEAR, STEP before, same output), plus RAMP and SAW. `FX n SHAPE RAMP` sets it from the line. A show that uses RAMP or SAW on a colour wave does not open in 0.8.1 or older.
 
+### Demo
+- Output is on in the public demo: the banner reads LIVE and DIAGNOSTICS > sACN shows the levels. Nothing is sent on any network and the demo listens to none.
+
 ## 0.8.1 (2026-12-25)
 
 ### Setup

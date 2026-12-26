@@ -276,11 +276,13 @@
   function render() {
     if (!snap) return;
     const pps = snap.universes.reduce((a, u) => a + u.pps, 0);
-    $('#tot').innerHTML = `${snap.sources.filter(s => s.online).length} SRC · ${snap.universes.filter(u => u.live).length} UNIV LIVE · ${Math.round(pps)} PKT/S · ${snap.packets} PKTS${snap.bad ? ` · <span class="warn">${snap.bad} NOT E1.31</span>` : ''}${snap.listening ? '' : ' · <span class="bad">NOT LISTENING</span>'}${snap.lastError ? ` · <span class="bad">${esc(snap.lastError)}</span>` : ''}`;
+    $('#tot').innerHTML = `${snap.sources.filter(s => s.online).length} SRC · ${snap.universes.filter(u => u.live).length} UNIV LIVE · ${Math.round(pps)} PKT/S · ${snap.packets} PKTS${snap.bad ? ` · <span class="warn">${snap.bad} NOT E1.31</span>` : ''}${snap.listening ? '' : demo ? ' · DEMO: OWN OUTPUT ONLY' : ' · <span class="bad">NOT LISTENING</span>'}${snap.lastError ? ` · <span class="bad">${esc(snap.lastError)}</span>` : ''}`;
     universes(); uSources(); sources(); decode(); paint(); feedbackTable();
   }
 
   // ---- feed ----
+  let demo = false; // the public demo listens to nothing on purpose
+  fetch('/api/demo').then(r => r.json()).then(r => { demo = !!r.demo; }).catch(() => {});
   function send() { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'sacn', on: true, universe: sel, mini: true })); }
   function connect() {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
