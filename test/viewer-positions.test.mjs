@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planOf, slotOf, mapFrom, place, moveTo, aimAt, limitShift, sameMap, patchOf, angles, TALENT } from '../public/viewer/positions.js';
+import { autoTop, rampRGB, holdBack, KEY, STOPS } from '../public/viewer/fc.js';
 const near = (a, b, e = 0.01) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a} is not ${b}`));
 const plan = planOf(0, { min: [0, -71.3], max: [56.3, 0], trim: 14 }), slot = slotOf(3, 10);
 
@@ -50,4 +51,16 @@ test('a pack position becomes a map and back; a light set aside comes in to the 
 test('pan, tilt, throw', () => {
   const a = angles({ pos: [0, 15, 0], target: [0, 5, -10] });
   assert.equal(Math.round(a.pan), 90); assert.equal(Math.round(a.tilt), 45); assert.equal(a.throw.toFixed(1), '14.1');
+});
+
+test('the footcandle scale fits the map, and its top is not white', () => {
+  assert.equal(autoTop(new Float32Array(100).fill(90)), 100);
+  assert.equal(autoTop([...Array(99).fill(150), 900]), 200, 'one hot spot does not stretch the scale');
+  assert.equal(autoTop([]), 50); assert.equal(autoTop([1e6]), 2000);
+  assert.ok(Math.min(...rampRGB(5000, 200)) < 200); assert.deepEqual(rampRGB(100, 200), rampRGB(500, 1000)); assert.deepEqual(rampRGB(0), STOPS[0][1]);
+});
+test('many lights on one spot hold the picture back, and more light is still brighter', () => {
+  assert.equal(holdBack(0), 1); assert.equal(holdBack(KEY), 1);
+  let was = 0; for (const e of [0.1, 0.35, 1, 3, 10, 40]) { const out = e * holdBack(e); assert.ok(out > was, `${e} gives ${out}`); was = out; }
+  assert.ok(was < 1, `40 lights at full on one spot draw as ${was.toFixed(2)} of one`);
 });

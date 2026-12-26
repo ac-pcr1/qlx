@@ -37,9 +37,11 @@
   <div id="pinlist" class="m" data-in="fc" hidden></div>
   <div class="row" data-in="fc"><span class="lab">PIN AT</span><div class="seg" id="pinh"><button data-v="5.2" title="New pins at 5.2 ft">STAND</button><button data-v="4" title="New pins at 4.0 ft">SIT</button></div></div>
   <div class="row" data-in="fc"><span class="lab">MAP</span><div class="seg" id="map" title="Footcandle map (H)"><button data-v="off">OFF</button><button data-v="face" title="Face height, toward the view">FACE</button><button data-v="floor" title="On the floor, facing up">FLOOR</button></div></div>
+  <div class="row" data-in="fc" id="maprow" hidden><span class="lab">SCALE</span><div class="seg" id="fcscale" title="Top of the colour scale, footcandles"><button data-v="auto" title="From the map itself">AUTO</button><button data-v="100">100</button><button data-v="200">200</button><button data-v="500">500</button><button data-v="1000">1000</button></div></div>
+  <div class="row" data-in="fc" id="mapsee" hidden><label class="lab" for="mapclear">SEE THROUGH</label><input id="mapclear" type="range" min="0" max="90" title="How much of the floor shows through the map"></div>
   <div class="row" data-in="fc"><span class="lab">DIM</span><div class="seg" id="curve"><button data-v="linear" title="LED output follows level">LIN</button><button data-v="square" title="LED output follows level squared">SQ</button></div>
     <label class="lab" for="cal">CAL ×</label><input id="cal" type="number" min="0.05" max="20" step="0.05" title="Meter / calculated"></div>
-  <div id="fcleg" class="m" data-in="fc" hidden><div id="fcbar"></div><div class="ticks"><span>0</span><span>50</span><span>100</span><span>150</span><span>200 FC</span></div><div id="fcmax" class="dim"></div><div class="dim">DIRECT ONLY · NO BOUNCE · NO SHADOW</div></div>
+  <div id="fcleg" class="m" data-in="fc" hidden><div id="fcbar"></div><div class="ticks" id="fcticks"><span></span><span></span><span></span><span></span><span></span></div><div id="fcmax" class="dim"></div><div class="dim">DIRECT ONLY · NO BOUNCE · NO SHADOW</div></div>
 
   <div class="sec">ROOM MODEL</div>
   <div class="row"><button id="fromroom" title="Drop the show's own positions for these channels and hang them where the model does. SAVE keeps it" hidden></button></div>

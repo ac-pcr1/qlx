@@ -51,7 +51,7 @@ Optional, in the GLB: `scenes[0].extras.qlx`. MODEL copies it to the pack's `rig
 | `name` | Shown as the pack name |
 | `plan` | `{ min: [x, z], max: [x, z], trim }`, model units: the show's plan map covers this rectangle |
 | `camera` | `{ pos, target }`: what FRAME shows |
-| `layers`, `xray` | As in `rig.json`: node name prefixes |
+| `layers`, `xray` | As in `rig.json`: node name prefixes. Without `xray`, X-RAY fades the parts named wall, ceiling, roof or door, else the tall thin parts on the outline |
 | `lights` | `{ "<fixture id>": [x, y, z, aim x, aim y, aim z] }`, y up, z down the plan. MODEL writes them to `rig.fixtures`. A light with no position in the show hangs there; one saved in the show wins, and MODEL POSITIONS drops it |
 
 ## Editing positions
@@ -61,7 +61,9 @@ Optional, in the GLB: `scenes[0].extras.qlx`. MODEL copies it to the pack's `rig
 - Moving a light keeps its aim point. A trim alone writes no aim.
 - A pack with `rig.fixtures` and `area` (`{ min: [x, z], max: [x, z] }`, the room's rectangle) works the same way: its positions are where the lights start, edits go to the show.
 - A pack with `rig.fixtures` and no `area` (the room editor's) can be picked and read, not changed: those positions belong to the room.
-- FILTER hides lights by universe and type, in this browser, by show. It changes the picture and the footcandles, never the output.
+- LIGHT is a picture, not a reading: what lands on each target from every bank is added up and the whole picture steps down past `KEY` (`fc.js`, `holdBack`), so a full rig keeps the set's shape. Footcandles don't use it.
+- The map's scale is AUTO (the first of 50, 100, 200, 500, 1000, 2000 FC that holds all but the hottest 2%) or fixed.
+- FILTER hides lights by universe and type, in this browser, by show. Dimmers split in two: with a name (a practical, a work light), and with only their number (a hot circuit). It changes the picture and the footcandles, never the output.
 - No CLI commands: the page has no command line, and every action has a button.
 
 ## Open

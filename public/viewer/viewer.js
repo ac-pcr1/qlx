@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { typeFor, prepare, fcAt, rampRGB, STOPS } from './fc.js';
+import { typeFor, prepare, fcAt, rampRGB, autoTop, holdBack, STOPS } from './fc.js';
 import { planOf, slotOf, place, mapFrom } from './positions.js';
 import { createEditor } from './edit.js';
 
@@ -143,7 +143,8 @@ function info() {
 // ---- build the rig for one space ----
 // Which lights are drawn. FILTER hides by universe and type; UNPLACED off hides the ones with no position, unless that is
 // all of them. A hidden light gives no light and no footcandles here. Nothing here touches the output.
-const typeKey = id => { const F = S.show.fixtures[id] || {}; return `${F.universe}|${F.type || F.profile || ''}`; };
+// Dimmers with a name (a practical, a work light) are one group, those with only their number (a hot circuit) another.
+const typeKey = id => { const F = S.show.fixtures[id] || {}, t = F.type || F.profile || ''; return `${F.universe}|${t}${/dimmer\s*$/i.test(t) && F.label && String(F.label) !== id ? '|named' : ''}`; };
 const looseOn = () => (S.loose == null ? !S.hung.size : S.loose === '1');
 const shown = id => !S.hide.has(typeKey(id)) && (looseOn() || !!edit.mapOf(id) || !S.order.some(edit.mapOf));
 function clearRig() { for (const f of S.fx.values()) rigG.remove(f.g); S.fx.clear(); }
@@ -280,14 +281,23 @@ function light() {
   const all = [...banks.values()].sort((a, b) => b.w - a.w), top = all.slice(0, LIGHTS);
   for (const b of top) { b.e = b.w; b.p.divideScalar(b.w); b.t.divideScalar(b.w); }
   for (const b of all.slice(LIGHTS)) { const t = b.t.clone().divideScalar(b.w); let n = top[0], d = Infinity; for (const x of top) { const dd = x.t.distanceTo(t); if (dd < d) { d = dd; n = x; } } n.e += b.w; }
+  // What lands on each bank's target from all of them, then one step down for the whole picture (holdBack), so colours
+  // and the balance between banks stay as they are.
+  let sum = 0, tot = 0;
+  for (const b of top) { b.d = Math.max(4, b.p.distanceTo(b.t)); b.a = Math.min(1.25, b.half / b.w + Math.atan(b.hi.distanceTo(b.lo) / 2 / b.d)); b.dir = b.t.clone().sub(b.p).normalize(); }
+  for (const q of top) {
+    let e = 0;
+    for (const b of top) { const to = q.t.clone().sub(b.p), l = Math.max(4, to.length()); if (to.normalize().dot(b.dir) >= Math.cos(b.a)) e += b.e * (b.d / l) ** 2; }
+    sum += e * q.e; tot += q.e;
+  }
+  S.hold = tot > 0 ? holdBack(sum / tot) : 1;
   pools.forEach((L, n) => {
     const b = top[n];
     if (!b) { L.intensity = 0; return; }
-    const d = Math.max(4, b.p.distanceTo(b.t)), r = b.hi.distanceTo(b.lo) / 2;
     L.position.copy(b.p); L.target.position.copy(b.t);
     L.color.copy(b.c.multiplyScalar(1 / b.w)); const m = Math.max(L.color.r, L.color.g, L.color.b); if (m > 0) L.color.multiplyScalar(1 / m);
-    L.angle = Math.min(1.25, b.half / b.w + Math.atan(r / d)); L.penumbra = 0.55;
-    L.intensity = LUX * b.e * d * d;
+    L.angle = b.a; L.penumbra = 0.55;
+    L.intensity = LUX * S.hold * b.e * b.d * b.d;
   });
 }
 
@@ -368,13 +378,30 @@ function modelVis() {
   for (const o of S.model.children) o.visible = o.userData.base !== false && !L.some(([k, ps]) => S.off.has(k) && startsAny(o.name, ps));
   for (const b of $('#layers').querySelectorAll('[data-layer]')) b.classList.toggle('on', !S.off.has(b.dataset.layer));
 }
+// X-RAY without a list from the model: the parts named as the shell of the room, else the tall thin parts on its outline.
+// A model that is all one part has nothing to tell apart, so all of it fades.
+function shell() {
+  let parts = S.model.children;
+  while (parts.length === 1 && parts[0].children.length && !parts[0].isMesh) parts = parts[0].children;
+  const named = parts.filter(o => /wall|ceiling|roof|door|shell/i.test(o.name) && !/^set[^a-z]/i.test(o.name));
+  if (named.length) return new Set(named);
+  const room = new THREE.Box3().setFromObject(S.model), out = new Set(), b = new THREE.Box3(), size = new THREE.Vector3(), all = room.getSize(new THREE.Vector3());
+  for (const o of parts) {
+    if (b.setFromObject(o).isEmpty()) continue;
+    b.getSize(size);
+    const edge = Math.min(b.min.x - room.min.x, room.max.x - b.max.x, b.min.z - room.min.z, room.max.z - b.max.z) < 1;
+    if (edge && size.y > all.y * 0.4 && Math.min(size.x, size.z) < 2.5 && Math.max(size.x, size.z) > Math.min(all.x, all.z) * 0.3) out.add(o);
+  }
+  return out.size ? out : new Set(parts);
+}
+const within = (o, set) => { for (; o && o !== S.model; o = o.parent) if (set.has(o)) return true; return false; };
 function xray() {
   $('#xray').classList.toggle('on', S.xray);
   if (!S.model) return;
-  const list = S.packRig?.xray;
+  const list = S.packRig?.xray, walls = S.xray && !list ? shell() : null;
   S.model.traverse(o => {
     if (!o.isMesh) return;
-    const on = S.xray && (!list || startsAny(topOf(o).name, list));
+    const on = S.xray && (walls ? within(o, walls) : startsAny(topOf(o).name, list));
     if (on && !o.userData.xmat) {
       o.userData.xmat = o.material;
       const see = m => { const c = m.clone(); c.transparent = true; c.opacity = 0.12; c.depthWrite = false; return c; };
@@ -468,7 +495,7 @@ function roomRow() {
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig; box.textContent = '';
     for (const k of keys) {
-      const b = document.createElement('button'), [u, t] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
+      const b = document.createElement('button'), [u, type, named] = k.split('|'), both = named ? n.has(`${u}|${type}`) : n.has(`${k}|named`), t = type + (!both ? '' : named ? ' · NAMED' : ' · NO NAME');
       b.dataset.k = k; b.title = `Universe ${u}, ${t}: draw or hide`; b.innerHTML = `<span>U${esc(u)} ${esc(t.replace(/_/g, ' ').trim().toUpperCase())}</span><i>${n.get(k)}</i>`;
       b.onclick = () => { S.hide.has(k) ? S.hide.delete(k) : S.hide.add(k); store.set(S.hideKey, JSON.stringify([...S.hide])); redraw(); };
       box.append(b);
@@ -522,7 +549,8 @@ function hitFloor(e, top) {
 // MAP: OFF, FACE (face height, each point facing the view position) or FLOOR (horizontal at the floor).
 const FCS = { on: store.get('qlx.viewer.fc') === '1', map: store.get('qlx.viewer.map') || 'off', curve: store.get('qlx.viewer.curve') || 'linear',
   h: +(store.get('qlx.viewer.pinh') || 5.2), cal: +(store.get('qlx.viewer.cal') || 1) || 1,
-  pins: [], key: null, moving: null, lit: [], dirty: true, mapAt: 0, mapMax: 0 };
+  pins: [], key: null, moving: null, lit: [], dirty: true, mapAt: 0, mapMax: 0,
+  scale: store.get('qlx.viewer.fcscale') || 'auto', top: 200, clear: +(store.get('qlx.viewer.mapclear') ?? 45) };
 const MAPS = ['off', 'face', 'floor'];
 const litNow = () => (FCS.lit = prepare([...S.fx.values()].filter(f => f.g.visible), { curve: FCS.curve, cal: FCS.cal }));
 let fcTimer = null;
@@ -642,16 +670,21 @@ function mapRun() {
   mapMesh.visible = true;
   const ctx = mapCv.getContext('2d'), img = ctx.createImageData(G.nx, G.nz), face = FCS.map === 'face', y = face ? FCS.h : 0.05;
   const cx = camera.position.x, cz = camera.position.z, lit = FCS.lit;
-  let mx = 0;
+  let mx = 0; const val = new Float32Array(G.nx * G.nz);
   for (let j = 0; j < G.nz; j++) for (let i = 0; i < G.nx; i++) {
     const x = G.x0 + (i + 0.5) * G.W / G.nx, z = G.z0 + (j + 0.5) * G.D / G.nz;
     let e;
     if (face) { const nx = cx - x, nz = cz - z, nl = Math.hypot(nx, nz) || 1; e = fcAt(lit, x, y, z, nx / nl, 0, nz / nl); }
     else e = fcAt(lit, x, y, z, 0, 1, 0);
     if (e > mx) mx = e;
-    const o = (j * G.nx + i) * 4, c = rampRGB(e);
-    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = e < 0.5 ? 0 : Math.round(150 + 60 * Math.min(1, e / 50));
+    val[j * G.nx + i] = e;
   }
+  FCS.top = FCS.scale === 'auto' ? autoTop(val) : +FCS.scale;
+  for (let k = 0; k < val.length; k++) {
+    const e = val[k], o = k * 4, c = rampRGB(e, FCS.top);
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = e < 0.5 ? 0 : 255;
+  }
+  mapMesh.material.opacity = 1 - FCS.clear / 100;
   ctx.putImageData(img, 0, 0); mapMesh.material.map.needsUpdate = true;
   FCS.mapMax = mx; legend();
 }
@@ -663,13 +696,15 @@ function legend() {
   const L = $('#fcleg'), show = FCS.on || FCS.map !== 'off';
   L.hidden = !show;
   if (!show) return;
-  const top = STOPS[STOPS.length - 1][0];
-  $('#fcbar').style.background = `linear-gradient(90deg, ${STOPS.map(([v, c]) => `rgb(${c.join(',')}) ${(v / top * 100).toFixed(0)}%`).join(', ')})`;
+  $('#fcbar').style.background = `linear-gradient(90deg, ${STOPS.map(([v, c]) => `rgb(${c.join(',')}) ${(v * 100).toFixed(0)}%`).join(', ')})`;
+  [...$('#fcticks').children].forEach((el, k) => { el.textContent = k * FCS.top / 4 + (k === 4 ? ' FC' : ''); });
   $('#fcmax').textContent = FCS.map === 'off' ? '' : `MAX ${fmtFc(FCS.mapMax)} FC ${FCS.map === 'face' ? `@ ${FCS.h} FT → VIEW` : '@ FLOOR'}`;
 }
 function fcHud() {
   for (const b of $('#map').children) b.classList.toggle('sel', b.dataset.v === FCS.map);
   for (const b of $('#curve').children) b.classList.toggle('sel', b.dataset.v === FCS.curve);
+  for (const b of $('#fcscale').children) b.classList.toggle('sel', b.dataset.v === FCS.scale);
+  $('#maprow').hidden = $('#mapsee').hidden = FCS.map === 'off'; $('#mapclear').value = FCS.clear;
   for (const b of $('#pinh').children) b.classList.toggle('sel', +b.dataset.v === FCS.h);
   $('#cal').value = FCS.cal.toFixed(2);
   legend(); pinHud();
@@ -678,6 +713,8 @@ function showPins(on) { FCS.on = on; store.set('qlx.viewer.fc', on ? '1' : '0');
 $('#fc').onclick = () => { if (FCS.on && edit.tool === 'pin') edit.setTool('select'); showPins(!FCS.on); };
 function setMap(m) { FCS.map = m; store.set('qlx.viewer.map', m); fcHud(); FCS.dirty = true; fcRun(); }
 for (const b of $('#map').children) b.onclick = () => setMap(b.dataset.v);
+for (const b of $('#fcscale').children) b.onclick = () => { FCS.scale = b.dataset.v; store.set('qlx.viewer.fcscale', FCS.scale); fcHud(); fcDirty(true); };
+$('#mapclear').oninput = e => { FCS.clear = +e.target.value; store.set('qlx.viewer.mapclear', String(FCS.clear)); if (mapMesh) mapMesh.material.opacity = 1 - FCS.clear / 100; };
 for (const b of $('#curve').children) b.onclick = () => { FCS.curve = b.dataset.v; store.set('qlx.viewer.curve', FCS.curve); fcHud(); fcDirty(true); };
 for (const b of $('#pinh').children) b.onclick = () => { FCS.h = +b.dataset.v; store.set('qlx.viewer.pinh', String(FCS.h)); fcHud(); fcDirty(true); };
 $('#cal').onchange = e => { const v = +e.target.value; if (v > 0 && v <= 20) { FCS.cal = v; store.set('qlx.viewer.cal', String(v)); } fcHud(); fcDirty(true); };
@@ -730,7 +767,7 @@ async function start() {
   S.space = qs.get('space') || store.get('qlx.viewer.space') || null;
   spaces(); seg(); modeSeg(); toggles(); buildRig(); edit.setTool('select'); connect();
 }
-if (qs.has('test')) window.viewerTest = { S, FCS, edit, camera, controls, THREE }; // tools/viewer-smoke.mjs
+if (qs.has('test')) window.viewerTest = { S, FCS, edit, scene, camera, controls, THREE }; // tools/viewer-smoke.mjs
 start().catch(e => { $('#info').textContent = `! ${e.message}`; });
 
 setInterval(info, 500);

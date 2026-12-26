@@ -16,12 +16,13 @@ copyFileSync(join(root, 'crates/studio-lx/demo-show.json'), show);
 
 // A made-up 60 x 45 ft studio that says where two lights hang.
 function studioGlb(name, lights) {
-  const P = [], I = [], box = (a, b) => { const k = P.length / 3; for (const x of [a[0], b[0]]) for (const y of [a[1], b[1]]) for (const z of [a[2], b[2]]) P.push(x, y, z); for (const t of [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]) I.push(k + t); };
+  const P = [], I = [], box = (a, b) => { const k = P.length / 3; for (const x of [a[0], b[0]]) for (const y of [a[1], b[1]]) for (const z of [a[2], b[2]]) P.push(x, y, z); for (const t of [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]) I.push(k % 8 + t); };
   box([0, -0.2, -45], [60, 0, 0]); box([0, 0, -45], [60, 14, -44.5]); box([0, 0, -45], [0.5, 14, 0]); box([22, 0, -24], [36, 3, -20]);
+  const names = ['FLOOR', 'BACK', 'LEFT', 'DESK'], per = I.length / names.length;   // no part is called a wall: X-RAY has to find them
   const pos = Buffer.from(new Float32Array(P).buffer), idx = Buffer.from(new Uint32Array(I).buffer);
-  const doc = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0], extras: { qlx: { units: 'ft', name, plan: { min: [0, -45], max: [60, 0], trim: 15 }, lights } } }], nodes: [{ name: 'SET', mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }], materials: [{ doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.4, 0.42, 0.45, 1], metallicFactor: 0 } }],
-    accessors: [{ bufferView: 0, componentType: 5126, count: P.length / 3, type: 'VEC3', min: [0, -0.2, -45], max: [60, 14, 0] }, { bufferView: 1, componentType: 5125, count: I.length, type: 'SCALAR' }],
+  const doc = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: names.map((_, k) => k), extras: { qlx: { units: 'ft', name, plan: { min: [0, -45], max: [60, 0], trim: 15 }, lights } } }], nodes: names.map((name, mesh) => ({ name, mesh })),
+    meshes: names.map((_, k) => ({ primitives: [{ attributes: { POSITION: 2 * k }, indices: 2 * k + 1, material: 0 }] })), materials: [{ doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.4, 0.42, 0.45, 1], metallicFactor: 0 } }],
+    accessors: names.flatMap((_, k) => { const v = P.slice(k * 24, k * 24 + 24), c = a => v.filter((_, n) => n % 3 === a); return [{ bufferView: 0, byteOffset: k * 96, componentType: 5126, count: 8, type: 'VEC3', min: [0, 1, 2].map(a => Math.fround(Math.min(...c(a)))), max: [0, 1, 2].map(a => Math.fround(Math.max(...c(a)))) }, { bufferView: 1, byteOffset: k * per * 4, componentType: 5125, count: per, type: 'SCALAR' }]; }),
     bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pos.length }, { buffer: 0, byteOffset: pos.length, byteLength: idx.length }], buffers: [{ byteLength: pos.length + idx.length }] };
   let js = JSON.stringify(doc); js += ' '.repeat(-js.length & 3);
   const head = Buffer.alloc(20), mid = Buffer.alloc(8), len = 28 + js.length + pos.length + idx.length;
@@ -123,15 +124,27 @@ try {
     near(await feet(page, a), [12, 13, -30]); near(await feet(page, b, 'target'), [28, 5, -22]); assert.equal((await picked(page)).length, 2);
     await page.click('#savepos'); await page.waitForFunction(() => /^SAVED 2/.test(document.querySelector('#editsay').textContent)); await shot(page, 'wide');
   });
+  await step('X-RAY fades the outside walls and leaves the floor and the desk', async () => {
+    await page.click('#xray'); const faded = await page.evaluate(() => { const out = []; window.viewerTest.S.model.traverse(o => { if (o.userData.xmat) out.push(o.name); }); return out.sort(); });
+    assert.deepEqual(faded, ['BACK', 'LEFT']); await page.click('#xray');
+  });
+  await step('the map keeps the set in view: AUTO scale, a fixed scale, see through', async () => {
+    await page.click('[data-sec=fc]'); await page.click('#map [data-v=floor]');
+    const top = () => page.evaluate(() => { const { FCS } = window.viewerTest; return [FCS.top, FCS.mapMax]; }), [auto, max] = await top();
+    assert.ok(auto >= 50 && max > 0, `top ${auto}, max ${max}`); assert.match(await page.textContent('#fcticks'), new RegExp(`${auto} FC`)); await shot(page, 'map');
+    await page.click('#fcscale [data-v="1000"]'); assert.equal((await top())[0], 1000); await page.click('#fcscale [data-v=auto]'); assert.equal((await top())[0], auto);
+    await page.fill('#mapclear', '80'); assert.ok(await page.evaluate(() => { let o = null; window.viewerTest.scene.traverse(x => { if (x.userData.fcmap) o = x.material.opacity; }); return Math.abs(o - 0.2) < 1e-6; }));
+    await page.fill('#mapclear', '45'); await page.click('#map [data-v=off]'); await page.click('[data-sec=fc]');
+  });
   await step('FILTER hides a universe and type here and nowhere else, and stays off after a reload', async () => {
     const k = await page.evaluate(id => { const F = window.viewerTest.S.show.fixtures[id]; return `${F.universe}|${F.type}`; }, a), off = () => page.evaluate(id => window.viewerTest.S.fx.get(id).g.visible, a);
-    await page.click('[data-sec=show]'); await page.click(`#types [data-k="${k}"]`); assert.equal(await off(), false); assert.match(await page.textContent('#info'), /HIDDEN/); await shot(page, 'filter');
-    await page.reload(); await ready(page); assert.equal(await off(), false); await page.click('[data-sec=show]').catch(() => {}); if (!await page.isVisible('#types')) await page.click('[data-sec=show]');
+    await page.click(`#types [data-k="${k}"]`); assert.equal(await off(), false); assert.match(await page.textContent('#info'), /HIDDEN/); await shot(page, 'filter');
+    await page.reload(); await ready(page); assert.equal(await off(), false); 
     await page.click(`#types [data-k="${k}"]`); assert.equal(await off(), true);
   });
   await step('lights with no show position hang where the model has them, the rest wait aside', async () => {
     await fetch(`${url}/api/command`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: { op: 'place', positions: { [a]: null, [b]: null, [other]: null } } }) });
-    await page.waitForFunction(id => !window.viewerTest.S.show.fixtures[id].map, a); near(await feet(page, a), [12, 13, -30]); near(await feet(page, b, 'target'), [28, 5, -22]);
+    await page.waitForFunction(id => !window.viewerTest.S.show.fixtures[id].map, other); near(await feet(page, a), [12, 13, -30]); near(await feet(page, b, 'target'), [28, 5, -22]);
     assert.equal(await page.evaluate(id => window.viewerTest.S.fx.get(id).g.visible, other), false); assert.match(await page.textContent('#loose'), /UNPLACED 1/);
     await page.click('#loose'); assert.ok((await feet(page, other))[2] > 0, 'past the front edge');
     await page.evaluate(id => window.viewerTest.edit.pick([id], 'set'), a); await page.fill('#px', '20'); await page.press('#px', 'Enter'); near(await feet(page, a), [20, 13, -30]);
