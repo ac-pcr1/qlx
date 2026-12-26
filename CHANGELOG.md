@@ -16,6 +16,9 @@
 - Number fields take only what the engine takes, with the limits read from it. A key, step or slider past a limit does nothing and the range shows beside the field (typing 10 on the end of a SPREAD of 100 gave `spread must be 0..100`); a number that is not finished yet is not sent, and leaving the field puts the last good one back.
 - SHAPE's buttons no longer run under the next field.
 - COLOUR WAVE uses PULSE's shapes: SINE, TRIANGLE, SQUARE (SMOOTH, LINEAR, STEP before, same output), plus RAMP and SAW. `FX n SHAPE RAMP` sets it from the line. A show that uses RAMP or SAW on a colour wave does not open in 0.8.1 or older.
+- Picking through templates, effects and effect types no longer asks to discard when nothing was changed. A template or new effect can still be saved as it is.
+- Back on a saved effect's own type, its settings come back instead of the defaults.
+- A real change asks once, and the item you clicked opens after DISCARD.
 
 ### Viewer
 - Lights can be picked again: a click dropped a footcandle pin whenever FC was on. Pins now drop only with the DROP PIN tool.

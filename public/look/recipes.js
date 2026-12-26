@@ -29,6 +29,11 @@
   let timer = null, asked = 0;
   let templates = null; // built-in templates from the server, read only
   let limits = null;    // what each number may be, from the engine that checks them
+  // The draft as the editor first showed it. `dirty` says SAVE has something to store (a new or template effect always
+  // does); only a difference from this is work of the operator's, and only that is asked about before it is dropped.
+  let base = null;
+  const edited = () => dirty && !!draft && base !== null && Q.stable(draft) !== base;
+  const unsaved = () => dirty && (!saved()[selected] || edited());
 
   const spaceId = () => Q.spaceOf()?.id;
   const bag = o => (o && typeof o === 'object' ? o : {});
@@ -45,7 +50,7 @@
     Q.render();
   };
   const remount = () => { sig = ''; Q.render(); };
-  const pick = id => { selected = id; draft = null; dirty = false; message = null; remount(); };
+  const pick = id => { selected = id; draft = null; base = null; dirty = false; message = null; remount(); };
   const touch = () => { dirty = true; paintHead(); schedulePreview(); };
   const change = fn => { fn(); dirty = true; remount(); };
 
@@ -316,6 +321,7 @@
   function create() {
     selected = freeId('new-effect');
     draft = { name: 'New effect', space: spaceId(), generator: 'colour_wave', period: 6, targets: Q.fxPicker.selected(spaceId()), gaps: false, settings: structuredClone(NEW_SETTINGS.colour_wave) };
+    base = null;
     dirty = true;
     message = null;
     remount();
@@ -333,6 +339,7 @@
     if (!T) return;
     selected = freeId(tid);
     draft = { ...structuredClone(T), space: spaceId(), targets: Q.fxPicker.selected(spaceId()), gaps: false };
+    base = null;
     dirty = true;
     message = null;
     remount();
@@ -373,13 +380,13 @@
       h('b', {}, up(E.name || selected)),
       h('span', { class: 'tag' }, up(GENERATORS.find(g => g[0] === draft.generator)?.[1])),
       live ? h('span', { class: 'tag hit' }, `LIVE ${live.level}%`) : null,
-      dirty ? h('span', { class: 'tag live' }, 'UNSAVED') : null,
+      unsaved() ? h('span', { class: 'tag live' }, 'UNSAVED') : null,
       h('span', { class: 'sp1' }),
-      h('button', { type: 'button', class: 'mini', disabled: !stored, title: dirty ? 'Runs the saved version' : 'Run it over the look', onclick: () => run(punch || !live) }, live && !punch ? 'STOP TEST' : 'TEST'),
+      h('button', { type: 'button', class: 'mini', disabled: !stored, title: unsaved() ? 'Runs the saved version' : 'Run it over the look', onclick: () => run(punch || !live) }, live && !punch ? 'STOP TEST' : 'TEST'),
       punch && live ? h('button', { type: 'button', class: 'mini', onclick: () => run(false) }, 'STOP') : null,
       h('button', { type: 'button', class: 'mini', disabled: !saved()[selected], onclick: duplicate }, 'DUPLICATE'),
       h('button', { type: 'button', class: 'mini danger', onclick: remove }, saved()[selected] ? 'DELETE' : 'DISCARD'),
-      h('button', { type: 'button', class: 'act', 'data-action': 'save-effect', disabled: !dirty, onclick: save }, 'SAVE'),
+      h('button', { type: 'button', class: 'act', 'data-action': 'save-effect', disabled: !unsaved(), onclick: save }, 'SAVE'),
     ].filter(Boolean));
   }
 
@@ -408,6 +415,8 @@
       h('div', { class: 'busgrid fxwhat' },
         field('NAME', name),
         field('GENERATOR', seg('fxgenerator', GENERATORS, draft.generator, g => change(() => {
+          // Trying types on an effect that is not stored and not yet worked on is browsing: nothing to lose.
+          if (!saved()[selected] && !edited()) base = null;
           const colours = draft.settings.colours || [];
           draft.generator = g;
           draft.settings = structuredClone(NEW_SETTINGS[g]);
@@ -415,6 +424,12 @@
           for (const k of RATE_KEYS) delete draft[k];
           delete draft.spread;
           if (PERIODS[g]) draft.period = PERIODS[g];
+          // Back on the stored type: its settings come back, not the defaults.
+          const kept = saved()[selected];
+          if (kept && g === kept.generator) {
+            draft.settings = structuredClone(kept.settings || {});
+            for (const k of [...RATE_KEYS, 'spread']) { if (kept[k] === undefined) delete draft[k]; else draft[k] = kept[k]; }
+          }
         })))),
       h('div', { class: 'fxwork' },
         h('div', { class: 'fxgraphbox', id: 'fxgraphbox' }, h('div', { class: 'dim m' }, 'DRAWING…')),
@@ -436,7 +451,8 @@
         field('EXCLUSIVE', text('exclusive', '—'), 'one effect per name runs at a time')),
       h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
     Q.watchForm({ id: 'busrecipe', label: `EFFECT ${up(draft.name || selected)}`, scope: section, bar: head, compact: true, perSpace: true,
-      save, dirty: () => dirty, discard: () => { dirty = false; message = null; draft = null; if (!saved()[selected]) selected = null; sig = ''; } });
+      save, dirty: edited, discard: () => { dirty = false; message = null; draft = null; if (!saved()[selected]) selected = null; sig = ''; } });
+    base ??= Q.stable(draft); // after the fields, which fill in what the draft leaves out
     return section;
   }
 
@@ -445,7 +461,7 @@
       onclick: () => { if (id !== selected) Q.leaving(() => pick(id)); } },
       h('span', { class: 'name' }, up(E.name || id)), h('span', { class: 'tag' }, tag), h('span', { class: 'live' }, ''));
     const mine = inSpace(saved());
-    return h('aside', { class: 'buslib' },
+    return h('aside', { class: 'buslib', 'data-asks': '' }, // its own clicks ask (Q.leaving)
       h('div', { class: 'k' }, `EFFECTS · ${up(Q.spaceOf()?.name)}`),
       h('div', { class: 'buslist', id: 'buslist' },
         ...mine.map(e => row(e, up(String(e[1].generator || '').replace('colour_', '')))),
@@ -482,8 +498,8 @@
       if (selected && !dirty && !saved()[selected]) { selected = null; draft = null; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
       // UNDO or another station changed the show: with nothing unsaved, show what is saved now.
-      if (selected && !dirty && draft && copiedFrom !== Q.doc && saved()[selected]) { draft = null; sig = ''; }
-      if (selected && !draft && saved()[selected]) { draft = structuredClone(saved()[selected]); copiedFrom = Q.doc; }
+      if (selected && !edited() && draft && copiedFrom !== Q.doc && saved()[selected]) { draft = null; dirty = false; sig = ''; }
+      if (selected && !draft && saved()[selected]) { draft = structuredClone(saved()[selected]); base = null; copiedFrom = Q.doc; }
       // Rebuilt only when its shape changes; typing and sliders repaint the header and graph in place.
       const names = inSpace(saved()).map(([id, E]) => `${id}:${E.name}:${E.generator || ''}`).join(',');
       // An unsaved effect has no row, and its id follows the name; the form must not be rebuilt on each letter.

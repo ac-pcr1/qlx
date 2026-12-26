@@ -776,6 +776,8 @@
   const formState = scope => JSON.stringify([...scope.querySelectorAll('input, select, textarea')]
     .filter(el => el.type !== 'file' && el.type !== 'search' && !el.closest('[data-nosave]'))
     .map(el => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+  // A draft as text, keys in order, to tell whether it differs from what it started as.
+  Q.stable = value => JSON.stringify(value, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
   Q.unsaved = () => {
     for (const [id, g] of guards) if (g.seen && !g.scope.isConnected) guards.delete(id);
     return [...guards.values()].filter(g => g.dirty());
@@ -831,7 +833,8 @@
     let asking = false;
     scope.addEventListener('focusout', () => setTimeout(async () => {
       if (asking || !g.dirty() || !document.hasFocus()) return;
-      if (lastDown && (scope.contains(lastDown) || bar?.contains(lastDown))) return;
+      // A list marked data-asks asks on its own click (Q.leaving). Asking here too would open mid-press and lose the click.
+      if (lastDown && (scope.contains(lastDown) || bar?.contains(lastDown) || lastDown.closest?.('[data-asks]'))) return;
       const to = document.activeElement;
       if (to && (scope.contains(to) || bar?.contains(to) || to.closest?.('#cmd, #top, dialog, .rowmenu'))) return;
       if (document.querySelector('dialog[open], .rowmenu')) return;
