@@ -38,11 +38,13 @@
   <div class="row"><button id="model" title="Use a studio GLB as the room (Setup PIN)">MODEL</button>
     <div class="seg" id="munits"><button data-v="ft" title="Model is in feet">FT</button><button data-v="m" title="Model is in metres">M</button></div><span id="modelsay" class="dim"></span>
     <input type="file" id="modelfile" accept=".glb,model/gltf-binary" hidden></div>
+  <div class="row" id="smrow"><button id="smouse" title="Move the view with a 3Dconnexion SpaceMouse (needs SpaceMouse Control running on this PC)" aria-pressed="false">SPACEMOUSE</button><button id="smset" title="Speed, directions and buttons, in SpaceMouse Control" hidden>SET UP</button><span id="smsay" class="dim"></span></div>
   <div id="info" class="m dim"></div>
   <div class="row links"><a href="/viewer/room/editor/" id="editroom" data-win="qlx-room" title="Room builder. SAVE TO QLX (Setup PIN) rebuilds this view" hidden>ROOM EDITOR</a><a href="/sacn" data-win="qlx-sacn">SACN</a><a href="/status" data-win="qlx-status">STATUS</a><a href="/" data-win="qlx-panel">PANEL</a></div>
 </div>
 <div id="pins" hidden></div>
 <div id="tip" class="m" hidden></div>
+<script src="/lib/spacemouse.js"></script>
 <script type="module" src="/viewer/viewer.js"></script>
 </body>
 </html>

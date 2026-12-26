@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Viewer
+- **SPACEMOUSE**: fly the 3D view with a 3Dconnexion SpaceMouse. Needs SpaceMouse Control running on the same PC; speed, directions, dead zone and buttons are set there (SET UP). Off until pressed, remembered per browser. Camera only: it sends nothing to the engine.
+
 ## 0.8.1 (2026-12-25)
 
 ### Setup
