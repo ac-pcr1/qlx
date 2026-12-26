@@ -9,13 +9,22 @@
 - Channels an effect does nothing on are marked SKIPPED. They still hold a place in the spread of an effect saved before, so it runs as it did, until CLOSE GAPS. New effects have no gaps.
 - SORT: AS PICKED, CHANNEL or STAGE (left to right on the plan), before ORDER.
 - On this page, with an effect open, a line that only selects picks its channels (`CH 201 THRU 224`, `+ GROUP 6 - CH 210`) and leaves the selection for MANUAL as it was. Also `TYPE PANEL`, `- SKIPPED`, `SORT STAGE`, `GAPS CLOSED`, `SHOW 214`, `VIEW PLAN`, `UNDO PICK`, `CLEAR CHANNELS` (F1, FX PAGE: CHANNELS).
-- 0.8.1 and older open a show with SORT or closed gaps, and run those effects in the order picked, gaps and all.
+- 0.8.2 and older open a show with SORT or closed gaps, and run those effects in the order picked, gaps and all.
 - Colour effects have the waveform graph intensity effects have. Each thing an effect drives has its own line: INTENSITY, HUE, SAT, CCT, or COLOUR, which climbs through the effect's colours by their number in the list and is filled with the colour at that moment. A colour effect whose levels differ shows INTENSITY too.
 - While a saved effect runs, the marker stands where the output is.
 - An effect with no targets is drawn on example fixtures, marked as an example that puts out nothing. A pulse, chase or random drew nothing.
 - Number fields take only what the engine takes, with the limits read from it. A key, step or slider past a limit does nothing and the range shows beside the field (typing 10 on the end of a SPREAD of 100 gave `spread must be 0..100`); a number that is not finished yet is not sent, and leaving the field puts the last good one back.
 - SHAPE's buttons no longer run under the next field.
-- COLOUR WAVE uses PULSE's shapes: SINE, TRIANGLE, SQUARE (SMOOTH, LINEAR, STEP before, same output), plus RAMP and SAW. `FX n SHAPE RAMP` sets it from the line. A show that uses RAMP or SAW on a colour wave does not open in 0.8.1 or older.
+- COLOUR WAVE uses PULSE's shapes: SINE, TRIANGLE, SQUARE (SMOOTH, LINEAR, STEP before, same output), plus RAMP and SAW. `FX n SHAPE RAMP` sets it from the line. A show that uses RAMP or SAW on a colour wave does not open in 0.8.2 or older.
+
+## 0.8.2 (2026-12-26)
+
+### Demo shows
+- Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
+- Each starter show has 9 or more effects across its groups (colour waves and punches, chases, pulses, sparkle, fire, flicker, lightning, TV glow), with effect buttons on the kiosk pages of the corporate and TV shows.
+- The desktop app's first start offers them (or an empty show) instead of loading the sample show.
+
+### FX editor
 - Picking through templates, effects and effect types no longer asks to discard when nothing was changed. A template or new effect can still be saved as it is.
 - Back on a saved effect's own type, its settings come back instead of the defaults.
 - A real change asks once, and the item you clicked opens after DISCARD.
@@ -34,15 +43,8 @@
 - FILTER hides lights by universe and type (house dimmers), in the viewer only. Dimmers with a name and dimmers with only a number are separate. UNPLACED shows or hides lights with no position. Placing one no longer shifts the others.
 - A model or pack can carry its units, floor rectangle, camera, layers and light positions (`docs/design/viewer-3d.md`). Channels with no position in the show hang there and can be moved.
 - `fixtures.<id>.map.target` `[x %, y %, height ft]`: the point a light is aimed at. `aim` is still read, and still written for older versions. Moving a light on STAGE keeps its trim and aim.
-
-### 3D viewer
 - A viewer pack that holds none of a space's fixtures (another studio's, in `~/QLX/viewer`) no longer takes over and leaves the set dark: that space draws from the show's plan.
 - Hidden viewer controls (PACK/PLAIN, trim/aim) now stay hidden.
-
-### Demo shows
-- Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
-- Each starter show has 9 or more effects across its groups (colour waves and punches, chases, pulses, sparkle, fire, flicker, lightning, TV glow), with effect buttons on the kiosk pages of the corporate and TV shows.
-- The desktop app's first start offers them (or an empty show) instead of loading the sample show.
 
 ### Demo
 - Output is on in the public demo: the banner reads LIVE and DIAGNOSTICS > sACN shows the levels. Nothing is sent on any network and the demo listens to none.
