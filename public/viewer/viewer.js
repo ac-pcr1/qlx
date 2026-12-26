@@ -5,12 +5,15 @@
 // in that viewer (building, cable, cameras, jib, green screen, cue player) stays in KGO 3D.
 //
 // Where the rig hangs: a viewer pack (/viewer/pack/…) when the server has one that matches the station/show;
-// otherwise (or with PLAIN) from the show fixtures.<id>.map on a floor/grid. map.trim / map.aim set head height
-// and aim on that path. Pack stays on disk — PLAIN does not rename ~/QLX/viewer. 3D drag is deferred.
+// otherwise (or with PLAIN) from the show fixtures.<id>.map on a floor/grid. map.trim / map.target / map.aim set head
+// height and aim on that path (positions.js). Pack stays on disk: PLAIN does not rename ~/QLX/viewer.
+// Picking, moving and aiming lights is edit.js.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { typeFor, prepare, fcAt, rampRGB, STOPS } from './fc.js';
+import { typeFor, prepare, fcAt, rampRGB, autoTop, holdBack, STOPS } from './fc.js';
+import { planOf, slotOf, place, mapFrom } from './positions.js';
+import { createEditor } from './edit.js';
 
 // Hot links (ROOM EDITOR, SACN, STATUS, PANEL): one named window each. First click opens it; later clicks bring
 // that window forward, no reload and no second copy. Ctrl/middle click keeps the browser's own behaviour.
@@ -42,6 +45,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;   // nothing that casts one moves by itself: redrawn when the lights or the model change (shadows())
 $('#c').append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07090b);
@@ -93,7 +97,7 @@ function makeFixture(id, { pos, target, kind, type }) {
   for (const o of [stem, lens]) o.userData.fx = id;
   head.traverse(o => { o.userData.fx = id; });
   rigG.add(g);
-  return { id, g, lens, beam, kind, type, ptype: typeFor(type), pos: pos.clone(), target: target.clone(), gain: gainOf(type), level: 0, colour: '#ffffff', k: 0 };
+  return { id, g, head, lens, beam, kind, type, ptype: typeFor(type), pos: pos.clone(), target: target.clone(), gain: gainOf(type), level: 0, colour: '#ffffff', k: 0 };
 }
 
 // Set light: a fixed set of spot lights (a changing light count recompiles every material). The first SHADOWS
@@ -112,15 +116,20 @@ const LUX = 15;                                          // light on the target 
 const session = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 const S = { show: null, space: null, pack: null, packOk: false, rig: null, packRig: null, fx: new Map(), order: [], unplaced: 0, linked: false,
   src: store.get('qlx.viewer.src') || 'live', mode: store.get('qlx.viewer.mode') || 'pack',
-  beams: store.get('qlx.viewer.beams') !== '0', pools: store.get('qlx.viewer.light') !== '0', fps: 0, levelsAt: 0, model: null, sel: null, plan: null };
+  beams: store.get('qlx.viewer.beams') !== '0', pools: store.get('qlx.viewer.light') !== '0', fps: 0, levelsAt: 0, model: null, plan: null, slots: new Map(), hung: new Map(),
+  loose: store.get('qlx.viewer.unplaced'), hide: new Set(), hideKey: null };
 
 const usePack = () => !!(S.packOk && S.mode !== 'plain' && S.packRig);
-// A dropped-in model (rig.plan): fixtures stay on the show's plan map, over the model's floor rectangle, so trim/aim edits work.
-const planned = () => usePack() && !!S.packRig?.plan;
+// A dropped-in model (rig.plan): fixtures stay on the show's plan map, over the model's floor rectangle, so position edits work.
+// rig.area is the same rectangle for a pack that also says where its lights hang (rig.fixtures): those are the starting
+// positions, and one saved in the show wins.
+const roomRect = () => S.packRig?.plan || S.packRig?.area;
+const planned = () => usePack() && !!roomRect();
 
 function info() {
-  const placed = S.fx.size, n = S.order.length;
-  const lit = [...S.fx.values()].filter(f => f.level > 0).length;
+  const noPos = S.plan ? S.order.filter(id => !edit.mapOf(id)).length : 0;
+  const placed = S.fx.size - noPos, n = S.order.length;
+  const lit = [...S.fx.values()].filter(f => f.level > 0 && f.g.visible).length, hid = [...S.fx.values()].filter(f => !f.g.visible).length;
   const lines = [
     S.packOk
       ? (usePack() ? `PACK ${S.pack.name}${S.pack.model ? '' : ' (NO MODEL)'}` : `PLAIN · PACK ${S.pack.name} AVAILABLE`)
@@ -128,14 +137,22 @@ function info() {
     `${placed}/${n} PLACED${S.unplaced ? ` · ${S.unplaced} UNPLACED` : ''} · ${lit} LIT`,
     S.levelsAt ? `LEVELS ${Math.max(0, Date.now() - S.levelsAt)} MS` : 'LEVELS —',
     ...(S.pack?.problems || []).slice(0, 3).map(p => `! ${p}`),
+    ...(hid ? [`${hid} HIDDEN`] : []),
   ];
   $('#info').textContent = lines.join('\n');
 }
 
 // ---- build the rig for one space ----
+// Which lights are drawn. FILTER hides by universe and type; UNPLACED off hides the ones with no position, unless that is
+// all of them. A hidden light gives no light and no footcandles here. Nothing here touches the output.
+// Dimmers with a name (a practical, a work light) are one group, those with only their number (a hot circuit) another.
+const typeKey = id => { const F = S.show.fixtures[id] || {}, t = F.type || F.profile || ''; return `${F.universe}|${t}${/dimmer\s*$/i.test(t) && F.label && String(F.label) !== id ? '|named' : ''}`; };
+const looseOn = () => (S.loose == null ? !S.hung.size : S.loose === '1');
+const shown = id => !S.hide.has(typeKey(id)) && (looseOn() || !!edit.mapOf(id) || !S.order.some(edit.mapOf));
 function clearRig() { for (const f of S.fx.values()) rigG.remove(f.g); S.fx.clear(); }
 function setModelVisible(on) {
   if (S.model) S.model.visible = !!on;
+  shadows();
   if (on) for (const o of [...world.children]) if (o.userData.floor) world.remove(o);
 }
 function floorFor(box) {
@@ -167,47 +184,51 @@ function buildRig() {
   S.rig = usePack() ? S.packRig : null;
   setModelVisible(!!usePack() && !!S.model);
   const F = S.show.fixtures, scale = S.rig?.units === 'm' ? 3.28084 : 1, v = a => new THREE.Vector3(a[0] * scale, a[1] * scale, a[2] * scale);
-  S.plan = null;
+  S.plan = null; S.hung = new Map();
   if (S.rig && !planned()) {
+    filterLoad();
     for (const id of sp.fixtures) {
       const r = S.rig.fixtures?.[id];
       if (!r?.pos) { S.unplaced++; continue; }
       const pos = v(r.pos), target = r.target ? v(r.target) : pos.clone().setY(TALENT);
       if (target.distanceTo(pos) < 0.01) target.y -= 1;
       S.fx.set(id, makeFixture(id, { pos, target, kind: r.kind || kindOf(r.type || F[id]?.profile), type: r.type || F[id]?.profile || '' }));
+      S.fx.get(id).g.visible = shown(id);
     }
   } else {
-    // From the show: map {x, y} in % of the plan; optional map.trim (head ft) and map.aim (plan degrees).
+    // From the show: map {x, y} in % of the plan, with trim and aim (positions.js). No map: a place in the waiting grid.
     const n = sp.fixtures.length;
-    let W = Math.max(40, Math.sqrt(n) * 9), D = W * 0.75, cx = 0, cz = 0, head = TRIM - 1;
-    if (planned()) {   // the model's floor rectangle, in its own units
-      const pl = S.rig.plan, k = scale;
-      W = (pl.max[0] - pl.min[0]) * k; D = (pl.max[1] - pl.min[1]) * k; cx = (pl.max[0] + pl.min[0]) / 2 * k; cz = (pl.max[1] + pl.min[1]) / 2 * k;
-      if (typeof pl.trim === 'number') head = pl.trim * k;
-    }
-    S.plan = { W, D, cx, cz };
-    const free = sp.fixtures.filter(id => !F[id]?.map), cols = Math.max(4, Math.ceil(Math.sqrt(free.length * 1.8))), rows = Math.ceil(free.length / cols);
+    S.plan = planOf(n, planned() ? roomRect() : null, scale, TRIM - 1);
+    if (S.rig) for (const id of sp.fixtures) { const r = S.rig.fixtures?.[id]; if (r?.pos) { const p = v(r.pos), t = r.target ? v(r.target) : p.clone().setY(TALENT); S.hung.set(id, mapFrom(p.toArray(), t.toArray(), S.plan)); } }
+    S.slots = new Map(sp.fixtures.map((id, k) => [id, slotOf(k, n, S.hung.size > 0)]));
+    filterLoad();
     for (const id of sp.fixtures) {
-      let m = F[id]?.map;
-      if (!m) { const k = free.indexOf(id); m = { x: 6 + (88 * ((k % cols) + 0.5)) / cols, y: 8 + (84 * (Math.floor(k / cols) + 0.5)) / Math.max(rows, 1) }; }
-      const headY = typeof m.trim === 'number' && Number.isFinite(m.trim) ? m.trim : head;
-      const pos = new THREE.Vector3((m.x / 100 - 0.5) * W + cx, headY, (m.y / 100 - 0.5) * D + cz);
-      let target;
-      if (typeof m.aim === 'number' && Number.isFinite(m.aim)) {
-        const a = m.aim * Math.PI / 180;
-        target = new THREE.Vector3(pos.x + 8 * Math.cos(a), TALENT, pos.z - 8 * Math.sin(a));
-      } else target = new THREE.Vector3(cx + (pos.x - cx) * 0.45, TALENT, cz + (pos.z - cz) * 0.45 + D * 0.08);
-      S.fx.set(id, makeFixture(id, { pos, target, kind: kindOf(F[id]?.profile || F[id]?.label), type: F[id]?.profile || '' }));
+      const at = place(edit.mapOf(id), S.plan, S.slots.get(id));
+      const f = makeFixture(id, { pos: new THREE.Vector3(...at.pos), target: new THREE.Vector3(...at.target), kind: S.rig?.fixtures?.[id]?.kind || kindOf(F[id]?.type || F[id]?.profile || F[id]?.label), type: F[id]?.type || F[id]?.profile || '' });
+      f.g.visible = shown(id);
+      S.fx.set(id, f);
     }
   }
-  const box = new THREE.Box3(); for (const f of S.fx.values()) { box.expandByPoint(f.pos); box.expandByPoint(f.target); }
+  const box = new THREE.Box3(); for (const f of S.fx.values()) if (f.g.visible) { box.expandByPoint(f.pos); box.expandByPoint(f.target); }
   if (box.isEmpty() && S.rig?.clip) { const k = S.rig.units === 'm' ? 3.28084 : 1; box.set(new THREE.Vector3().fromArray(S.rig.clip.min).multiplyScalar(k), new THREE.Vector3().fromArray(S.rig.clip.max).multiplyScalar(k)); }
   if (box.isEmpty()) box.set(new THREE.Vector3(-20, 0, -15), new THREE.Vector3(20, TRIM, 15));
   floorFor(box);
   S.box = box;
   $('#layers').hidden = !usePack();
   frame(!!S.framed); S.framed = true;
-  subscribe(); info(); syncEdit(); fcDirty(true);
+  subscribe(); info(); edit.rebuilt(); roomRow(); pinsLoad(); fcDirty(true);
+}
+// Lights whose position changed in this page: hang them there, then relight.
+const FWD = new THREE.Vector3(0, 0, 1);
+function rehang(ids) {
+  for (const id of ids) {
+    const f = S.fx.get(id); if (!f || !S.plan) continue;
+    const at = place(edit.mapOf(id), S.plan, S.slots.get(id));
+    f.pos.set(...at.pos); f.target.set(...at.target);
+    f.g.position.copy(f.pos); f.g.visible = shown(id);
+    f.head.quaternion.setFromUnitVectors(FWD, f.target.clone().sub(f.pos).normalize());
+  }
+  light(); fcDirty(); roomRow();
 }
 function frame(keep) {
   if (keep) return;
@@ -218,6 +239,18 @@ function frame(keep) {
     controls.target.set(c.x, TALENT, c.z); camera.position.set(c.x + r * 0.15, r * 0.75 + 10, c.z + r * 1.0);
   }
   controls.update();
+}
+// Square on: TOP for X and Y, FRONT and SIDE for trim.
+function viewFrom(side) {
+  const b = S.box.clone(), p = planned() && S.plan;
+  if (p) b.expandByPoint(new THREE.Vector3(p.cx - p.W / 2, 0, p.cz - p.D / 2)).expandByPoint(new THREE.Vector3(p.cx + p.W / 2, 0, p.cz + p.D / 2));
+  b.expandByScalar(4);
+  const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
+  const t = Math.tan(camera.fov * Math.PI / 360), fit = (w, h) => Math.max(h / 2 / t, w / 2 / t / camera.aspect) * 1.08;
+  if (side === 'top') camera.position.set(c.x, b.max.y + fit(s.x, s.z), c.z + 0.01);
+  else if (side === 'front') camera.position.set(c.x, c.y, b.max.z + fit(s.x, s.y));
+  else camera.position.set(b.max.x + fit(s.z, s.y), c.y, c.z);
+  controls.target.copy(c); controls.update();
 }
 
 // ---- levels ----
@@ -244,7 +277,7 @@ const lin = new THREE.Color();
 function light() {
   const banks = new Map();
   if (S.pools) for (const f of S.fx.values()) {
-    if (!(f.level > 0)) continue;
+    if (!(f.level > 0) || !f.g.visible) continue;
     const w = (f.level / 100) * f.gain, dx = f.pos.x - f.target.x, dz = f.pos.z - f.target.z, h = Math.hypot(dx, dz);
     const side = h < Math.abs(f.pos.y - f.target.y) * 0.35 ? 'T' : Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : (dz > 0 ? 'S' : 'N');
     const key = `${Math.floor(f.target.x / CELL)},${Math.floor(f.target.z / CELL)},${side}`;
@@ -257,16 +290,29 @@ function light() {
   const all = [...banks.values()].sort((a, b) => b.w - a.w), top = all.slice(0, LIGHTS);
   for (const b of top) { b.e = b.w; b.p.divideScalar(b.w); b.t.divideScalar(b.w); }
   for (const b of all.slice(LIGHTS)) { const t = b.t.clone().divideScalar(b.w); let n = top[0], d = Infinity; for (const x of top) { const dd = x.t.distanceTo(t); if (dd < d) { d = dd; n = x; } } n.e += b.w; }
+  // What lands on each bank's target from all of them, then one step down for the whole picture (holdBack), so colours
+  // and the balance between banks stay as they are.
+  let sum = 0, tot = 0;
+  for (const b of top) { b.d = Math.max(4, b.p.distanceTo(b.t)); b.a = Math.min(1.25, b.half / b.w + Math.atan(b.hi.distanceTo(b.lo) / 2 / b.d)); b.dir = b.t.clone().sub(b.p).normalize(); }
+  for (const q of top) {
+    let e = 0;
+    for (const b of top) { const to = q.t.clone().sub(b.p), l = Math.max(4, to.length()); if (to.normalize().dot(b.dir) >= Math.cos(b.a)) e += b.e * (b.d / l) ** 2; }
+    sum += e * q.e; tot += q.e;
+  }
+  S.hold = tot > 0 ? holdBack(sum / tot) : 1;
   pools.forEach((L, n) => {
     const b = top[n];
     if (!b) { L.intensity = 0; return; }
-    const d = Math.max(4, b.p.distanceTo(b.t)), r = b.hi.distanceTo(b.lo) / 2;
     L.position.copy(b.p); L.target.position.copy(b.t);
     L.color.copy(b.c.multiplyScalar(1 / b.w)); const m = Math.max(L.color.r, L.color.g, L.color.b); if (m > 0) L.color.multiplyScalar(1 / m);
-    L.angle = Math.min(1.25, b.half / b.w + Math.atan(r / d)); L.penumbra = 0.55;
-    L.intensity = LUX * b.e * d * d;
+    L.angle = b.a; L.penumbra = 0.55;
+    L.intensity = LUX * S.hold * b.e * b.d * b.d;
   });
+  const key = pools.slice(0, SHADOWS).map(L => (L.intensity ? [...L.position.toArray(), ...L.target.position.toArray(), L.angle].map(n => n.toFixed(2)) : 0)).join();
+  if (key !== shadowKey) { shadowKey = key; shadows(); }
 }
+let shadowKey = '';
+const shadows = () => { renderer.shadowMap.needsUpdate = true; };
 
 // ---- feed ----
 let ws = null, dropped = false;
@@ -280,7 +326,9 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.type === 'levels') applyLevels(m.spaces?.[S.space]);
     else if (m.type === 'show') { S.show = m.show; spaces(); buildRig(); }
-    else if (m.type === 'viewer') location.reload(); // the pack was rebuilt (import or room editor SAVE TO QLX)
+    else if (m.type === 'viewer') { // the pack was rebuilt (import or room editor SAVE TO QLX)
+      if (edit.dirty) { S.stale = true; edit.say('ROOM CHANGED: SAVE OR DISCARD TO LOAD IT', true); } else location.reload();
+    }
   };
   ws.onclose = () => { S.linked = false; dropped = true; $('#link').innerHTML = '<span class="bad">NO SERVER</span>'; setTimeout(connect, 1500); };
 }
@@ -307,10 +355,31 @@ const toggles = () => { $('#beams').classList.toggle('on', S.beams); $('#pools')
 $('#beams').onclick = () => { S.beams = !S.beams; store.set('qlx.viewer.beams', S.beams ? '1' : '0'); toggles(); };
 $('#pools').onclick = () => { S.pools = !S.pools; store.set('qlx.viewer.light', S.pools ? '1' : '0'); toggles(); };
 $('#frame').onclick = () => frame(false);
+for (const b of document.querySelectorAll('[data-from]')) b.onclick = () => viewFrom(b.dataset.from);
 const amb = () => { const a = +$('#amb').value / 100; hemi.intensity = 0.05 + 1.4 * a; sun.intensity = 0.05 + 1.0 * a; store.set('qlx.viewer.amb', $('#amb').value); };
 $('#amb').value = store.get('qlx.viewer.amb') || 35; $('#amb').oninput = amb; amb();
 const exp = () => { renderer.toneMappingExposure = Math.pow(2, (+$('#exp').value - 50) / 20); store.set('qlx.viewer.exp', $('#exp').value); };
 $('#exp').value = store.get('qlx.viewer.exp') || 50; $('#exp').oninput = exp; exp();
+// ---- the options panel: folds to its title bar; its sections fold one by one ----
+function fold(on) {
+  $('#hud').classList.toggle('fold', on);
+  const b = $('#fold'); b.textContent = on ? 'OPTIONS' : 'HIDE'; b.setAttribute('aria-expanded', !on);
+}
+const small = () => innerWidth <= 820 || innerHeight <= 640;
+fold(store.get('qlx.viewer.fold') ? store.get('qlx.viewer.fold') === '1' : small());
+$('#fold').onclick = () => { const on = !$('#hud').classList.contains('fold'); fold(on); store.set('qlx.viewer.fold', on ? '1' : '0'); };
+const shut = new Set((store.get('qlx.viewer.shut') ?? 'fc').split(',').filter(Boolean));
+function sections() {
+  for (const b of document.querySelectorAll('#hud .sec')) {
+    const k = b.dataset.sec, open = !shut.has(k);
+    b.setAttribute('aria-expanded', open);
+    for (const el of document.querySelectorAll(`#hud [data-in=${k}]`)) el.classList.toggle('shut', !open);
+  }
+}
+for (const b of document.querySelectorAll('#hud .sec')) b.onclick = () => { const k = b.dataset.sec; shut.has(k) ? shut.delete(k) : shut.add(k); store.set('qlx.viewer.shut', [...shut].join(',')); sections(); };
+sections();
+new ResizeObserver(() => document.body.style.setProperty('--tools-h', `${$('#tools').offsetHeight + 18}px`)).observe($('#tools'));
+
 // ---- model layers: rig.layers toggles (KGO pack: WALLS, GRID), X-RAY makes rig.xray nodes see-through ----
 S.off = new Set((() => { try { return JSON.parse(store.get('qlx.viewer.off') || '[]'); } catch { return []; } })());
 S.xray = store.get('qlx.viewer.xray') === '1';
@@ -320,15 +389,33 @@ function modelVis() {
   if (!S.model) return;
   const L = Object.entries(S.packRig?.layers || {});
   for (const o of S.model.children) o.visible = o.userData.base !== false && !L.some(([k, ps]) => S.off.has(k) && startsAny(o.name, ps));
+  shadows();
   for (const b of $('#layers').querySelectorAll('[data-layer]')) b.classList.toggle('on', !S.off.has(b.dataset.layer));
 }
+// X-RAY without a list from the model: the parts named as the shell of the room, else the tall thin parts on its outline.
+// A model that is all one part has nothing to tell apart, so all of it fades.
+function shell() {
+  let parts = S.model.children;
+  while (parts.length === 1 && parts[0].children.length && !parts[0].isMesh) parts = parts[0].children;
+  const named = parts.filter(o => /wall|ceiling|roof|door|shell/i.test(o.name) && !/^set[^a-z]/i.test(o.name));
+  if (named.length) return new Set(named);
+  const room = new THREE.Box3().setFromObject(S.model), out = new Set(), b = new THREE.Box3(), size = new THREE.Vector3(), all = room.getSize(new THREE.Vector3());
+  for (const o of parts) {
+    if (b.setFromObject(o).isEmpty()) continue;
+    b.getSize(size);
+    const edge = Math.min(b.min.x - room.min.x, room.max.x - b.max.x, b.min.z - room.min.z, room.max.z - b.max.z) < 1;
+    if (edge && size.y > all.y * 0.4 && Math.min(size.x, size.z) < 2.5 && Math.max(size.x, size.z) > Math.min(all.x, all.z) * 0.3) out.add(o);
+  }
+  return out.size ? out : new Set(parts);
+}
+const within = (o, set) => { for (; o && o !== S.model; o = o.parent) if (set.has(o)) return true; return false; };
 function xray() {
   $('#xray').classList.toggle('on', S.xray);
   if (!S.model) return;
-  const list = S.packRig?.xray;
+  const list = S.packRig?.xray, walls = S.xray && !list ? shell() : null;
   S.model.traverse(o => {
     if (!o.isMesh) return;
-    const on = S.xray && (!list || startsAny(topOf(o).name, list));
+    const on = S.xray && (walls ? within(o, walls) : startsAny(topOf(o).name, list));
     if (on && !o.userData.xmat) {
       o.userData.xmat = o.material;
       const see = m => { const c = m.clone(); c.transparent = true; c.opacity = 0.12; c.depthWrite = false; return c; };
@@ -350,7 +437,7 @@ function layerButtons() {
 $('#xray').onclick = () => { S.xray = !S.xray; store.set('qlx.viewer.xray', S.xray ? '1' : '0'); xray(); };
 
 addEventListener('keydown', e => {
-  if (e.target.closest('input,select')) return;
+  if (e.target.closest('input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'x' || e.key === 'X') { $('#xray').click(); return; }
   if (e.key === 'm' || e.key === 'M') {
     if (!S.packOk) return;
@@ -358,24 +445,13 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'c' || e.key === 'C') { $('#fc').click(); return; }
-  if (e.key === 'h' || e.key === 'H') { $('#map').click(); return; }
+  if (e.key === 'h' || e.key === 'H') { setMap(MAPS[(MAPS.indexOf(FCS.map) + 1) % MAPS.length]); return; }
+  if (e.key === 't' || e.key === 'T') { $('#fold').click(); return; }
   if (e.key === 'b' || e.key === 'B') $('#beams').click();
   else if (e.key === 'l' || e.key === 'L' || e.key === 'p' || e.key === 'P') $('#pools').click();
   else if (e.key === 'f' || e.key === 'F') frame(false);
-  else if (e.key === 'Escape') { S.sel = null; syncEdit(); }
 });
 
-function syncEdit() {
-  const el = $('#edit');
-  const plain = !usePack() || planned();
-  if (!plain || !S.sel || !S.fx.has(S.sel)) { el.hidden = true; return; }
-  const F = S.show.fixtures[S.sel] || {}, f = S.fx.get(S.sel), m = F.map || {};
-  el.hidden = false;
-  $('#editid').textContent = `${S.sel} · ${F.label || ''}`.trim().toUpperCase();
-  $('#trim').value = typeof m.trim === 'number' ? m.trim : (f?.pos.y ?? TRIM - 1);
-  $('#aim').value = typeof m.aim === 'number' ? m.aim : '';
-  $('#editsay').textContent = '';
-}
 async function setupKey() {
   let key = session.get('qlx.setup');
   const w = await fetch('/api/setup/whoami', key ? { headers: { 'x-qlx-setup': key } } : {}).then(r => r.json()).catch(() => ({}));
@@ -384,7 +460,7 @@ async function setupKey() {
   const pin = prompt('SETUP PIN');
   if (pin == null || pin === '') return null;
   const r = await fetch('/api/setup/unlock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }) }).then(x => x.json()).catch(e => ({ ok: false, message: e.message }));
-  if (!r.ok) { $('#editsay').textContent = (r.message || 'SETUP').toUpperCase(); return null; }
+  if (!r.ok) { edit.say((r.message || 'SETUP').toUpperCase(), true); return null; }
   session.set('qlx.setup', r.key); return r.key;
 }
 // MODEL: drop in a studio GLB as the room. The browser reads it, takes its floor rectangle, and the server keeps it as the pack.
@@ -392,7 +468,7 @@ let munits = store.get('qlx.viewer.munits') === 'm' ? 'm' : 'ft';
 function munitSeg() { for (const b of document.querySelectorAll('#munits button')) b.classList.toggle('sel', b.dataset.v === munits); }
 for (const b of document.querySelectorAll('#munits button')) b.onclick = () => { munits = b.dataset.v; store.set('qlx.viewer.munits', munits); munitSeg(); };
 munitSeg();
-$('#model').onclick = () => $('#modelfile').click();
+$('#model').onclick = () => { if (edit.dirty) { edit.say('SAVE OR DISCARD FIRST', true); return; } $('#modelfile').click(); };
 $('#modelfile').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   const say = t => { $('#modelsay').textContent = t; };
@@ -404,84 +480,94 @@ $('#modelfile').onchange = async e => {
   try { gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); } catch (x) { say(`GLB: ${x.message || x}`.toUpperCase().slice(0, 60)); return; }
   const box = new THREE.Box3().setFromObject(gltf.scene);
   if (box.isEmpty()) { say('MODEL IS EMPTY'); return; }
-  const k = munits === 'm' ? 3.28084 : 1, r = n => Math.round(n * 100) / 100, h = (box.max.y - box.min.y) * k;
-  const rig = { qlxViewerPack: 1, units: munits, name: file.name.replace(/\.[^.]+$/, ''),
-    plan: { min: [r(box.min.x), r(box.min.z)], max: [r(box.max.x), r(box.max.z)], trim: r(Math.min(15, Math.max(8, h * 0.7)) / k) }, fixtures: {} };
-  const key = await setupKey(); if (!key) { say($('#editsay').textContent || 'SETUP'); return; }
+  // A model can say what it is: scene.extras.qlx { units, name, plan, camera, layers, xray, lights } (docs/design/viewer-3d.md).
+  const own = gltf.scene.userData?.qlx || {}, units = own.units === 'ft' || own.units === 'm' ? own.units : munits;
+  const k = units === 'm' ? 3.28084 : 1, r = n => Math.round(n * 100) / 100, h = (box.max.y - box.min.y) * k;
+  const rig = { qlxViewerPack: 1, units, name: typeof own.name === 'string' && own.name ? own.name : file.name.replace(/\.[^.]+$/, ''),
+    [own.lights ? 'area' : 'plan']: own.plan || { min: [r(box.min.x), r(box.min.z)], max: [r(box.max.x), r(box.max.z)], trim: r(Math.min(15, Math.max(8, h * 0.7)) / k) }, fixtures: {} };
+  for (const x of ['camera', 'layers', 'xray']) if (own[x]) rig[x] = own[x];
+  for (const [id, l] of Object.entries(own.lights || {})) if (Array.isArray(l) && l.length === 6 && l.every(Number.isFinite)) rig.fixtures[id] = { pos: l.slice(0, 3), target: l.slice(3) };
+  const key = await setupKey(); if (!key) { say('SETUP PIN'); return; }
   say('SENDING…');
   const glb = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(file); });
   const res = await fetch('/api/viewer/model', { method: 'POST', headers: { 'content-type': 'application/json', 'x-qlx-setup': key }, body: JSON.stringify({ rig, glb }) })
     .then(x => x.json()).catch(x => ({ ok: false, message: x.message }));
   say(res.ok ? 'MODEL SET' : (res.message || 'FAILED').toUpperCase().slice(0, 60));
 };
-$('#savepos').onclick = async () => {
-  if (!S.sel || (usePack() && !planned())) return;
-  const F = S.show.fixtures[S.sel]; if (!F) return;
-  const f = S.fx.get(S.sel), plan = S.plan || { W: 40, D: 30, cx: 0, cz: 0 };
-  const trim = +$('#trim').value, aimRaw = $('#aim').value, aim = aimRaw === '' ? null : +aimRaw;
-  if (!(trim > 0 && trim < 200)) { $('#editsay').textContent = 'TRIM FT'; return; }
-  if (aim != null && !Number.isFinite(aim)) { $('#editsay').textContent = 'AIM °'; return; }
-  const m = F.map || {};
-  const x = typeof m.x === 'number' ? m.x : ((f.pos.x - (plan.cx || 0)) / plan.W + 0.5) * 100;
-  const y = typeof m.y === 'number' ? m.y : ((f.pos.z - (plan.cz || 0)) / plan.D + 0.5) * 100;
-  const map = { x, y, trim, ...(aim != null ? { aim } : { aim: null }) };
-  const key = await setupKey(); if (!key) return;
-  $('#editsay').textContent = '…';
-  const r = await fetch('/api/viewer/map', { method: 'POST', headers: { 'content-type': 'application/json', 'x-qlx-setup': key },
-    body: JSON.stringify({ id: S.sel, map }) }).then(x => x.json()).catch(e => ({ ok: false, message: e.message }));
-  if (!r.ok) { $('#editsay').textContent = (r.message || 'FAILED').toUpperCase(); return; }
-  if (r.fixtures?.[S.sel]) F.map = r.fixtures[S.sel];
-  else F.map = { x, y, trim, ...(aim != null ? { aim } : {}) };
-  $('#editsay').textContent = 'SAVED';
-  S.framed = true; buildRig();
-};
-// Live preview of trim/aim without save.
-function previewAim() {
-  if (!S.sel || (usePack() && !planned())) return;
-  const f = S.fx.get(S.sel); if (!f) return;
-  const trim = +$('#trim').value; if (trim > 0) { f.pos.y = trim; f.g.position.y = trim; }
-  const aimRaw = $('#aim').value;
-  if (aimRaw !== '' && Number.isFinite(+aimRaw)) {
-    const a = (+aimRaw) * Math.PI / 180;
-    f.target.set(f.pos.x + 8 * Math.cos(a), TALENT, f.pos.z - 8 * Math.sin(a));
-  }
-  const head = f.g.children.find(c => c.isGroup || c.type === 'Group');
-  if (head) head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), f.target.clone().sub(f.pos).normalize());
+// FILTER: a button for each universe and type in this space. On = drawn. Kept in this browser, by show.
+function filterLoad() {
+  const k = `qlx.viewer.hide.${S.show.name || ''}`; if (k === S.hideKey) return;
+  S.hideKey = k; try { S.hide = new Set(JSON.parse(store.get(k) || '[]')); } catch { S.hide = new Set(); }
 }
-$('#trim').oninput = previewAim; $('#aim').oninput = previewAim;
+function redraw() {
+  for (const [id, f] of S.fx) f.g.visible = shown(id);
+  if (!edit.selection.every(shown)) edit.pick(edit.selection.filter(shown), 'set');
+  light(); fcDirty(true); edit.sync(); roomRow(); info();
+}
+function roomRow() {
+  const n = new Map(); for (const id of S.order) { const k = typeKey(id); n.set(k, (n.get(k) || 0) + 1); }
+  const box = $('#types'), keys = [...n.keys()].sort((a, b) => parseInt(a) - parseInt(b) || n.get(b) - n.get(a)), sig = keys.map(k => k + n.get(k)).join();
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.textContent = '';
+    for (const k of keys) {
+      const b = document.createElement('button'), [u, type, named] = k.split('|'), both = named ? n.has(`${u}|${type}`) : n.has(`${k}|named`), t = type + (!both ? '' : named ? ' · NAMED' : ' · NO NAME');
+      b.dataset.k = k; b.title = `Universe ${u}, ${t}: draw or hide`; b.innerHTML = `<span>U${esc(u)} ${esc(t.replace(/_/g, ' ').trim().toUpperCase())}</span><i>${n.get(k)}</i>`;
+      b.onclick = () => { S.hide.has(k) ? S.hide.delete(k) : S.hide.add(k); store.set(S.hideKey, JSON.stringify([...S.hide])); redraw(); };
+      box.append(b);
+    }
+  }
+  for (const b of box.children) { b.classList.toggle('on', !S.hide.has(b.dataset.k)); b.setAttribute('aria-pressed', !S.hide.has(b.dataset.k)); }
+  const none = S.plan ? S.order.filter(id => !edit.mapOf(id)).length : 0, u = $('#loose');
+  u.hidden = !none; u.textContent = `UNPLACED ${none}`; u.classList.toggle('on', looseOn());
+  const own = S.order.filter(id => S.hung.has(id) && S.show.fixtures[id]?.map).length, b = $('#fromroom');
+  b.hidden = !own; b.textContent = `MODEL POSITIONS ${own}`;
+}
+$('#loose').onclick = () => { S.loose = looseOn() ? '0' : '1'; store.set('qlx.viewer.unplaced', S.loose); redraw(); };
+$('#fromroom').onclick = () => { const ids = S.order.filter(id => S.hung.has(id) && S.show.fixtures[id]?.map); edit.change(ids, () => null); edit.pick(ids, 'set'); };
 
-// Hover: fixture id, label, level and colour. Click (plain): select for trim/aim.
+// Hover: fixture id, label, level and colour.
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
 function pickFx(e) {
   ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  const hit = ray.intersectObjects(rigG.children, true).find(h => h.object.userData.fx != null && !(h.object.material instanceof THREE.ShaderMaterial));
+  const hit = ray.intersectObjects(rigG.children.filter(g => g.visible), true).find(h => h.object.userData.fx != null && !(h.object.material instanceof THREE.ShaderMaterial));
   return hit?.object.userData.fx ?? null;
 }
 renderer.domElement.addEventListener('pointermove', e => {
-  const id = pickFx(e), tip = $('#tip');
+  const id = e.buttons || e.pointerType === 'touch' ? null : pickFx(e), tip = $('#tip');
   if (id == null) { tip.hidden = true; return; }
   const f = S.fx.get(id), F = S.show.fixtures[id] || {}, r = S.rig?.fixtures?.[id] || {};
   tip.innerHTML = `<span class="sw" style="background:${esc(f.colour)}"></span>${esc(id)} · ${esc(r.label || F.label || '')} · ${f.level}% · U${F.universe}/${F.address}`;
   tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 12}px`; tip.hidden = false;
 });
-renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || (usePack() && !planned()) || FCS.on) return;
-  const id = pickFx(e);
-  if (id == null) return;
-  S.sel = id; syncEdit();
-});
-
+S.pickFx = pickFx;
+// Where a click lands in the room: the first solid surface no higher than `top`, else the floor. Null outside the room, so
+// a click past the floor's edge does nothing (it used to land hundreds of feet away).
+const visibleUp = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+function hitFloor(e, top) {
+  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const p = S.plan, m = 6, b = p ? { x0: p.cx - p.W / 2 - m, x1: p.cx + p.W / 2 + m, z0: p.cz - p.D / 2 - m, z1: p.cz + p.D / 2 + m }
+    : { x0: S.box.min.x - 12, x1: S.box.max.x + 12, z0: S.box.min.z - 12, z1: S.box.max.z + 12 };
+  const inside = q => q.x >= b.x0 && q.x <= b.x1 && q.z >= b.z0 && q.z <= b.z1;
+  const hit = ray.intersectObjects(world.children, true).find(h => h.object.isMesh && !h.object.userData.xmat && visibleUp(h.object) && h.point.y <= top && h.point.y > -1 && inside(h.point));
+  if (hit) return hit.point;
+  const t = -ray.ray.origin.y / ray.ray.direction.y; if (!(t > 0)) return null;
+  const q = ray.ray.at(t, new THREE.Vector3());
+  return inside(q) ? q : null;
+}
 
 // ---- FC: footcandle pins and map (fc.js). Direct light from the live levels; no bounce, no shadows. ----
-// Pins: with FC on, click the set to drop a pin at face height (STAND 5.2 ft, SIT 4.0 ft) facing where the view is
-// from, as a meter held on the mark toward that camera. Each pin reads V (that vertical plane) and H (horizontal).
+// Pins: PIN is a tool. While it is picked, a click on the set drops a numbered pin at face height (STAND 5.2 ft, SIT 4.0 ft)
+// facing where the view is from, as a meter held on the mark toward that camera. Each reads V (that vertical plane) and
+// H (horizontal) in footcandles. PINS shows or hides them. They belong to one show, space and room, in this browser.
 // MAP: OFF, FACE (face height, each point facing the view position) or FLOOR (horizontal at the floor).
 const FCS = { on: store.get('qlx.viewer.fc') === '1', map: store.get('qlx.viewer.map') || 'off', curve: store.get('qlx.viewer.curve') || 'linear',
   h: +(store.get('qlx.viewer.pinh') || 5.2), cal: +(store.get('qlx.viewer.cal') || 1) || 1,
-  pins: (() => { try { return JSON.parse(store.get('qlx.viewer.pins') || '[]'); } catch { return []; } })(), lit: [], dirty: true, mapAt: 0, mapMax: 0 };
+  pins: [], key: null, moving: null, lit: [], dirty: true, mapAt: 0, mapMax: 0,
+  scale: store.get('qlx.viewer.fcscale') || 'auto', top: 200, clear: +(store.get('qlx.viewer.mapclear') ?? 45) };
 const MAPS = ['off', 'face', 'floor'];
-const litNow = () => (FCS.lit = prepare([...S.fx.values()], { curve: FCS.curve, cal: FCS.cal }));
+const litNow = () => (FCS.lit = prepare([...S.fx.values()].filter(f => f.g.visible), { curve: FCS.curve, cal: FCS.cal }));
 let fcTimer = null;
 function fcDirty(now) {
   if (!FCS.on && FCS.map === 'off') return;
@@ -493,23 +579,74 @@ function fcRun() { if (!FCS.dirty) return; FCS.dirty = false; FCS.mapAt = Date.n
 
 // pins
 const pinEls = new Map();
-function savePins() { store.set('qlx.viewer.pins', JSON.stringify(FCS.pins.slice(0, 24))); }
+try { localStorage.removeItem('qlx.viewer.pins'); } catch {} // one list for every show and room, before pins had a home
+const pinsKey = () => `qlx.viewer.pins.${JSON.stringify([S.show.name || '', S.space, usePack() ? S.pack.name : ''])}`;
+function pinsLoad() {
+  const k = pinsKey(); if (k === FCS.key) return;
+  FCS.key = k; FCS.moving = null;
+  let a; try { a = JSON.parse(store.get(k) || '[]'); } catch { a = []; }
+  FCS.pins = (Array.isArray(a) ? a : []).filter(p => p && ['x', 'y', 'z', 'nx', 'nz'].every(n => Number.isFinite(p[n])));
+  litNow(); pinsRead();
+}
+function savePins() { store.set(FCS.key, JSON.stringify(FCS.pins)); }
+const stems = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x2d8cff, transparent: true, opacity: 0.8, toneMapped: false }));
+stems.frustumCulled = false; scene.add(stems);
+function dropPin(e) {
+  const q = hitFloor(e, FCS.h + 0.3);
+  if (!q) { edit.say('OFF THE FLOOR', true); return; }
+  const nx = camera.position.x - q.x, nz = camera.position.z - q.z, nl = Math.hypot(nx, nz) || 1, r = n => Math.round(n * 100) / 100;
+  const at = { x: r(q.x), y: FCS.h, z: r(q.z), nx: r(nx / nl), nz: r(nz / nl) };
+  // MOVE, or a second click on the same mark: that pin goes there, not one more on top of it.
+  const p = FCS.moving || FCS.pins.find(p => Math.hypot(p.x - at.x, p.z - at.z) < 1);
+  if (p) { Object.assign(p, at); if (FCS.moving) { FCS.moving = null; edit.setTool('select'); } }
+  else if (FCS.pins.length >= 24) { edit.say('24 PINS AT MOST', true); return; }
+  else FCS.pins.push({ n: Math.max(0, ...FCS.pins.map(p => p.n || 0)) + 1, ...at });
+  edit.say(''); savePins(); litNow(); pinsRead(); placePins();
+}
+function pinGone(p) { FCS.pins = FCS.pins.filter(q => q !== p); if (FCS.moving === p) FCS.moving = null; savePins(); pinsRead(); }
+let clearAt = 0;
+function pinHud() {
+  const n = FCS.pins.length;
+  $('#fc').textContent = n ? `PINS ${n}` : 'PINS'; $('#fc').classList.toggle('on', FCS.on);
+  $('#clrpins').disabled = !n; $('#clrpins').textContent = clearAt ? `CLEAR ${n}?` : 'CLEAR ALL';
+  const list = $('#pinlist');
+  list.hidden = !FCS.on || !n;
+  if (list.childElementCount !== n || [...list.children].some((el, k) => el.pin !== FCS.pins[k])) {
+    list.textContent = '';
+    for (const p of FCS.pins) {
+      const el = document.createElement('div'); el.className = 'row'; el.pin = p;
+      el.innerHTML = '<span class="v"></span><button data-a="go" title="Bring this pin to the middle of the view">GO TO</button><button data-a="move" title="Next click on the set puts it there">MOVE</button><button data-a="x" title="Remove this pin" aria-label="Remove pin">×</button>';
+      el.querySelector('[data-a=go]').onclick = () => { const d = new THREE.Vector3(p.x, p.y, p.z).sub(controls.target); controls.target.add(d); camera.position.add(d); };
+      el.querySelector('[data-a=move]').onclick = () => { if (FCS.moving === p) edit.setTool('select'); else { edit.setTool('pin'); FCS.moving = p; edit.say(`CLICK WHERE PIN ${p.n} GOES`); pinHud(); } };
+      el.querySelector('[data-a=x]').onclick = () => pinGone(p);
+      list.append(el);
+    }
+  }
+  for (const el of list.children) { el.querySelector('.v').textContent = `${el.pin.n} · ${el.pin.say || ''}`; el.querySelector('[data-a=move]').classList.toggle('on', FCS.moving === el.pin); }
+}
 function pinsRead() {
   const box = $('#pins');
-  box.hidden = !FCS.on;
+  box.hidden = !FCS.on; stems.visible = FCS.on && FCS.pins.length > 0;
   for (const [n, el] of pinEls) if (!FCS.pins.includes(n)) { el.remove(); pinEls.delete(n); }
-  if (!FCS.on) return;
+  if (!FCS.on) { pinHud(); return; }
+  const seg = [];
   for (const p of FCS.pins) {
+    for (const [dx, dz] of [[0.6, 0], [0, 0.6]]) seg.push(new THREE.Vector3(p.x - dx, 0.05, p.z - dz), new THREE.Vector3(p.x + dx, 0.05, p.z + dz));
+    seg.push(new THREE.Vector3(p.x, 0, p.z), new THREE.Vector3(p.x, p.y, p.z));
     let el = pinEls.get(p);
-    if (!el) { el = document.createElement('div'); el.className = 'pin m'; el.innerHTML = '<span class="v"></span><button title="Remove pin" aria-label="Remove pin">×</button>';
-      el.querySelector('button').onclick = () => { FCS.pins = FCS.pins.filter(q => q !== p); savePins(); pinsRead(); }; box.append(el); pinEls.set(p, el); }
+    if (!el) { el = document.createElement('div'); el.className = 'pin m'; el.innerHTML = '<b></b><span class="v"></span><button title="Remove pin" aria-label="Remove pin">×</button>';
+      el.querySelector('button').onclick = () => pinGone(p); box.append(el); pinEls.set(p, el); }
     const by = new Map();
     const v = fcAt(FCS.lit, p.x, p.y, p.z, p.nx, 0, p.nz, (id, e) => by.set(id, e));
     const h = fcAt(FCS.lit, p.x, p.y, p.z, 0, 1, 0);
-    el.querySelector('.v').textContent = `V ${fmtFc(v)} · H ${fmtFc(h)}`;
-    el.title = [`${p.y.toFixed(1)} FT · FACING ${Math.round((Math.atan2(p.nx, p.nz) * 180 / Math.PI + 360) % 360)}°`,
+    p.n ||= Math.max(0, ...FCS.pins.map(q => q.n || 0)) + 1;
+    Object.defineProperty(p, 'say', { value: `V ${fmtFc(v)} · H ${fmtFc(h)} FC`, writable: true, configurable: true, enumerable: false });
+    el.querySelector('b').textContent = p.n; el.querySelector('.v').textContent = p.say;
+    el.title = [`FOOTCANDLES AT ${p.y.toFixed(1)} FT`, `V: UPRIGHT, FACING ${Math.round((Math.atan2(p.nx, p.nz) * 180 / Math.PI + 360) % 360)}°`, 'H: FACING UP',
       ...[...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, e]) => { const f = S.fx.get(id); return `${id} ${f?.ptype?.name || ''} ${f?.level ?? 0}% · ${fmtFc(e)}`; })].join('\n');
   }
+  stems.geometry.dispose(); stems.geometry = new THREE.BufferGeometry().setFromPoints(seg);
+  pinHud();
 }
 const fmtFc = x => (x >= 100 ? Math.round(x) : x >= 10 ? x.toFixed(0) : x.toFixed(1));
 const pv = new THREE.Vector3();
@@ -524,26 +661,6 @@ function placePins() {
     if (!off) el.style.transform = `translate(${((pv.x + 1) / 2 * w).toFixed(0)}px, ${((1 - pv.y) / 2 * h).toFixed(0)}px)`;
   }
 }
-// click (not drag) on the set with FC on: drop a pin
-const visibleUp = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-let downAt = null;
-renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
-renderer.domElement.addEventListener('pointerup', e => {
-  if (!FCS.on || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
-  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  ray.setFromCamera(ptr, camera);
-  const cl = S.rig?.clip, k = S.rig?.units === 'm' ? 3.28084 : 1;
-  const inClip = q => !cl || (q.x >= cl.min[0] * k && q.x <= cl.max[0] * k && q.z >= cl.min[2] * k && q.z <= cl.max[2] * k && q.y <= cl.max[1] * k);
-  const hit = ray.intersectObjects(world.children, true).find(h => h.object.isMesh && visibleUp(h.object) && !h.object.userData.fcmap && inClip(h.point));
-  let q = hit?.point;
-  if (!q) { const t = -ray.ray.origin.y / ray.ray.direction.y; if (!(t > 0)) return; q = ray.ray.at(t, new THREE.Vector3()); }
-  const nx = camera.position.x - q.x, nz = camera.position.z - q.z, nl = Math.hypot(nx, nz) || 1;
-  const r = n => Math.round(n * 100) / 100;
-  FCS.pins.push({ x: r(q.x), y: FCS.h, z: r(q.z), nx: r(nx / nl), nz: r(nz / nl) });
-  if (FCS.pins.length > 24) FCS.pins.shift();
-  savePins(); litNow(); pinsRead(); placePins();
-});
-
 // map: a canvas texture on a plane just above the floor, over the rig's footprint
 let mapMesh = null, mapCv = null, mapGrid = null;
 function mapGeom() {
@@ -562,22 +679,27 @@ function mapRun() {
     mapCv = document.createElement('canvas'); mapCv.width = G.nx; mapCv.height = G.nz;
     const tex = new THREE.CanvasTexture(mapCv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
     mapMesh = new THREE.Mesh(new THREE.PlaneGeometry(G.W, G.D), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    mapMesh.rotation.x = -Math.PI / 2; mapMesh.position.set(G.x0 + G.W / 2, 0.08, G.z0 + G.D / 2); mapMesh.renderOrder = 2; mapMesh.userData.fcmap = true;
+    mapMesh.rotation.x = -Math.PI / 2; mapMesh.position.set(G.x0 + G.W / 2, 0.15, G.z0 + G.D / 2); mapMesh.renderOrder = 2; mapMesh.userData.fcmap = true;
     scene.add(mapMesh); mapGrid = key;
   }
   mapMesh.visible = true;
   const ctx = mapCv.getContext('2d'), img = ctx.createImageData(G.nx, G.nz), face = FCS.map === 'face', y = face ? FCS.h : 0.05;
   const cx = camera.position.x, cz = camera.position.z, lit = FCS.lit;
-  let mx = 0;
+  let mx = 0; const val = new Float32Array(G.nx * G.nz);
   for (let j = 0; j < G.nz; j++) for (let i = 0; i < G.nx; i++) {
     const x = G.x0 + (i + 0.5) * G.W / G.nx, z = G.z0 + (j + 0.5) * G.D / G.nz;
     let e;
     if (face) { const nx = cx - x, nz = cz - z, nl = Math.hypot(nx, nz) || 1; e = fcAt(lit, x, y, z, nx / nl, 0, nz / nl); }
     else e = fcAt(lit, x, y, z, 0, 1, 0);
     if (e > mx) mx = e;
-    const o = (j * G.nx + i) * 4, c = rampRGB(e);
-    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = e < 0.5 ? 0 : Math.round(150 + 60 * Math.min(1, e / 50));
+    val[j * G.nx + i] = e;
   }
+  FCS.top = FCS.scale === 'auto' ? autoTop(val) : +FCS.scale;
+  for (let k = 0; k < val.length; k++) {
+    const e = val[k], o = k * 4, c = rampRGB(e, FCS.top);
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = e < 0.5 ? 0 : 255;
+  }
+  mapMesh.material.opacity = 1 - FCS.clear / 100;
   ctx.putImageData(img, 0, 0); mapMesh.material.map.needsUpdate = true;
   FCS.mapMax = mx; legend();
 }
@@ -587,27 +709,38 @@ controls.addEventListener('change', () => { if (FCS.map === 'face') fcDirty(); }
 // HUD
 function legend() {
   const L = $('#fcleg'), show = FCS.on || FCS.map !== 'off';
-  L.hidden = !show; $('#fcopt').hidden = !show;
+  L.hidden = !show;
   if (!show) return;
-  const top = STOPS[STOPS.length - 1][0];
-  $('#fcbar').style.background = `linear-gradient(90deg, ${STOPS.map(([v, c]) => `rgb(${c.join(',')}) ${(v / top * 100).toFixed(0)}%`).join(', ')})`;
+  $('#fcbar').style.background = `linear-gradient(90deg, ${STOPS.map(([v, c]) => `rgb(${c.join(',')}) ${(v * 100).toFixed(0)}%`).join(', ')})`;
+  [...$('#fcticks').children].forEach((el, k) => { el.textContent = k * FCS.top / 4 + (k === 4 ? ' FC' : ''); });
   $('#fcmax').textContent = FCS.map === 'off' ? '' : `MAX ${fmtFc(FCS.mapMax)} FC ${FCS.map === 'face' ? `@ ${FCS.h} FT → VIEW` : '@ FLOOR'}`;
 }
 function fcHud() {
-  $('#fc').classList.toggle('on', FCS.on);
-  $('#map').textContent = `MAP ${FCS.map.toUpperCase()}`; $('#map').classList.toggle('on', FCS.map !== 'off');
+  for (const b of $('#map').children) b.classList.toggle('sel', b.dataset.v === FCS.map);
   for (const b of $('#curve').children) b.classList.toggle('sel', b.dataset.v === FCS.curve);
+  for (const b of $('#fcscale').children) b.classList.toggle('sel', b.dataset.v === FCS.scale);
+  $('#maprow').hidden = $('#mapsee').hidden = FCS.map === 'off'; $('#mapclear').value = FCS.clear;
   for (const b of $('#pinh').children) b.classList.toggle('sel', +b.dataset.v === FCS.h);
   $('#cal').value = FCS.cal.toFixed(2);
-  renderer.domElement.style.cursor = FCS.on ? 'crosshair' : '';
-  legend();
+  legend(); pinHud();
 }
-$('#fc').onclick = () => { FCS.on = !FCS.on; store.set('qlx.viewer.fc', FCS.on ? '1' : '0'); fcHud(); fcDirty(true); pinsRead(); };
-$('#map').onclick = () => { FCS.map = MAPS[(MAPS.indexOf(FCS.map) + 1) % MAPS.length]; store.set('qlx.viewer.map', FCS.map); fcHud(); FCS.dirty = true; fcRun(); };
+function showPins(on) { FCS.on = on; store.set('qlx.viewer.fc', on ? '1' : '0'); fcHud(); fcDirty(true); pinsRead(); }
+$('#fc').onclick = () => { if (FCS.on && edit.tool === 'pin') edit.setTool('select'); showPins(!FCS.on); };
+function setMap(m) { FCS.map = m; store.set('qlx.viewer.map', m); fcHud(); FCS.dirty = true; fcRun(); }
+for (const b of $('#map').children) b.onclick = () => setMap(b.dataset.v);
+for (const b of $('#fcscale').children) b.onclick = () => { FCS.scale = b.dataset.v; store.set('qlx.viewer.fcscale', FCS.scale); fcHud(); fcDirty(true); };
+$('#mapclear').oninput = e => { FCS.clear = +e.target.value; store.set('qlx.viewer.mapclear', String(FCS.clear)); if (mapMesh) mapMesh.material.opacity = 1 - FCS.clear / 100; };
 for (const b of $('#curve').children) b.onclick = () => { FCS.curve = b.dataset.v; store.set('qlx.viewer.curve', FCS.curve); fcHud(); fcDirty(true); };
 for (const b of $('#pinh').children) b.onclick = () => { FCS.h = +b.dataset.v; store.set('qlx.viewer.pinh', String(FCS.h)); fcHud(); fcDirty(true); };
 $('#cal').onchange = e => { const v = +e.target.value; if (v > 0 && v <= 20) { FCS.cal = v; store.set('qlx.viewer.cal', String(v)); } fcHud(); fcDirty(true); };
-$('#clrpins').onclick = () => { FCS.pins = []; savePins(); pinsRead(); };
+$('#clrpins').onclick = () => {
+  if (!clearAt) { clearAt = setTimeout(() => { clearAt = 0; pinHud(); }, 3000); pinHud(); return; }
+  clearTimeout(clearAt); clearAt = 0; FCS.pins = []; FCS.moving = null; savePins(); pinsRead();
+};
+const edit = createEditor({ S, $, scene, camera, controls, dom: renderer.domElement, setupKey, hitFloor, refresh: rehang, onPin: dropPin,
+  canEdit: () => !!S.plan, small: small(),
+  onTool: t => { if (t !== 'pin') FCS.moving = null; if (t === 'pin' && !FCS.on) showPins(true); else pinHud(); },
+  onClean: () => { if (S.stale) location.reload(); } });
 fcHud();
 
 // ---- start ----
@@ -648,8 +781,9 @@ async function start() {
   }
   S.packLoaded = S.packOk;   // buildRig() turns packOk off for a space the pack does not fit
   S.space = qs.get('space') || store.get('qlx.viewer.space') || null;
-  spaces(); seg(); modeSeg(); toggles(); buildRig(); connect();
+  spaces(); seg(); modeSeg(); toggles(); buildRig(); edit.setTool('select'); connect();
 }
+if (qs.has('test')) window.viewerTest = { S, FCS, edit, scene, camera, controls, THREE }; // tools/viewer-smoke.mjs
 start().catch(e => { $('#info').textContent = `! ${e.message}`; });
 
 setInterval(info, 500);
