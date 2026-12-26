@@ -43,7 +43,8 @@ try {
     if (init) await page.addInitScript(init);
     await page.goto(`${url}/viewer?test=1`); await ready(page); return page;
   }
-  const ready = page => page.waitForFunction(() => window.viewerTest?.S.fx.size > 0 && document.querySelector('#link').textContent === 'LINKED', null, { timeout: 20000 });
+  const ready = async page => { await page.waitForFunction(() => window.viewerTest?.S.fx.size > 0 && document.querySelector('#link').textContent === 'LINKED', null, { timeout: 20000 });
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };   // and drawn once: until then nothing has a place on the screen
   const at = (page, id, what = 'pos') => page.evaluate(([id, what]) => { const { S, camera, THREE } = window.viewerTest, v = new THREE.Vector3().copy(S.fx.get(id)[what]).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, [id, what]);
   const feet = (page, id, what = 'pos') => page.evaluate(([id, what]) => window.viewerTest.S.fx.get(id)[what].toArray(), [id, what]);
   const picked = page => page.evaluate(() => window.viewerTest.edit.selection);
