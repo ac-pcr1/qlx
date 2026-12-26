@@ -113,7 +113,14 @@ pub fn show_summary(eng: &LookEngine, doc: &Value, show_seq: u64, warnings: &[St
         });
         let m = o.as_object_mut().unwrap();
         if live.contains(id) { m.insert("live".into(), json!(true)); }
-        if let Some((x, y)) = fixture.map { m.insert("map".into(), json!({ "x": x, "y": y })); }
+        if let Some((x, y)) = fixture.map {
+            let mut map = json!({ "x": x, "y": y });
+            // Height and aim for the 3D viewer. Without them a saved trim or aim is drawn at the default again.
+            if let Some(raw) = d(doc, "fixtures", id).and_then(|f| f.get("map")) {
+                for k in super::edit::VIEW_KEYS { if let Some(v) = raw.get(k).filter(|v| super::edit::view_ok(k, v)) { map[k] = v.clone(); } }
+            }
+            m.insert("map".into(), map);
+        }
         if !fixture.trim.is_empty() {
             let mut keys: Vec<_> = fixture.trim.keys().collect();
             keys.sort();
