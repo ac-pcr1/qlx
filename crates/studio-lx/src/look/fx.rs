@@ -620,7 +620,7 @@ pub fn compile_fx(
             errors.push(format!("{where_}: exclusive must be a name"));
         }
     }
-    if !(fx.spread >= 0.0 && fx.spread <= 100.0) {
+    if !super::effects::limits::common("spread").ok(fx.spread) {
         errors.push(format!("{where_}: spread must be 0..100"));
     }
     if !ORDERS.contains(&fx.order.as_str()) {

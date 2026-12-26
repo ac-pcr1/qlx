@@ -310,6 +310,54 @@ test('effect graph: every template draws with no targets, and says it puts out n
     await press($('.bushead button.danger')); await sleep(60);
   }
 });
+test('effect editor: a number field never holds or sends one the engine refuses', async T => {
+  await T.open('edit', 'bus');
+  must(await until(() => $('.busitem[data-effect="back-pulse"]')), 'no effect list');
+  const sent = [], was = QLX.call;
+  QLX.call = (m, p, b) => { if (p === '/api/fx/preview') sent.push(structuredClone(b.effect)); return was(m, p, b); };
+  const { limits } = await T.get('api/fx/templates');
+  const start = async id => { await press($(`.busitem[data-effect="${id}"]`)); await sleep(300); };
+  const input = label => $(`.busgrid input[type=number][aria-label="${label}"]`);
+  const leave = () => $('.busgrid input[aria-label="name"]').focus();
+  const typed = async (label, text) => { const b = input(label); b.focus(); b.value = ''; b.dispatchEvent(new Event('input')); await type(text, 5); return b; };
+  // SPREAD 100 with 10 typed on its end (what AC's screen showed as 0..100 refused).
+  await start('back-pulse');
+  let box = input('SPREAD %');
+  must(box.value === '100', `SPREAD starts at ${box.value}`);
+  box.focus(); await type('10', 5);
+  must(box.value === '100' && $$('.fxlimit').some(n => n.innerText === '0 TO 100'), `SPREAD holds ${box.value}`);
+  box = await typed('SPREAD %', '10'); must(box.value === '10', `typed 10, holds ${box.value}`);
+  await type('5', 5); must(box.value === '10', `10 then 5 holds ${box.value}`);
+  // Emptied and left: the last good one is back.
+  box.value = ''; box.dispatchEvent(new Event('input')); await sleep(250); leave();
+  must(box.value === '10', `left empty, SPREAD holds "${box.value}"`);
+  // On the way to a good number: held back, then taken; left short, put back.
+  box = await typed('SPEED', '0'); await sleep(250); must(box.value === '0', 'a leading 0 was refused');
+  await type('.5', 5); must(box.value === '0.5', `SPEED holds ${box.value}`);
+  box = await typed('SPEED', '0'); leave(); must(box.value === '0.5', `SPEED left at 0 holds ${box.value}`);
+  for (const [label, text, want] of [['priority', '1001', '100'], ['in', '9999', '999'], ['duration', '864001', '86400'], ['number', '0', '']]) {
+    box = await typed(label, text); leave(); must(box.value === want, `${label} ${text} holds "${box.value}", not "${want}"`);
+  }
+  // White temperature starts at 1000: 3 and 32 are not sent.
+  const param = $('.busgrid select[aria-label="parameter"]');
+  param.dispatchEvent(new minidom.Ev('pointerdown', { bubbles: true })); pickOption(param, 'cct'); await sleep(300);
+  box = await typed('LOW', '3200'); must(box.value === '3200', `LOW holds ${box.value}`);
+  await press($('.busitem[data-effect="team-punch"]'));
+  must(await until(() => dialog(), 2000), 'left with an unsaved edit and no question');
+  await answer('DISCARD'); must(await until(() => input('GAP s'), 3000), `no punch fields: ${$('.bushead')?.innerText}`);
+  // The four times of a punch may each be 0, but not all.
+  for (const label of ['ATTACK s', 'HOLD s', 'DECAY s']) { box = await typed(label, '0'); leave(); must(box.value === '0', `${label} holds ${box.value}`); }
+  box = await typed('GAP s', '0'); leave(); must(box.value === '0.15', `all four at 0: GAP holds ${box.value}`);
+  $('.busgrid input[aria-label="GAP s slider"]').value = '0'; $('.busgrid input[aria-label="GAP s slider"]').dispatchEvent(new Event('input'));
+  must(input('GAP s').value === '0.15', 'the slider took all four to 0');
+  box = await typed('HITS', '1.5'); leave(); must(Number.isInteger(Number(box.value)), `HITS holds ${box.value}`);
+  await sleep(400);
+  for (const e of sent) {
+    const r = await T.post('api/fx/preview', { effect: e }); must(r.ok, `sent ${JSON.stringify(e)}: ${r.message}`);
+  }
+  must(sent.length > 5 && limits.common.spread.max === 100, `${sent.length} drafts sent`);
+  must(!$('.busmsg.bad'), `an error shows: ${$('.busmsg.bad')?.innerText}`);
+});
 for (const [page, pickIt] of [['bus', '.busitem[data-effect="bg-wipe"]'], ['recordings', '[data-recording="r1"]']]) test(`${page} editor: typing goes on through another station's edit`, async T => {
   await T.open('edit', page);
   await press($(pickIt)); await sleep(200);

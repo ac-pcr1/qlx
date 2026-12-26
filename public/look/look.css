@@ -1797,6 +1797,11 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .fxcolour{display:inline-flex;gap:3px;align-items:center}
 .fxnum{width:5rem}
 .fxspeed{display:grid;gap:4px}
+/* The range a number field takes, shown while what is typed is not in it. */
+.fxlimit{flex:none;color:#e8b14a;font-size:11px;white-space:nowrap}
+.fxlimit:empty{display:none}
+/* SHAPE and DIRECTION wrap in their own column: five shapes are wider than one, and ran under the next field. */
+.busgrid .seg{flex-wrap:wrap;row-gap:4px}
 
 /* Nine generators: wrap onto more lines rather than under the next field. */
 .busfield:has(#fxgenerator){grid-column:1/-1}

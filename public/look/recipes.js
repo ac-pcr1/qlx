@@ -28,6 +28,7 @@
   let copiedFrom = null; // the show document the draft was copied from
   let timer = null, asked = 0;
   let templates = null; // built-in templates from the server, read only
+  let limits = null;    // what each number may be, from the engine that checks them
 
   const spaceId = () => Q.spaceOf()?.id;
   const bag = o => (o && typeof o === 'object' ? o : {});
@@ -115,15 +116,56 @@
   const field = (label, control, hint) => h('div', { class: 'busfield' }, h('span', { class: 'k' }, label), control, hint ? h('span', { class: 'dim busfield-hint' }, hint) : null);
   const seg = (id, options, value, onPick) => h('span', { class: 'seg', id }, options.map(([v, l]) =>
     h('button', { type: 'button', class: v === value ? 'sel' : '', 'data-key': v, onclick: () => { if (v !== value) onPick(v); } }, l)));
-  const slider = (label, value, onValue, { min = 0, max = 100, step = 1, hint } = {}) => {
-    const range = h('input', { type: 'range', min, max, step, value: Math.min(max, Math.max(min, value)), 'aria-label': `${label} slider` });
-    const box = h('input', { class: 'm fxnum', type: 'number', min, step, value, 'aria-label': label });
-    range.addEventListener('input', () => { box.value = range.value; onValue(Number(range.value)); touch(); });
-    box.addEventListener('input', () => { if (box.value === '') return; range.value = box.value; onValue(Number(box.value)); touch(); });
-    return field(label, h('span', { class: 'busrow busslider' }, range, box), hint);
+  // ---- numbers: a field never holds, and never sends, one the engine refuses ----
+  const ANY = { min: -Infinity, max: null };
+  const limitOf = key => limits?.common[key] || ANY;
+  const settingLimit = key => ['low', 'high'].includes(key) ? limits?.params[draft.settings.param ?? 'intensity'] || ANY : limits?.settings[draft.generator]?.[key] || ANY;
+  const within = (L, v) => Number.isFinite(v) && (L.above ? v > L.min : v >= L.min) && (L.max == null || v <= L.max) && (!L.whole || Number.isInteger(v)) && (!L.fits || L.fits(v));
+  const spell = L => (L.max == null || L.max > 1e9 ? `${L.above ? 'ABOVE' : 'FROM'} ${L.min}` : `${L.min} TO ${L.max}`) + (L.whole ? ' · WHOLE' : '') + (L.fits ? ` · ${L.why}` : '');
+  // A key that would make a refused number does nothing, and the range shows beside the field. One that may still become
+  // good (the 3 of 3200, an empty field) stays, but nothing takes it, and leaving the field puts the last good one back.
+  // take(number | null): null when a field that may be blank is.
+  function numBox(attrs, L, take, { blank = false } = {}) {
+    const step = Number(attrs.step) || (L.whole ? 1 : 0);
+    const box = h('input', { class: 'm fxnum', type: 'number', inputmode: 'decimal', ...attrs,
+      ...(Number.isFinite(L.min) ? { min: L.above ? step || 0.001 : L.min } : {}), ...(L.max != null ? { max: L.max } : {}) });
+    const note = h('span', { class: 'fxlimit m', role: 'status' });
+    let good = String(box.value), shown = good, fresh = false;
+    const say = on => { note.textContent = on ? spell(L) : ''; };
+    const keep = v => { good = shown = box.value; say(false); take(v); };
+    box.addEventListener('focus', () => { fresh = true; });
+    // The first click takes the whole number, so typing replaces it.
+    box.addEventListener('click', () => { if (fresh) box.select(); fresh = false; });
+    box.addEventListener('beforeinput', e => { if (/[eE+]/.test(e.data || '') || (L.min >= 0 && /-/.test(e.data || '')) || (L.whole && /[.,]/.test(e.data || ''))) { e.preventDefault(); say(true); } });
+    box.addEventListener('input', () => {
+      if (box.value === '') {
+        shown = '';
+        if (blank && !box.validity?.badInput) keep(null); else say(true);
+        return;
+      }
+      const v = Number(box.value);
+      if (within(L, v)) return keep(v);
+      say(true);
+      if (L.min >= 0 && (v <= L.min || (L.fits && !L.fits(v)))) shown = box.value; else box.value = shown;
+    });
+    const settle = () => { if (box.value !== good || box.validity?.badInput) { box.value = ''; box.value = shown = good; } say(false); };
+    box.addEventListener('change', settle);
+    box.addEventListener('blur', settle);
+    // From a slider: false, and nothing taken, when it is refused.
+    box.put = v => { if (!within(L, v)) { say(true); return false; } box.value = v; keep(v); return true; };
+    return { box, note };
+  }
+  // min and max are the slider's travel; the number beside it goes as far as the engine does.
+  const slider = (label, value, onValue, { min = 0, max = 100, step = 1, hint, limit = ANY } = {}) => {
+    const lo = Math.max(min, limit.min), hi = Math.min(max, limit.max ?? max);
+    const range = h('input', { type: 'range', min: lo, max: hi, step, value: Math.min(hi, Math.max(lo, value)), 'aria-label': `${label} slider` });
+    let now = value;
+    const { box, note } = numBox({ step, value, 'aria-label': label }, limit, v => { now = v; range.value = v; onValue(v); touch(); });
+    range.addEventListener('input', () => { if (!box.put(Number(range.value))) range.value = now; });
+    return field(label, h('span', { class: 'busrow busslider' }, range, box, note), hint);
   };
-  const setting = (key, label, dflt, opts) => slider(label, draft.settings[key] ?? dflt, v => { draft.settings[key] = v; }, opts);
-  const common = (key, label, dflt, opts) => slider(label, draft[key] ?? dflt, v => { draft[key] = v; }, opts);
+  const setting = (key, label, dflt, opts) => slider(label, draft.settings[key] ?? dflt, v => { draft.settings[key] = v; }, { limit: settingLimit(key), ...opts });
+  const common = (key, label, dflt, opts) => slider(label, draft[key] ?? dflt, v => { draft[key] = v; }, { limit: limitOf(key), ...opts });
 
   function colourList() {
     const list = draft.settings.colours ||= [];
@@ -136,17 +178,17 @@
       const level = c.intensity ?? 100;
       const pickColour = h('input', { type: 'color', class: 'buspick', value: toHex(c), 'aria-label': `colour ${i + 1}` });
       const range = h('input', { type: 'range', min: 0, max: 100, value: level, 'aria-label': `colour ${i + 1} level slider` });
-      const box = h('input', { class: 'm fxnum', type: 'number', min: 0, max: 100, value: level, 'aria-label': `colour ${i + 1} level` });
-      const setLevel = v => { c.intensity = v; if (!c.preset) pickColour.value = toHex(c); touch(); };
-      range.addEventListener('input', () => { box.value = range.value; setLevel(Number(range.value)); });
-      box.addEventListener('input', () => { if (box.value === '') return; range.value = box.value; setLevel(Number(box.value)); });
-      pickColour.addEventListener('input', () => { Object.assign(c, fromHex(pickColour.value)); range.value = box.value = c.intensity; touch(); });
+      const { box, note } = numBox({ step: 1, value: level, 'aria-label': `colour ${i + 1} level` }, limits?.colour.intensity || ANY,
+        v => { c.intensity = v; range.value = v; if (!c.preset && !picking) pickColour.value = toHex(c); touch(); });
+      let picking = false;
+      range.addEventListener('input', () => box.put(Number(range.value)));
+      pickColour.addEventListener('input', () => { const to = fromHex(pickColour.value); Object.assign(c, to); picking = true; box.put(to.intensity); picking = false; });
       const source = h('select', { class: 'm', 'aria-label': `colour ${i + 1} source`, onchange: e => change(() => {
         const keep = c.intensity ?? 100;
         list[i] = e.target.value ? { preset: e.target.value, intensity: keep } : { hue: c.hue ?? 210, sat: c.sat ?? 100, intensity: keep };
       }) }, h('option', { value: '', selected: !c.preset }, 'OWN COLOUR'),
         palettes.map(([id, P]) => h('option', { value: id, selected: c.preset === id }, up(P.name || id))));
-      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), c.preset ? null : pickColour, source, range, box,
+      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), c.preset ? null : pickColour, source, range, box, note,
         h('button', { type: 'button', class: 'mini', disabled: i === 0, title: 'Earlier', onclick: () => move(i, i - 1) }, '▲'),
         h('button', { type: 'button', class: 'mini', disabled: i === list.length - 1, title: 'Later', onclick: () => move(i, i + 1) }, '▼'),
         h('button', { type: 'button', class: 'mini danger', disabled: list.length <= min, title: 'Remove', onclick: () => change(() => list.splice(i, 1)) }, '✕'));
@@ -165,9 +207,10 @@
       }
       const colour = h('input', { type: 'color', class: 'buspick', value: toHex(st), 'aria-label': `step ${i + 1} colour` });
       colour.addEventListener('input', () => { Object.assign(st, fromHex(colour.value)); touch(); });
-      const level = h('input', { class: 'm fxnum', type: 'number', min: 0, max: 100, value: st.intensity ?? '', 'aria-label': `step ${i + 1} level` });
-      level.addEventListener('input', () => { if (level.value === '') delete st.intensity; else st.intensity = Number(level.value); touch(); });
-      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), colour, level, del);
+      // A step with no colour needs its level: with neither there is nothing in it.
+      const { box: level, note } = numBox({ step: 1, value: st.intensity ?? '', 'aria-label': `step ${i + 1} level` }, limits?.params.intensity || ANY,
+        v => { if (v == null) delete st.intensity; else st.intensity = v; touch(); }, { blank: st.hue != null });
+      return h('span', { class: 'fxcolour' }, h('span', { class: 'n' }, String(i + 1)), colour, level, note, del);
     });
     return field('STEPS · COLOUR, LEVEL %', h('span', { class: 'fxcolours' }, ...rows,
       h('button', { type: 'button', class: 'mini', onclick: () => change(() => list.push({ intensity: 100, hue: 210, sat: 100 })) }, '+ STEP')));
@@ -181,7 +224,7 @@
       draft[e.target.value] = v;
     }) }, [['period', 'SECONDS PER CYCLE'], ['rate', 'HZ'], ['bpm', 'BPM']].map(([v, l]) => h('option', { value: v, selected: v === mode }, l)));
     const range = mode === 'period' ? { min: 0.2, max: 60, step: 0.1 } : mode === 'rate' ? { min: 0.02, max: 10, step: 0.01 } : { min: 1, max: 300, step: 1 };
-    return h('div', { class: 'fxspeed' }, slider('SPEED', draft[mode] ?? 6, v => { draft[mode] = v; }, range), unit);
+    return h('div', { class: 'fxspeed' }, slider('SPEED', draft[mode] ?? 6, v => { draft[mode] = v; }, { ...range, limit: limitOf(mode) }), unit);
   }
 
   function generatorFields() {
@@ -209,11 +252,13 @@
     if (draft.generator === 'lightning') return [speedField(), setting('flashes', 'FLASHES', 3, { min: 0, max: 20 }), setting('decay', 'DECAY s', 0.12, { min: 0, max: 10, step: 0.01 }), pct('peak', 'PEAK %', 100)];
     if (draft.generator === 'tv') return [pct('amount', 'AMOUNT %', 50), setting('scene', 'SCENE LENGTH s', 2.5, { min: 0.1, max: 600, step: 0.1 }), pct('colour', 'COLOUR %', 0)];
     if (draft.generator === 'colour_punch') {
-      const time = { min: 0, max: 5, step: 0.05 };
+      // Any one may be 0, but not all: together they are the time from hit to hit.
+      const times = { attack: 0.05, hold: 0.2, decay: 0.6, gap: 0.15 };
+      const timeOf = key => ({ min: 0, max: 5, step: 0.05, limit: { ...settingLimit(key), why: `ALL FOUR TOGETHER FROM ${limits?.punchPeriod} s`,
+        fits: v => Object.keys(times).reduce((sum, k) => sum + (k === key ? v : s[k] ?? times[k]), 0) >= (limits?.punchPeriod ?? 0) } });
       return [
         setting('hits', 'HITS', 3, { min: 0, max: 20, step: 1, hint: '0 repeats until released' }),
-        setting('attack', 'ATTACK s', 0.05, time), setting('hold', 'HOLD s', 0.2, time),
-        setting('decay', 'DECAY s', 0.6, time), setting('gap', 'GAP s', 0.15, time),
+        ...Object.entries(times).map(([key, dflt]) => setting(key, `${up(key)} s`, dflt, timeOf(key))),
       ];
     }
     // The waveforms PULSE has, running through the colours. The file keeps the first three under their older names.
@@ -285,6 +330,7 @@
   async function loadTemplates() {
     const r = await Q.call('GET', '/api/fx/templates');
     templates = r.ok ? r.templates : {};
+    limits = r.ok ? r.limits : null;
     sig = '';
     Q.render();
   }
@@ -353,9 +399,9 @@
     const name = h('input', { class: 'm', type: 'text', value: draft.name ?? '', 'aria-label': 'name' });
     name.addEventListener('input', () => rename(name.value));
     const number = (key, placeholder) => {
-      const inp = h('input', { class: 'm', type: 'number', step: 'any', value: draft[key] ?? '', placeholder, 'aria-label': key });
-      inp.addEventListener('input', () => { if (inp.value === '') delete draft[key]; else draft[key] = Number(inp.value); touch(); });
-      return inp;
+      const { box, note } = numBox({ step: 'any', value: draft[key] ?? '', placeholder, 'aria-label': key }, limitOf(key),
+        v => { if (v == null) delete draft[key]; else draft[key] = v; touch(); }, { blank: true });
+      return h('span', { class: 'busrow' }, box, note);
     };
     const text = (key, placeholder) => {
       const inp = h('input', { class: 'm', type: 'text', value: draft[key] ?? '', placeholder, 'aria-label': key });
@@ -431,7 +477,7 @@
     mount(root) {
       root.append(h('div', { class: 'buspage', id: 'buspage' }));
       sig = ''; if (!Q.doc) loadDoc();
-      if (!templates) loadTemplates();
+      if (!limits) loadTemplates();
     },
     leave() { clearTimeout(timer); sig = ''; },
     render() {
@@ -445,7 +491,7 @@
       // Rebuilt only when its shape changes; typing and sliders repaint the header and graph in place.
       const names = inSpace(saved()).map(([id, E]) => `${id}:${E.name}:${E.generator || ''}`).join(',');
       // An unsaved effect has no row, and its id follows the name; the form must not be rebuilt on each letter.
-      const want = `${Q.show.seq}|${spaceId()}|${saved()[selected] ? selected : selected && 'new'}|${!!draft}|${names}`;
+      const want = `${Q.show.seq}|${spaceId()}|${saved()[selected] ? selected : selected && 'new'}|${!!draft}|${!!limits}|${names}`;
       if (want !== sig) {
         const page = document.getElementById('page'), top = page?.scrollTop ?? 0;
         sig = want;

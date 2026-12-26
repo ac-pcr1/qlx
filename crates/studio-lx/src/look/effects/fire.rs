@@ -18,7 +18,7 @@ const FLAME: f64 = 30.0;
 
 impl Fire {
     pub fn from_settings(s: &Value) -> Result<Self, String> {
-        Ok(Self { amount: num(s, "amount", 60.0, 100.0)? / 100.0, shift: num(s, "shift", 0.0, 60.0)? })
+        Ok(Self { amount: num(s, "fire", "amount", 60.0)? / 100.0, shift: num(s, "fire", "shift", 0.0)? })
     }
 
     /// Intensity factor 0..1 at `cf` cycles, and a colour when `shift` asks for one.

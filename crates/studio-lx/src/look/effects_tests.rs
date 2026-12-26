@@ -878,3 +878,37 @@ fn the_graph_at_the_reported_cycle_is_the_live_output() {
         }
     }
 }
+
+/// The panel's fields go by these limits, so the engine has to take each end of them and refuse just past it.
+#[test]
+fn the_limits_sent_to_the_panel_are_the_ones_the_engine_checks() {
+    let l = super::effects::limits::json();
+    let show = load_with(json!({})).show;
+    let refused = |generator: &str, key: &str, common: bool, v: f64| {
+        let mut e = json!({ "space": "interview", "generator": generator, "targets": ["bg-1"], "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 90, "sat": 100 }], "steps": [{ "intensity": 100 }] } });
+        let v = if v.fract() == 0.0 && v.abs() < 1e15 { json!(v as i64) } else { json!(v) };
+        if common { e[key] = v } else { e["settings"][key] = v }
+        super::effects::preview::preview_of(&e, &show, None).err()
+    };
+    let check = |generator: &str, key: &str, common: bool, limit: &Value| {
+        let (min, max, above, whole) = (limit["min"].as_f64().unwrap(), limit["max"].as_f64(), limit["above"] == true, limit["whole"] == true);
+        let by = if whole { 1.0 } else { 0.001 };
+        for ok in [Some(if above { min + 0.5 } else { min }), max].into_iter().flatten() {
+            assert_eq!(refused(generator, key, common, ok), None, "{generator} {key} {ok}");
+        }
+        for bad in [Some(if above { min } else { min - by }), max.map(|m| m + by)].into_iter().flatten() {
+            assert!(refused(generator, key, common, bad).is_some(), "{generator} {key} took {bad}");
+        }
+    };
+    for (key, limit) in l["common"].as_object().unwrap() {
+        // A library number is checked when the show loads.
+        if key != "number" { check("colour_wave", key, true, limit); }
+    }
+    check("pulse", "spread", true, &l["common"]["spread"]);
+    for (generator, list) in l["settings"].as_object().unwrap() {
+        for (key, limit) in list.as_object().unwrap() { check(generator, key, false, limit); }
+    }
+    let none = json!({ "attack": 0, "hold": 0, "decay": 0, "gap": 0.019, "colours": [{ "hue": 0, "sat": 100 }] });
+    let e = json!({ "space": "interview", "generator": "colour_punch", "settings": none });
+    assert!(super::effects::preview::preview_of(&e, &show, None).is_err());
+}

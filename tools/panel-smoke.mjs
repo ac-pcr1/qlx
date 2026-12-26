@@ -98,6 +98,43 @@ async function waveforms(page, redrawn) {
   await page.evaluate(() => document.querySelector('.bushead button.danger').click());
 }
 
+// A number field takes no key, step or paste that makes a refused number, and no control lies over its neighbour.
+async function numberFields(page, redrawn) {
+  await page.click('.busitem[data-effect="back-pulse"]');
+  await redrawn();
+  const spread = page.locator('.busgrid input[type=number][aria-label="SPREAD %"]');
+  const is = async (want, what) => { const v = await spread.inputValue(); if (v !== want) throw new Error(`SPREAD ${what}: holds "${v}", not "${want}"`); };
+  await is('100', 'as saved');
+  await spread.press('End'); await page.keyboard.type('10'); await is('100', '100 then 10');
+  await spread.press('ArrowUp'); await is('100', 'stepped past the top');
+  await spread.press('ControlOrMeta+a'); await page.keyboard.type('-'); await page.keyboard.type('10'); await is('10', '-10');
+  await page.keyboard.type('5'); await is('10', '10 then 5');
+  await spread.press('ControlOrMeta+a'); await spread.press('Delete'); await page.waitForTimeout(300);
+  if (await page.locator('#fxgraphbox .busmsg.bad').count()) throw new Error('SPREAD emptied: the graph shows an error');
+  await page.locator('.busgrid input[aria-label="name"]').click(); await is('10', 'left empty');
+  await spread.click(); await page.keyboard.type('25'); await is('25', 'clicked and typed over');
+  const speed = page.locator('.busgrid input[type=number][aria-label="SPEED"]');
+  await speed.click(); await page.keyboard.type('0.75');
+  if (await speed.inputValue() !== '0.75') throw new Error(`SPEED holds ${await speed.inputValue()}`);
+  await page.waitForTimeout(400);
+  if (await page.locator('.busmsg.bad').count()) throw new Error(`number fields: ${await page.locator('.busmsg.bad').first().innerText()}`);
+  for (const width of [1900, 1400, 1180, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await redrawn();
+    const over = await page.evaluate(() => [...document.querySelectorAll('.busgrid .busfield')].flatMap(f => {
+      const edge = f.getBoundingClientRect().right + 1;
+      return [...f.querySelectorAll('button, input, select')].filter(c => c.getBoundingClientRect().right > edge).map(c => `${f.querySelector('.k')?.textContent}: ${c.textContent || c.ariaLabel}`);
+    }));
+    if (over.length) throw new Error(`at ${width} px these run out of their field: ${over}`);
+    if (width === 1400 && process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'fx-number-fields.png'), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.evaluate(() => window.QLX.go('groups'));
+  await page.locator('dialog[open] button', { hasText: 'DISCARD' }).click({ timeout: 8000 });
+  await page.evaluate(() => window.QLX.go('bus'));
+  await page.waitForSelector('.busitem[data-effect="team-wave"]', { timeout: 8000 });
+}
+
 // EDIT · FX: build a two-colour punch, see it graphed, save it, and find it again after a reload.
 async function effectEditor(port) {
   const data = mkdtempSync(join(tmpdir(), 'qlx-smoke-'));
@@ -180,6 +217,7 @@ async function effectEditor(port) {
       if (drawn !== 2) throw new Error(`effect editor ${g}: ${drawn} tracks: ${await page.locator('#fxgraphbox').innerText()}`);
       await page.evaluate(() => document.querySelector('.bushead button.danger').click());
     }
+    await numberFields(page, redrawn);
     await waveforms(page, redrawn);
     if (errors.length) throw new Error(`effect editor: ${JSON.stringify(errors)}`);
     console.log('ok  effect editor');

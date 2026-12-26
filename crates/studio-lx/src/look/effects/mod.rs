@@ -18,6 +18,7 @@ pub mod colour_punch;
 pub mod fire;
 pub mod flicker;
 pub mod lightning;
+pub mod limits;
 pub mod tv;
 pub mod colour_wave;
 pub mod mix;
@@ -84,13 +85,13 @@ pub(crate) fn colours(s: &Value, min: usize) -> Result<Vec<Colour>, String> {
     }
     list.iter()
         .map(|c| {
-            let get = |k: &str, hi: f64| c.get(k).and_then(Value::as_f64).filter(|n| (0.0..=hi).contains(n));
-            let (Some(hue), Some(sat)) = (get("hue", 360.0), get("sat", 100.0)) else {
+            let get = |k: &str| c.get(k).and_then(Value::as_f64).filter(|n| limits::colour(k).ok(*n));
+            let (Some(hue), Some(sat)) = (get("hue"), get("sat")) else {
                 return Err("a colour needs hue 0..360 and sat 0..100".to_string());
             };
             let intensity = match c.get("intensity") {
                 None => None,
-                Some(_) => Some(get("intensity", 100.0).ok_or("colour intensity must be 0..100")?),
+                Some(_) => Some(get("intensity").ok_or("colour intensity must be 0..100")?),
             };
             Ok(Colour { hue, sat, intensity })
         })
@@ -142,20 +143,21 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
     };
     let punch = matches!(generator, Generator::ColourPunch(_));
 
-    let mut num = |k: &str, dflt: f64, lo: f64, hi: f64| match raw.get(k) {
+    let mut num = |k: &str, dflt: f64| match raw.get(k) {
         None => dflt,
-        Some(v) => v.as_f64().filter(|n| (lo..=hi).contains(n)).unwrap_or_else(|| {
-            bad(format!("{k} must be a number from {lo} to {hi}"));
+        Some(v) => v.as_f64().filter(|n| limits::common(k).ok(*n)).unwrap_or_else(|| {
+            let l = limits::common(k);
+            bad(format!("{k} must be a number from {} to {}", l.min, l.max.unwrap_or(f64::INFINITY)));
             dflt
         }),
     };
-    let spread = num("spread", if punch { 0.0 } else { 100.0 }, 0.0, 100.0);
-    let inn = num("in", 0.0, 0.0, 3600.0);
-    let out = num("out", if punch { 0.5 } else { 0.0 }, 0.0, 3600.0);
-    let level = num("level", 1.0, 0.0, 1.0);
-    let duration = raw.get("duration").map(|_| num("duration", 1.0, 0.001, 86_400.0));
-    let priority = num("priority", if punch { 100.0 } else { 0.0 }, -1000.0, 1000.0) as i64;
-    let seed = num("seed", 1.0, i32::MIN as f64, i32::MAX as f64) as i32;
+    let spread = num("spread", if punch { 0.0 } else { 100.0 });
+    let inn = num("in", 0.0);
+    let out = num("out", if punch { 0.5 } else { 0.0 });
+    let level = num("level", 1.0);
+    let duration = raw.get("duration").map(|_| num("duration", 1.0));
+    let priority = num("priority", if punch { 100.0 } else { 0.0 }) as i64;
+    let seed = num("seed", 1.0) as i32;
 
     let order = word(raw, "order", "forward").to_string();
     if !ORDERS.contains(&order.as_str()) {
@@ -205,7 +207,7 @@ pub fn compile(id: &str, raw: &Value, show: &Show, errors: &mut Vec<String>, war
         }
         let mut r = RateSpec { hz: None, bpm: None, period: Some(dflt) };
         if let Some(k) = given.first() {
-            match raw.get(*k).and_then(Value::as_f64).filter(|n| *n > 0.0) {
+            match raw.get(*k).and_then(Value::as_f64).filter(|n| limits::common(k).ok(*n)) {
                 Some(n) => {
                     r.period = None;
                     match *k {
@@ -541,11 +543,12 @@ fn compile_recipe_effect(id: &str, name: &str, raw: &Value, show: &Show, errors:
     Some(def)
 }
 
-/// A setting from 0 to `max`, or `dflt` when it is left out.
-pub(crate) fn num(s: &Value, key: &str, dflt: f64, max: f64) -> Result<f64, String> {
+/// A generator's setting within its limits, or `dflt` when it is left out.
+pub(crate) fn num(s: &Value, generator: &str, key: &str, dflt: f64) -> Result<f64, String> {
+    let l = limits::setting(generator, key);
     match s.get(key) {
         None => Ok(dflt),
-        Some(v) => v.as_f64().filter(|n| (0.0..=max).contains(n)).ok_or_else(|| format!("{key} must be a number from 0 to {max}")),
+        Some(v) => v.as_f64().filter(|n| l.ok(*n)).ok_or_else(|| format!("{key} must be a number from {} to {}", l.min, l.max.unwrap_or(f64::INFINITY))),
     }
 }
 

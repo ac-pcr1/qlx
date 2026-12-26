@@ -15,7 +15,7 @@ pub struct Flicker {
 
 impl Flicker {
     pub fn from_settings(s: &Value) -> Result<Self, String> {
-        Ok(Self { amount: num(s, "amount", 40.0, 100.0)? / 100.0, dips: num(s, "dips", 20.0, 100.0)? / 100.0 })
+        Ok(Self { amount: num(s, "flicker", "amount", 40.0)? / 100.0, dips: num(s, "flicker", "dips", 20.0)? / 100.0 })
     }
 
     pub fn at(&self, seed: i32, index: i32, cf: f64) -> (f64, Option<Colour>) {
