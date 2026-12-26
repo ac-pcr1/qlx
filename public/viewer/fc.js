@@ -88,10 +88,13 @@ export function fcAt(lit, px, py, pz, nx, ny, nz, each) {
   return e;
 }
 
-// Colour scale for the map and the legend: fc -> [r, g, b] 0-255.
-export const STOPS = [[0, [10, 14, 40]], [10, [40, 60, 200]], [25, [0, 170, 220]], [50, [40, 200, 90]], [75, [230, 220, 40]], [100, [255, 150, 30]], [150, [240, 50, 40]], [200, [255, 255, 255]]];
-export function rampRGB(v) {
-  if (v <= STOPS[0][0]) return STOPS[0][1];
+// Colour scale for the map and the legend: a share of the top of the scale -> [r, g, b] 0-255. The top is a colour of
+// its own and not white, so a hot spot still reads as one.
+export const STOPS = [[0, [10, 14, 40]], [0.05, [40, 60, 200]], [0.125, [0, 170, 220]], [0.25, [40, 200, 90]], [0.375, [230, 220, 40]], [0.5, [255, 150, 30]], [0.75, [240, 50, 40]], [1, [255, 70, 210]]];
+export const TOPS = [50, 100, 200, 500, 1000, 2000];
+export function rampRGB(fc, top = 200) {
+  const v = fc / top;
+  if (!(v > 0)) return STOPS[0][1];
   for (let i = 1; i < STOPS.length; i++) {
     const [b, cb] = STOPS[i]; if (v > b) continue;
     const [a, ca] = STOPS[i - 1], t = (v - a) / (b - a);
@@ -99,3 +102,14 @@ export function rampRGB(v) {
   }
   return STOPS[STOPS.length - 1][1];
 }
+// AUTO: the first scale that holds all but the hottest 2% of the map.
+export function autoTop(values) {
+  const v = Float32Array.from(values).sort(), hot = v.length ? v[Math.floor((v.length - 1) * 0.98)] : 0;
+  return TOPS.find(t => t >= hot) || TOPS[TOPS.length - 1];
+}
+
+// Light for the picture, not a reading: many lights on one spot add up past what a screen can show and the set goes
+// white. e is the light on a spot in units of one fixture at full. Up to KEY it is drawn as it is; past it, it still
+// grows, but slowly, so a brighter look stays brighter and the set keeps its shape.
+export const KEY = 0.15;
+export const holdBack = e => (e > KEY ? Math.pow(KEY / e, 0.9) : 1);

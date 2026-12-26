@@ -15,6 +15,20 @@ fn num(v: &Value) -> Option<f64> {
     v.as_f64().filter(|n| n.is_finite())
 }
 
+/// What the 3D viewer keeps on `map` beside x and y: head height in ft, plan aim in degrees, and the point the
+/// fixture is aimed at (`[x %, y %, height ft]`, which wins over `aim`).
+pub const VIEW_KEYS: [&str; 3] = ["trim", "aim", "target"];
+
+/// Whether a `VIEW_KEYS` value is usable.
+pub fn view_ok(key: &str, v: &Value) -> bool {
+    match key {
+        "trim" => num(v).map_or(false, |n| n > 0.0 && n < 200.0),
+        "aim" => num(v).is_some(),
+        "target" => v.as_array().map_or(false, |a| a.len() == 3 && a.iter().all(|n| num(n).is_some())),
+        _ => false,
+    }
+}
+
 /// What is wrong with a place command (lowercase, as Node's `checkCommand`), or `None`.
 pub fn check_place(show: &Show, cmd: &Value) -> Option<String> {
     let Some(positions) = cmd.get("positions").and_then(|v| v.as_object()) else {
@@ -69,6 +83,12 @@ pub fn place_edit(doc: &Value, positions: &Map<String, Value>) -> Result<(Value,
         let mut m = Map::new();
         m.insert("x".into(), plan_value(x));
         m.insert("y".into(), plan_value(y));
+        // Moving a fixture on the plan keeps its height and aim.
+        for k in VIEW_KEYS {
+            if let Some(v) = fix_.get("map").and_then(|o| o.get(k)).filter(|v| !v.is_null()) {
+                m.insert(k.into(), v.clone());
+            }
+        }
         fix_.insert("map".into(), Value::Object(m));
         placed += 1;
     }
