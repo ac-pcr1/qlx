@@ -2,6 +2,20 @@
 
 ## 0.8.2 (2026-12-26)
 
+### 3D viewer
+- A viewer pack that holds none of a space's fixtures (another studio's, in `~/QLX/viewer`) no longer takes over and leaves the set dark: that space draws from the show's plan.
+- Hidden viewer controls (PACK/PLAIN, trim/aim) now stay hidden.
+
+### Demo shows
+- Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
+- Each starter show has 9 or more effects across its groups (colour waves and punches, chases, pulses, sparkle, fire, flicker, lightning, TV glow), with effect buttons on the kiosk pages of the corporate and TV shows.
+- The desktop app's first start offers them (or an empty show) instead of loading the sample show.
+
+### FX editor
+- Picking through templates, effects and effect types no longer asks to discard when nothing was changed. A template or new effect can still be saved as it is.
+- Back on a saved effect's own type, its settings come back instead of the defaults.
+- A real change asks once, and the item you clicked opens after DISCARD.
+
 ### Viewer
 - Lights can be picked again: a click dropped a footcandle pin whenever FC was on. Pins now drop only with the DROP PIN tool.
 - A saved trim or aim stays. It was in the show file, but the viewer was never told and drew the default again.

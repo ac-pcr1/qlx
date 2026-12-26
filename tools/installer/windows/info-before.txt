@@ -4,7 +4,7 @@ What gets installed
 - QLX.exe: the application window. It starts the engine here, or opens a QLX
   on the network (QLX.exe --server=10.0.0.140:8080, or Start Menu > QLX - Choose server)
 - qlx-engine.exe: the look server the window starts
-- sample-show.qlx.json: copied to your show folder the first time QLX starts
+- On the first start QLX offers demo shows, from a small kit to a TV station
 - Start Menu shortcuts (and optional Desktop shortcut)
 - Optional: QLX is added to the PATH so QLX.exe works from any command prompt
 
