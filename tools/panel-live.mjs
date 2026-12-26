@@ -419,6 +419,13 @@ test('channel picker: the command line picks for the open effect and leaves MANU
   await QLX.go('bus'); await sleep(300); await newEffect();
   must($('.fxpicked b').innerText === '1 CHANNEL', 'a new effect does not start on what is selected');
 }, { edit: bigRig });
+test('channel picker: a line typed on the bar and sent with Enter picks too', async T => {
+  await T.open('edit', 'bus');
+  await newEffect();
+  must(await until(() => QLX.check('CH 201').state === 'ok'), 'the line check is not ready');
+  fill($('#cmdline'), 'GROUP 7 + GROUP 8 + CH 301 THRU 304'); await key('Enter', $('#cmdline'));
+  must(await until(() => $('.fxmap')?.dataset.rows === '60'), `picked ${$('.fxpicked').innerText}, map ${$('.fxmap')?.dataset.rows}, result ${$('#cmdres').innerText}`);
+}, { edit: bigRig });
 test('effect editor: a number field never holds or sends one the engine refuses', async T => {
   await T.open('edit', 'bus');
   must(await until(() => $('.busitem[data-effect="back-pulse"]')), 'no effect list');

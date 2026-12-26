@@ -48,7 +48,7 @@
       node('g', { 'clip-path': `url(#fxclip-${kind})` },
         ...cells.map((fill, i) => node('rect', { x: (a + i * w).toFixed(2), y: 0, width: (w + 0.05).toFixed(2), height: 24, fill })),
         ...cells.slice(1).map((_, i) => node('path', { d: `M${(a + (i + 1) * w).toFixed(2)} 0v24`, class: 'cut' })),
-        node('rect', { x: 0, y: 0, width: 24, height: 24, class: 'lit' })),
+        node('rect', { x: 0, y: 0, width: 24, height: 24, class: 'lit', fill: '#5b6a78' })),
       node('path', { d: BODY[kind], class: 'body' }),
       node('path', { d: 'M3 21L21 3', class: 'cant' }));
   }

@@ -257,6 +257,7 @@ async function bigPicker(port) {
     await page.waitForSelector('#cmdline', { timeout: 15000 });
     await page.evaluate(async () => { await window.QLX.setMode('edit'); window.QLX.go('bus'); });
     await page.click('[data-action="new-effect"]');
+    await page.waitForSelector('#fxpicker', { timeout: 8000 }); // drawn on the next frame; the line is MANUAL's until then
     const type = async line => { await page.fill('#cmdline', line); await page.press('#cmdline', 'Enter'); await page.waitForTimeout(400); };
     await page.waitForFunction(() => window.QLX.check('CH 201').state === 'ok', null, { timeout: 8000 });
     await type('GROUP 7 + GROUP 8 + CH 301 THRU 304');
@@ -278,6 +279,23 @@ async function bigPicker(port) {
           for (const el of document.querySelectorAll('#fxpicker button')) { const b = el.getBoundingClientRect(); if (b.right > pick.right + 1 || b.left < pick.left - 1) out.push(`${el.textContent} runs out of the picker`); }
           const wave = r('svg.fxgraph .fxplot'), map = r('.fxmapplot');
           if (Math.abs(wave.left - map.left) > 4 || Math.abs(wave.right - map.right) > 4) out.push(`waveform ${wave.left}..${wave.right}, map ${map.left}..${map.right}`);
+          // Icons, headings and bars do not lie over each other (but on the plan, where the rig decides).
+          const seen = [...document.querySelectorAll(pick.width && document.querySelector('.fxplan') ? '#fxpicker > *' : '#fxpicker > *, #fxpicker .fxch, #fxpicker .fxhead')].map(el => [el, el.getBoundingClientRect()]).filter(([, b]) => b.width && b.height);
+          for (let i = 0; i < seen.length; i++) for (let j = i + 1; j < seen.length; j++) {
+            const [a, A] = seen[i], [b, B] = seen[j];
+            if (!a.contains(b) && Math.min(A.right, B.right) - Math.max(A.left, B.left) > 1 && Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 1) out.push(`${a.className} ${a.textContent.slice(0, 20)} lies over ${b.className} ${b.textContent.slice(0, 20)}`);
+          }
+          // Names are not cut to nothing, and the map shows its picture.
+          for (const b of document.querySelectorAll('#fxpicker .fxall b')) if (b.getBoundingClientRect().width < Math.min(40, b.scrollWidth)) out.push(`${b.textContent} has no room`);
+          for (const b of document.querySelectorAll('#fxpicker .fxch b')) if (b.scrollWidth > b.clientWidth + 1) out.push(`channel ${b.textContent} is cut`);
+          const c = document.querySelector('.fxmapplot canvas'), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          if (new Set(Array.from({ length: c.height }, (_, y) => px.slice(y * c.width * 4, y * c.width * 4 + 3).join())).size < 10) out.push('the map is one colour from top to bottom');
+          const lit = [...document.querySelectorAll('#fxpicker .fxch.on .lit')];
+          if (lit.length && new Set(lit.map(x => getComputedStyle(x).fill)).size < 2 && lit.length > 20) out.push(`picked icons do not show the effect: ${getComputedStyle(lit[0]).fill}`);
+          // Beside the waveform where there is room, under it where there is not.
+          const g = r('#fxgraphbox'), beside = g.left >= pick.right;
+          if (beside !== innerWidth >= 1500) out.push(`graph ${beside ? 'beside' : 'under'} the picker`);
+          if (document.documentElement.scrollWidth > innerWidth + 1) out.push('the page scrolls sideways');
           return out.slice(0, 3);
         });
         if (bad.length) throw new Error(`picker at ${width} px, ${layout}: ${bad}`);

@@ -1863,7 +1863,7 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .fxicon .yoke{fill:none;stroke:#9fb0c0;stroke-width:1.6}
 .fxicon .cut{stroke:#14181c;stroke-width:1}
 .fxicon .lit,.fxicon .cant{display:none}
-.fxch.on .lit{display:block;fill:#5b6a78}
+.fxch.on .lit{display:block}
 .fxch.on .body,.fxch.on .yoke{stroke:#fff}
 .fxch.no .cant,.fxch.skip .cant{display:block;stroke:#fff;stroke-width:2.4}
 .fxch.skip .cant{stroke:#e8b14a}
