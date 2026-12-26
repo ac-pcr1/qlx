@@ -166,12 +166,12 @@
   const abilities = ids => ABILITY.filter(([, p]) => ids.some(f => has(fixture(f), p))).map(([l]) => l).join(' ');
   // A heading's count, kept up to date by refresh().
   function count(ids, want) {
-    const el = h('span', { class: 'n' }), able = ids.filter(f => can(f, want)).length;
+    const el = h('span', { class: 'n' }), able = ids.filter(f => can(f, want));
     counts.push(now => {
-      const on = ids.filter(f => now.has(f)).length;
-      el.textContent = `${on}/${able}`;
+      const on = able.filter(f => now.has(f)).length;
+      el.textContent = `${on}/${able.length}`;
       el.closest('.fxhead')?.classList.toggle('some', on > 0);
-      el.closest('.fxhead')?.classList.toggle('all', on > 0 && on >= able);
+      el.closest('.fxhead')?.classList.toggle('all', on > 0 && on === able.length);
     });
     return el;
   }
@@ -184,6 +184,9 @@
   const row = (ids, want) => h('div', { class: 'fxtiles' }, ids.map(id => tile(id, want)));
   const cut = ids => (ids.length <= BLOCK_OVER ? [ids] : Array.from({ length: Math.ceil(ids.length / BLOCK) }, (_, i) => ids.slice(i * BLOCK, (i + 1) * BLOCK)));
 
+  // Types or groups with nothing in them that can do the effect: named with the reason, not offered.
+  const cannotList = (list, want) => (list.length ? [h('div', { class: 'fxcannot' }, h('span', { class: 'k' }, `CAN'T DO THIS EFFECT · ${cannot(want)}`),
+    list.map(({ name, ids }) => h('span', { class: 'fxhead' }, icon(fixture(ids[0])), h('b', {}, `${ids.length} × ${up(name)}`), h('span', { class: 'can' }, abilities(ids)))))] : []);
   // One run of icons under a heading of its own, cut into blocks when it is long.
   function block(key, name, ids, group, many, want) {
     return cut(ids).map((part, i, all) => {
@@ -209,24 +212,22 @@
           return block(`${T.key}|${s.key}`, s.name, ids, whole ? g : null, many, want);
         })));
     }
-    if (none.length) {
-      out.push(h('div', { class: 'fxcannot' }, h('span', { class: 'k' }, `CAN'T DO THIS EFFECT · ${cannot(want)}`),
-        none.map(T => h('span', { class: 'fxhead' }, icon(fixture(T.ids[0])), h('b', {}, `${T.ids.length} × ${up(T.name)}`), h('span', { class: 'can' }, abilities(T.ids))))));
-    }
-    return out;
+    return [...out, ...cannotList(none, want)];
   }
   function byGroup(S, want) {
     const here = new Set(S.fixtures), number = G => (Number.isFinite(G.number) ? G.number : Infinity);
-    const groups = Object.entries(Q.show.groups).map(([id, G]) => ({ id, G, ids: members(id) })).filter(g => g.ids.length && g.ids.every(f => here.has(f)))
+    const all = Object.entries(Q.show.groups).map(([id, G]) => ({ id, G, name: G.name || id, ids: members(id) })).filter(g => g.ids.length && g.ids.every(f => here.has(f)))
       .sort((a, b) => number(a.G) - number(b.G) || String(a.G.name).localeCompare(String(b.G.name)));
-    const many = groups.reduce((n, g) => n + g.ids.length, 0) > FOLD_OVER, inOne = new Set(groups.flatMap(g => g.ids));
-    const rest = S.fixtures.filter(f => !inOne.has(f)).sort(rig().byChannel);
+    const works = ids => ids.some(f => can(f, want)), groups = all.filter(g => works(g.ids));
+    const many = groups.reduce((n, g) => n + g.ids.length, 0) > FOLD_OVER, inOne = new Set(all.flatMap(g => g.ids));
+    const loose = S.fixtures.filter(f => !inOne.has(f)).sort(rig().byChannel), rest = works(loose) ? loose : [];
     const seen = new Set();
     for (const f of [...groups.flatMap(g => g.ids), ...rest]) if (!seen.has(f)) { seen.add(f); order.push(f); }
     return [...groups.map(({ id, G, ids }) => {
       const [head, shut] = heading('type', `G:${id}`, ids, `${G.number != null ? `${G.number} ` : ''}${G.name || id}`, { group: id, foldable: true, defaultFold: many, more: [h('span', { class: 'can' }, abilities(ids))] }, want);
       return h('section', { class: 'fxtype', 'data-group': id }, head, shut ? null : row(ids, want));
-    }), ...(rest.length ? block('G:', 'Not in a group', rest, null, many, want) : [])];
+    }), ...(rest.length ? block('G:', 'Not in a group', rest, null, many, want) : []),
+      ...cannotList([...all.filter(g => !works(g.ids)), ...(loose.length && !rest.length ? [{ name: 'Not in a group', ids: loose }] : [])], want)];
   }
   function onPlan(S, want) {
     const placed = S.fixtures.filter(id => fixture(id).map);

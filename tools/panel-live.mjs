@@ -366,6 +366,7 @@ test('channel picker: a hundred channels, each in the map, one open as a wavefor
   // Groups go in by name, and come apart when one channel is taken out.
   await press($('[data-action="clear-picks"]')); await press($('#fxpicker [data-key="groups"]'));
   await press($('#fxpicker [data-all="G:sides"]')); await sleep(50);
+  must(!$('#fxpicker [data-group="backs"]') && $('.fxcannot').innerText.includes('BACKS'), 'a group that cannot do the effect is offered');
   must($('.fxpicked').innerText.includes('GROUP 8 SIDES'), `the readout says ${$('.fxpicked').innerText}`);
   if (!ch('255')) await press($('#fxpicker [data-fold="G:sides"]'));
   must(await until(() => badge('260') === '10'), 'group members are not numbered');

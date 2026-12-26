@@ -1846,7 +1846,7 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .fxall .fxicon{width:20px;height:20px;flex:none}
 .fxfold{min-width:36px}
 .fxtiles{display:flex;flex-wrap:wrap;gap:4px}
-.fxch{position:relative;display:grid;justify-items:center;align-content:center;gap:1px;width:44px;height:46px;padding:0;border:2px solid transparent;border-radius:6px;background:var(--p1);cursor:pointer;touch-action:manipulation}
+.fxch{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:44px;height:46px;padding:0;border:2px solid transparent;border-radius:6px;background:var(--p1);cursor:pointer;touch-action:manipulation}
 .fxch b{max-width:42px;overflow:hidden;color:var(--tx2);font:700 11px/12px var(--mono);white-space:nowrap}
 .fxch i{position:absolute;top:-4px;right:-4px;min-width:16px;padding:0 3px;border-radius:8px;background:var(--sel);color:#fff;font:700 9px/14px var(--mono);font-style:normal;text-align:center}
 .fxch i:empty{display:none}
@@ -1869,12 +1869,13 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 .fxch.skip .cant{stroke:#e8b14a}
 .fxcannot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding-top:8px;border-top:1px solid var(--ln);opacity:.75}
 .fxcannot .k{flex-basis:100%}
-.fxcannot .fxhead{align-items:center}
+.fxcannot .fxhead{align-items:center;gap:6px}
 .fxcannot .fxicon{width:18px;height:18px}
 .fxplan{position:relative;aspect-ratio:16/9;max-height:460px;border:1px solid var(--ln);border-radius:4px;background:var(--p1)}
 .fxplan .fxch{position:absolute;width:36px;height:38px;transform:translate(-50%,-50%)}
 .fxplan .fxicon{width:20px;height:20px}
 .fxplan .fxch.on{z-index:1}
+.fxplan .fxch i{top:-7px;right:-7px;min-width:14px;padding:0 2px;font-size:8px;line-height:12px}
 
 /* Nine generators: wrap onto more lines rather than under the next field. */
 .busfield:has(#fxgenerator){grid-column:1/-1}
