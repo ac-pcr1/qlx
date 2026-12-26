@@ -365,6 +365,67 @@ test('effect editor: a number field never holds or sends one the engine refuses'
   must(sent.length > 5 && limits.common.spread.max === 100, `${sent.length} drafts sent`);
   must(!$('.busmsg.bad'), `an error shows: ${$('.busmsg.bad')?.innerText}`);
 });
+test('effect editor: browsing templates, effects and types asks nothing', async T => {
+  await T.open('edit', 'bus'); must(await until(() => $$('[data-template]').length > 1), 'no templates');
+  const tpl = n => $$('[data-template]')[n], head = () => $('#bushead').innerText, saveOff = () => $('[data-action="save-effect"]').disabled;
+  const go = async (el, what) => { await press(el()); await sleep(250); must(!dialog(), `${what}: asked "${dialog()?.innerText}"`); };
+  await go(() => tpl(0), 'first template');
+  must(head().includes('UNSAVED') && !saveOff(), `a template copy cannot be saved: "${head()}"`);
+  await go(() => tpl(1), 'template after template');
+  await go(() => $('.busitem[data-effect="bg-wipe"]'), 'saved effect after a template');
+  await go(() => $('[data-action="new-effect"]'), 'new after a saved effect');
+  await go(() => button('PULSE', $('#fxgenerator')), 'another type on a new effect');
+  await go(() => button('CHASE', $('#fxgenerator')), 'a third type on a new effect');
+  must(!saveOff(), 'the new effect cannot be saved');
+  await go(() => tpl(2), 'template after changing type on a new effect');
+  await go(() => $('.busitem[data-effect="bg-wipe"]'), 'back to the saved effect');
+  fill($('.busgrid input[aria-label="name"]'), 'Changed'); fill($('.busgrid input[aria-label="name"]'), 'BG wipe');
+  const stored = (await T.doc()).effects['bg-wipe'].name; fill($('.busgrid input[aria-label="name"]'), stored);
+  await go(() => tpl(0), 'a name typed back to what it was');
+});
+test('effect editor: trying types on a saved effect and going back asks nothing', async T => {
+  await T.open('edit', 'bus'); must(await until(() => $$('[data-template]').length > 1), 'no templates');
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(250);
+  const stored = (await T.doc()).effects['bg-wipe'].generator, type = key => $(`#fxgenerator [data-key="${key}"]`);
+  await press(type(stored === 'fire' ? 'tv' : 'fire')); await sleep(150);
+  await press(type(stored)); await sleep(150);
+  must($('[data-action="save-effect"]').disabled, 'back on its own type, it still reads as changed');
+  await press($$('[data-template]')[0]); await sleep(200);
+  must(!dialog(), `asked "${dialog()?.innerText}"`);
+});
+test('effect editor: a real change still asks', async T => {
+  await T.open('edit', 'bus'); must(await until(() => $$('[data-template]').length > 1), 'no templates');
+  await press($$('[data-template]')[0]); await sleep(250);
+  fill($('.busgrid input[aria-label="name"]'), 'Mine'); await press($$('[data-template]')[1]); await sleep(150);
+  must(document.querySelectorAll('dialog[open]').length === 1, `a renamed template copy: ${document.querySelectorAll('dialog[open]').length} questions, want one`); await answer('DISCARD'); await sleep(300);
+  must(!$('#bushead').innerText.includes('MINE'), 'DISCARD did not go on to the template picked');
+  await press($('.busitem[data-effect="bg-wipe"]')); await sleep(250);
+  await press(button('PULSE', $('#fxgenerator')) || button('CHASE', $('#fxgenerator'))); await sleep(150);
+  await press($$('[data-template]')[0]); await sleep(150);
+  must(dialog(), 'a type change to a saved effect was dropped without a question'); await answer('KEEP'); await sleep(200);
+});
+test('setup pages: looking around asks nothing', async T => {
+  await T.open('setup', 'show');
+  const seen = [];
+  for (const id of ['show', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']) {
+    await QLX.go(id); await sleep(900);
+    must(!dialog(), `arriving on ${id}: "${dialog()?.innerText}"`);
+    must(!QLX.unsaved().length, `${id} reads as changed before anything is touched: ${QLX.unsaved().map(g => g.label)}`);
+    const fields = [...$('#page').querySelectorAll('input, select, textarea')].filter(f => !f.disabled && f.type !== 'hidden' && f.type !== 'file');
+    for (const f of fields.slice(0, 12)) { if (!f.isConnected) continue; f.focus(); f.blur?.(); document._active?.blur(); await sleep(20); must(!dialog(), `${id}: clicking off an untouched field asked "${dialog()?.innerText}"`); }
+    seen.push(`${id}:${fields.length}`);
+  }
+  if (process.env.VERBOSE) console.log(seen.join(' '));
+});
+test('recordings: a tick put back asks nothing', async T => {
+  await T.open('edit', 'recordings');
+  await press($('[data-recording="r1"]')); await sleep(150);
+  const loop = () => $('#recpage input[aria-label="loop"]');
+  await press(loop()); await press(loop()); await sleep(100);
+  must($('[data-action="save-recording"]').disabled, 'SAVE is on with nothing changed');
+  await press($('[data-recording="r2"]')); await sleep(200);
+  must(!dialog(), `asked "${dialog()?.innerText}"`);
+}, { edit: d => { d.recordings = { r1: { name: 'Clip', space: 'interview', number: 1 }, r2: { name: 'Two', space: 'interview', number: 2 } }; } });
 for (const [page, pickIt] of [['bus', '.busitem[data-effect="bg-wipe"]'], ['recordings', '[data-recording="r1"]']]) test(`${page} editor: typing goes on through another station's edit`, async T => {
   await T.open('edit', page);
   await press($(pickIt)); await sleep(200);

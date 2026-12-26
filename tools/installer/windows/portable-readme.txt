@@ -4,7 +4,7 @@ RUN
 1. Copy the QLX folder to a LOCAL disk (D:\QLX or C:\Users\<you>\QLX). Do not run it from a network share or \\host\C$ path.
 2. If the zip came from a download or a share: in PowerShell, in the QLX folder:
      Get-ChildItem -Recurse | Unblock-File
-3. Start QLX.exe. First start copies sample-show.qlx.json to data\show.qlx.json and starts qlx-engine.exe on port 8080.
+3. Start QLX.exe. First start offers demo shows; the show is data\show.qlx.json and qlx-engine.exe runs on port 8080.
 
 DATA
 qlx-data.txt (one line) names the data folder. Default: .\data (beside QLX.exe).

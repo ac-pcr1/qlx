@@ -64,7 +64,7 @@ docker run --rm -p 8080:8080 -v qlx-data:/data qlx
 ```
 
 Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. Extra flags go in `LX_ARGS`.
-`-e QLX_DEMO=1` is the public demo: a throwaway show, no inputs; output shows as on and is seen in DIAGNOSTICS > sACN only (nothing is sent on a network); `/data` and the flags are ignored. The demo asks for no PIN: SETTINGS is open to visitors, and a reset puts everything back.
+A first start with no `--show` offers five demo shows, small kit to TV station (`examples/`). `-e QLX_DEMO=1` is the public demo: a throwaway show, no inputs; output shows as on and is seen in DIAGNOSTICS > sACN only (nothing is sent on a network); `/data` and the flags are ignored. The demo asks for no PIN: SETTINGS is open to visitors, and a reset puts everything back.
 
 ## Install
 
@@ -85,7 +85,7 @@ Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. 
 | `desktop/` | Tauri app, own cargo workspace |
 | `deploy/` | A/B service files and runbook |
 | `tools/` | Installers, WASM build, parser data generator, parity helpers |
-| `examples/`, `test/fixtures/` | Demo data, fictional test show |
+| `examples/`, `test/fixtures/` | Demo shows (built into the program; made-up rigs only), fictional test show |
 | `docs/` | This documentation |
 
 Show data, station configs, PINs, tokens and installer binaries are not in the repo (`.gitignore`).
@@ -105,7 +105,7 @@ Show data, station configs, PINs, tokens and installer binaries are not in the r
 
 ## Status
 
-Checked against the code on 2026-12-24. Version 0.8.1.
+Checked against the code on 2026-12-24. Version 0.8.2.
 
 **Working (tested in CI or against `qlx-dev` on the same show):** HTTPS (local CA on 8443, `/qlx-ca.crt`, `/sw.js`), TSL tally out, the hosted S3 store (`QLX_STORE`), parser and command bar (`/api/cmd`, `/api/parse|print|help`), look engine, layers, show edits with undo, kiosks, talent, sACN and Art-Net output (Art-Net against a loopback receiver), RossTalk / closures / OSC, A/B pair sync and handover, TEST FAILOVER and SIMULATE FAILOVER, importers (Eos ASCII and CSV, MA2/MA3 XML, GDTF, MVR), Stream Deck and Companion export, show open / save / history, Windows installer and CI.
 

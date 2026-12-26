@@ -1,7 +1,7 @@
 # QLX Windows installer
 
 Inno Setup 6 installer for the desktop app: `QLX.exe` (Tauri shell), `qlx-engine.exe` (the `studio-lx` binary) and
-`sample-show.qlx.json` (copied to the app data folder on the first start). Per-user by default
+`sample-show.qlx.json` (a small sample, not loaded by itself: the first start offers the built-in demo shows). Per-user by default
 (`%LOCALAPPDATA%\Programs\QLX`, no admin); the install dialog can switch to all users.
 
 All users: choose it in the first dialog (admin). Installs to Program Files; task "Keep the show and settings in

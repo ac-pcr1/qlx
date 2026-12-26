@@ -1,0 +1,351 @@
+{
+  "_about": "Demo show: small remote. Made-up rig: one space, one universe, 9 fixtures (LED panels, fresnels, RGBW tubes, one dimmer).",
+  "qlx": 1,
+  "name": "Demo: small remote",
+  "output": {"rateHz": 40, "sourceName": "QLX remote demo", "priority": 100},
+  "homePalette": "home",
+  "spaces": {
+    "remote": {
+      "name": "Remote",
+      "universes": {"1": {"priority": 100}},
+      "fade": {"intensity": 2, "color": 2, "other": 0, "delay": 0},
+      "safe": {"talent": {"intensity": 100, "cct": 5600}}
+    }
+  },
+  "profiles": {
+    "led-panel": {
+      "name": "LED panel, bicolour (16-bit dim, CCT)",
+      "modes": {
+        "3ch": {
+          "footprint": 3,
+          "slots": [{"param": "intensity", "ch": 1, "bits": 16}, {"param": "cct", "ch": 3, "min": 2700, "max": 6500}]
+        }
+      }
+    },
+    "led-fresnel": {
+      "name": "LED fresnel, bicolour (warm, cool emitters)",
+      "modes": {
+        "2ch": {
+          "footprint": 2,
+          "bicolour": {"warm": 3200, "cool": 5600},
+          "slots": [{"param": "warm", "ch": 1}, {"param": "cool", "ch": 2}]
+        }
+      }
+    },
+    "rgbw-tube": {
+      "name": "RGBW tube (dim, R, G, B, W)",
+      "modes": {
+        "5ch": {
+          "footprint": 5,
+          "slots": [
+            {"param": "intensity", "ch": 1},
+            {"param": "red", "ch": 2},
+            {"param": "green", "ch": 3},
+            {"param": "blue", "ch": 4},
+            {"param": "white", "ch": 5}
+          ]
+        }
+      }
+    },
+    "dimmer": {"name": "Dimmer", "modes": {"1ch": {"footprint": 1, "slots": [{"param": "intensity", "ch": 1}]}}}
+  },
+  "fixtures": {
+    "key": {
+      "label": "Key",
+      "profile": "led-panel",
+      "mode": "3ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 1,
+      "map": {"x": 30, "y": 70}
+    },
+    "fill": {
+      "label": "Fill",
+      "profile": "led-panel",
+      "mode": "3ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 4,
+      "map": {"x": 70, "y": 70}
+    },
+    "back-l": {
+      "label": "Back L",
+      "profile": "led-fresnel",
+      "mode": "2ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 7,
+      "map": {"x": 35, "y": 30}
+    },
+    "back-r": {
+      "label": "Back R",
+      "profile": "led-fresnel",
+      "mode": "2ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 9,
+      "map": {"x": 65, "y": 30}
+    },
+    "tube-1": {
+      "label": "Tube 1",
+      "profile": "rgbw-tube",
+      "mode": "5ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 21,
+      "map": {"x": 15, "y": 10}
+    },
+    "tube-2": {
+      "label": "Tube 2",
+      "profile": "rgbw-tube",
+      "mode": "5ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 26,
+      "map": {"x": 38, "y": 10}
+    },
+    "tube-3": {
+      "label": "Tube 3",
+      "profile": "rgbw-tube",
+      "mode": "5ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 31,
+      "map": {"x": 62, "y": 10}
+    },
+    "tube-4": {
+      "label": "Tube 4",
+      "profile": "rgbw-tube",
+      "mode": "5ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 36,
+      "map": {"x": 85, "y": 10}
+    },
+    "lamp": {
+      "label": "Practical",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "remote",
+      "universe": 1,
+      "address": 50,
+      "map": {"x": 85, "y": 45}
+    }
+  },
+  "groups": {
+    "front": {"name": "Front", "number": 1, "members": ["key", "fill"]},
+    "backs": {"name": "Backs", "number": 2, "members": ["back-l", "back-r"]},
+    "tubes": {"name": "Tubes", "number": 3, "members": ["tube-1", "tube-2", "tube-3", "tube-4"]},
+    "talent": {"name": "Talent", "number": 4, "members": ["front", "backs"]}
+  },
+  "presets": {
+    "home": {"name": "Home 5600 K", "profiles": {"led-panel": {"cct": 5600}, "led-fresnel": {"cct": 5600}}},
+    "day": {"name": "Day", "palette": "color", "number": 1, "values": {"talent": {"cct": 5600}}},
+    "tungsten": {"name": "Tungsten", "palette": "color", "number": 2, "values": {"talent": {"cct": 3200}}},
+    "brand": {"name": "Brand", "palette": "color", "number": 3, "values": {"tubes": {"hue": 210, "sat": 90}}},
+    "red": {"name": "Red", "palette": "color", "number": 4, "values": {"tubes": {"hue": 0, "sat": 100}}},
+    "amber": {"name": "Amber", "palette": "color", "number": 5, "values": {"tubes": {"hue": 35, "sat": 95}}}
+  },
+  "looks": {
+    "standup": {
+      "name": "Stand-up",
+      "space": "remote",
+      "tags": ["live shot"],
+      "set": {
+        "key": {"intensity": 80, "cct": {"preset": "day"}},
+        "fill": {"intensity": 35, "cct": {"preset": "day"}},
+        "backs": {"intensity": 60, "cct": 5600},
+        "tubes": {"intensity": 40, "hue": {"preset": "brand"}, "sat": {"preset": "brand"}}
+      }
+    },
+    "interview": {
+      "name": "Interview",
+      "space": "remote",
+      "tags": ["2-shot"],
+      "set": {
+        "front": {"intensity": 70, "cct": 4300},
+        "backs": {"intensity": 55, "cct": 4300},
+        "tubes": {"intensity": 30, "hue": {"preset": "amber"}, "sat": {"preset": "amber"}},
+        "lamp": {"intensity": 60}
+      }
+    },
+    "night": {
+      "name": "Night",
+      "space": "remote",
+      "tags": ["night"],
+      "timing": {"intensity": {"up": 2, "down": 4}, "color": 4},
+      "set": {
+        "key": {"intensity": 65, "cct": {"preset": "tungsten"}},
+        "fill": {"intensity": 20, "cct": {"preset": "tungsten"}},
+        "backs": {"intensity": 70, "cct": 5600},
+        "tubes": {"intensity": 50, "hue": {"preset": "brand"}, "sat": {"preset": "brand"}},
+        "lamp": {"intensity": 80}
+      }
+    },
+    "hold": {
+      "name": "Hold",
+      "space": "remote",
+      "tags": ["standby"],
+      "set": {
+        "front": {"intensity": 25, "cct": 5600},
+        "tubes": {"intensity": 15, "hue": {"preset": "brand"}, "sat": {"preset": "brand"}}
+      }
+    }
+  },
+  "overlays": {
+    "tubes-red": {
+      "name": "Tubes red",
+      "space": "remote",
+      "priority": 1,
+      "in": 0.5,
+      "out": 1,
+      "exclusive": "tube-colour",
+      "set": {"tubes": {"preset": "red"}}
+    },
+    "tubes-amber": {
+      "name": "Tubes amber",
+      "space": "remote",
+      "priority": 1,
+      "in": 0.5,
+      "out": 1,
+      "exclusive": "tube-colour",
+      "set": {"tubes": {"preset": "amber"}}
+    },
+    "breaking": {
+      "name": "Breaking hit",
+      "space": "remote",
+      "priority": 5,
+      "merge": "htp",
+      "in": 0,
+      "out": 1.5,
+      "hit": {"hold": 2, "retrigger": "restart"},
+      "set": {"tubes": {"intensity": 100}}
+    }
+  },
+  "triggers": {
+    "gpi": {
+      "1": {"op": "fire", "space": "remote", "look": "standup"},
+      "2": {"op": "fire", "space": "remote", "look": "interview"},
+      "3": {"op": "fire", "space": "remote", "look": "night"},
+      "4": {"op": "fire", "space": "remote", "look": "hold"},
+      "5": {"op": "overlay", "space": "remote", "overlay": "breaking", "on": true},
+      "6": {"op": "fx", "space": "remote", "fx": "tube-chase", "on": true},
+      "7": {"op": "fx", "space": "remote", "fx": "all", "on": false},
+      "8": {"op": "release", "space": "remote"},
+      "9": {"op": "panic", "space": "remote"}
+    }
+  },
+  "effects": {
+    "tube-wave": {
+      "name": "Tube wave",
+      "space": "remote",
+      "generator": "pulse",
+      "targets": ["tubes"],
+      "exclusive": "tube-fx",
+      "period": 3,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 25}
+    },
+    "tube-chase": {
+      "name": "Tube chase",
+      "space": "remote",
+      "generator": "chase",
+      "targets": ["tubes"],
+      "exclusive": "tube-fx",
+      "priority": 5,
+      "bpm": 120,
+      "spread": 50,
+      "duration": 8,
+      "out": 1,
+      "stopOnTake": true,
+      "settings": {"steps": [{"intensity": 100, "hue": 0, "sat": 100}, {"intensity": 100, "hue": 220, "sat": 100}], "fade": 20}
+    },
+    "tube-rainbow": {
+      "name": "Tube rainbow",
+      "space": "remote",
+      "generator": "colour_wave",
+      "targets": ["tubes"],
+      "period": 8,
+      "spread": 100,
+      "exclusive": "tube-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 360, "sat": 100}],
+        "blend": "wheel",
+        "shape": "linear",
+        "direction": "forward"
+      }
+    },
+    "tube-punch": {
+      "name": "Tube punch",
+      "space": "remote",
+      "generator": "colour_punch",
+      "targets": ["tubes"],
+      "priority": 10,
+      "settings": {
+        "colours": [{"hue": 35, "sat": 100}, {"hue": 220, "sat": 90}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 0.6,
+        "gap": 0.15
+      }
+    },
+    "tube-sparkle": {
+      "name": "Tube sparkle",
+      "space": "remote",
+      "generator": "random",
+      "targets": ["tubes"],
+      "rate": 8,
+      "seed": 11,
+      "exclusive": "tube-fx",
+      "in": 0.5,
+      "out": 0.5,
+      "settings": {"param": "intensity", "low": 25, "high": 100, "smooth": 40}
+    },
+    "tube-candle": {
+      "name": "Tube candle",
+      "space": "remote",
+      "generator": "fire",
+      "targets": ["tubes"],
+      "period": 1,
+      "exclusive": "tube-fx",
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 55, "shift": 12}
+    },
+    "tube-tv": {
+      "name": "TV glow",
+      "space": "remote",
+      "generator": "tv",
+      "targets": ["tubes"],
+      "exclusive": "tube-fx",
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 50, "scene": 2.5, "colour": 35}
+    },
+    "back-pulse": {
+      "name": "Back pulse",
+      "space": "remote",
+      "generator": "pulse",
+      "targets": ["backs"],
+      "period": 3,
+      "spread": 0,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "storm": {
+      "name": "Storm",
+      "space": "remote",
+      "generator": "lightning",
+      "targets": ["backs", "tubes"],
+      "period": 6,
+      "settings": {"flashes": 3, "decay": 0.12, "peak": 100}
+    }
+  },
+  "showKind": "remote"
+}

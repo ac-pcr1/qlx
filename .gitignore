@@ -13,6 +13,7 @@ stations/
 show.history/
 *.qlx.json
 !test/fixtures/*.qlx.json
+!examples/*.qlx.json
 locations.json
 .locations/
 config/oauth-clients.json
