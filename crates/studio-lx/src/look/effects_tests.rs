@@ -320,7 +320,7 @@ fn preview_matches_the_engine() {
     let l = load_with(json!({ "team-punch": team_punch(), "team-wave": team_wave() }));
     for id in ["team-punch", "team-wave"] {
         let def = &l.show.effects[id];
-        let p = preview(&l.show, def);
+        let p = preview(&l.show, def, Some(0.0));
         let start = 1_000_000.0;
         let hz = rate_hz(def, None);
         let inst = BusInst { id: "1".into(), recipe: id.into(), at: start, p0: 0.0, rel: None, let_go: None,
@@ -343,13 +343,13 @@ fn preview_window_and_tracks() {
     bare["targets"] = json!([]);
     bare["settings"]["hits"] = json!(0);
     let l = load_with(json!({ "team-punch": team_punch(), "wide": wide, "bare": bare }));
-    let p = preview(&l.show, &l.show.effects["team-punch"]);
+    let p = preview(&l.show, &l.show.effects["team-punch"], Some(0.0));
     near(p.window, 3.0, 1e-9);
     assert_eq!((p.tracks.len(), p.tracks[0].samples.len()), (1, 200));
-    let w = preview(&l.show, &l.show.effects["wide"]);
+    let w = preview(&l.show, &l.show.effects["wide"], Some(0.0));
     near(w.window, 6.0, 1e-9);
     assert_eq!(w.tracks.len(), 3, "only the three colour fixtures can show colour");
-    let b = preview(&l.show, &l.show.effects["bare"]);
+    let b = preview(&l.show, &l.show.effects["bare"], Some(0.0));
     near(b.window, 3.0, 1e-9);
     assert_eq!(b.tracks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
 }
@@ -363,7 +363,7 @@ fn pulse_chase_and_random_preview_one_cycle() {
     ] {
         let l = load_with(json!({ "x": { "space": "interview", "generator": generator, "period": 2, "in": 5, "targets": ["back-l", "back-r"], "settings": settings } }));
         assert!(l.errors.is_empty(), "{:?}", l.errors);
-        let p = preview(&l.show, &l.show.effects["x"]);
+        let p = preview(&l.show, &l.show.effects["x"], Some(0.0));
         near(p.window, if generator == "random" { 16.0 } else { 2.0 }, 1e-9);
         assert_eq!(p.tracks.len(), 2, "{generator}");
         let moves = p.tracks[0].samples.iter().any(|s| (s[0] - p.tracks[0].samples[0][0]).abs() > 1.0);
@@ -482,13 +482,13 @@ fn lightning_lifts_a_dark_look_and_every_texture_previews() {
     assert!(top > 35.0 && top <= 90.0, "{top}");
     for (name, window) in [("fire", 6.0), ("flicker", 4.5), ("lightning", 6.0), ("tv", 15.0)] {
         let l = load_with(json!({ "x": { "space": "interview", "generator": name, "targets": ["back-l", "back-r"] } }));
-        let p = preview(&l.show, &l.show.effects["x"]);
+        let p = preview(&l.show, &l.show.effects["x"], Some(0.0));
         near(p.window, window, 1e-9);
         assert_eq!(p.tracks.len(), 2, "{name}");
         assert!(p.tracks[0].samples.iter().any(|s| (s[0] - p.tracks[0].samples[0][0]).abs() > 1.0), "{name} graph is flat");
         // No targets yet: example places, so the pattern can be seen while setting up.
         let l = load_with(json!({ "x": { "space": "interview", "generator": name } }));
-        assert_eq!(preview(&l.show, &l.show.effects["x"]).tracks.len(), 4, "{name}");
+        assert_eq!(preview(&l.show, &l.show.effects["x"], Some(0.0)).tracks.len(), 4, "{name}");
     }
 }
 
@@ -676,7 +676,7 @@ fn wave_and_punch_take_their_colours_from_a_saved_palette() {
         assert!((10.0..60.0).contains(&st["bg-2"]["hue"]) && st["bg-2"]["sat"] > 20.0, "{:?}", st["bg-2"]);
         // A fixture the palette leaves out takes its first colour.
         near(st["bg-3"]["hue"], 120.0, 0.001);
-        assert!(preview(&l.show, &l.show.effects["x"]).tracks.iter().any(|t| (t.samples[5][1] - 120.0).abs() < 0.001));
+        assert!(preview(&l.show, &l.show.effects["x"], Some(0.0)).tracks.iter().any(|t| (t.samples[5][1] - 120.0).abs() < 0.001));
     }
     assert!(with_palette(json!({ "x": effect("colour_wave", "nope") })).errors.iter().any(|e| e.contains("nope")));
 }
@@ -713,4 +713,202 @@ fn safe_stops_effects_so_nothing_flashes() {
     assert_eq!(samples(&e), 1, "nothing flashes under SAFE");
     assert!(e.exec(&json!({ "op": "panic", "space": "interview", "on": false })).ok);
     assert!(samples(&e) > 1, "the effect is back");
+}
+
+// ---- the graph's waveform lanes ----
+
+fn drawn(effect: Value) -> super::effects::preview::Preview {
+    let show = load_with(json!({})).show;
+    super::effects::preview::preview_of(&effect, &show, None).unwrap()
+}
+
+fn wave_of(n: usize, shape: &str) -> ColourWave {
+    let colours: Vec<Value> = (0..n).map(|i| json!({ "hue": i * 90, "sat": 100 })).collect();
+    ColourWave::from_settings(&json!({ "colours": colours, "shape": shape })).unwrap()
+}
+
+#[test]
+fn a_two_colour_wave_is_the_intensity_waveform_between_its_colours() {
+    use super::fx::shape_at;
+    for (colour, intensity) in [("smooth", "sine"), ("linear", "triangle"), ("ramp", "ramp"), ("saw", "saw")] {
+        let w = wave_of(2, colour);
+        for i in 0..100 {
+            let ph = i as f64 / 100.0;
+            near(w.place(ph), shape_at(intensity, ph), 1e-9);
+        }
+    }
+    // SQUARE is the same wave, starting on the first colour.
+    for ph in [0.1, 0.4, 0.6, 0.9] {
+        near(wave_of(2, "step").place(ph), 1.0 - shape_at("square", ph), 1e-9);
+    }
+}
+
+#[test]
+fn ramp_and_saw_run_first_to_last_and_jump_back() {
+    let (ramp, saw) = (wave_of(3, "ramp"), wave_of(3, "saw"));
+    for (cf, place, hue) in [(0.0, 0.0, 0.0), (0.5, 1.0, 90.0), (0.999_999, 2.0, 180.0), (1.0, 0.0, 0.0)] {
+        near(ramp.place(cf), place, 0.001);
+        near(ramp.at(cf).hue, hue, 0.01);
+    }
+    near(saw.at(0.0).hue, 180.0, 0.01);
+    near(saw.at(0.999_999).hue, 0.0, 0.01);
+    near(saw.at(-0.25).hue, ramp.at(0.25).hue, 0.01);
+}
+
+#[test]
+fn a_colour_wave_draws_its_waveform_and_its_level_only_when_that_moves() {
+    let wave = |colours: Value, shape: &str| drawn(json!({ "space": "interview", "generator": "colour_wave", "targets": ["bg-1", "bg-2"], "settings": { "colours": colours, "shape": shape } }));
+    let two = wave(json!([{ "hue": 0, "sat": 100 }, { "hue": 240, "sat": 100 }]), "smooth");
+    let lanes = &two.tracks[0].lanes;
+    assert_eq!(lanes.iter().map(|l| l.param.as_str()).collect::<Vec<_>>(), ["colour"]);
+    assert_eq!(lanes[0].stops.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["1", "2"]);
+    let v: Vec<f64> = lanes[0].values.iter().map(|v| v.unwrap()).collect();
+    near(v[0], 0.0, 1e-9);
+    near(v[100], 1.0, 1e-9);
+    // The height and the colour put out are one calculation: on a colour's line, the output is that colour.
+    near(two.tracks[0].samples[100][1], 240.0, 0.01);
+    assert!(!two.example);
+    let round = wave(json!([{ "hue": 0, "sat": 100 }, { "hue": 120, "sat": 100 }, { "hue": 240, "sat": 100, "intensity": 20 }]), "linear");
+    let lanes = &round.tracks[0].lanes;
+    assert_eq!(lanes.iter().map(|l| l.param.as_str()).collect::<Vec<_>>(), ["colour", "intensity"]);
+    assert_eq!(lanes[0].stops.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "1"]);
+    assert!(lanes[0].round);
+}
+
+#[test]
+fn a_wave_on_hue_or_white_temperature_draws_that_channel() {
+    for (param, low, high) in [("hue", 0.0, 90.0), ("sat", 20.0, 80.0), ("cct", 3200.0, 5600.0)] {
+        // A pulse with no targets is drawn on example fixtures.
+        let p = drawn(json!({ "space": "interview", "generator": "pulse", "period": 2, "settings": { "param": param, "shape": "ramp", "low": low, "high": high } }));
+        assert!(p.example);
+        assert_eq!(p.tracks.len(), 4);
+        let lane = &p.tracks[0].lanes[0];
+        assert_eq!((p.tracks[0].lanes.len(), lane.param.as_str()), (1, param));
+        near(lane.values[0].unwrap(), low, 0.01);
+        assert!(lane.values[199].unwrap() > low + (high - low) * 0.95, "{param}");
+        assert!(p.tracks[0].samples.windows(2).any(|w| w[0][1..] != w[1][1..]), "{param}: the light shows no colour change");
+    }
+}
+
+#[test]
+fn a_chase_draws_its_steps_and_its_level() {
+    let steps = json!([{ "intensity": 100, "hue": 0, "sat": 100 }, { "intensity": 100, "hue": 220, "sat": 85 }, { "intensity": 20, "weight": 0.5 }]);
+    for targets in [json!(["bg-1"]), json!([])] {
+        let p = drawn(json!({ "space": "interview", "generator": "chase", "targets": targets, "period": 1.25, "settings": { "steps": steps, "fade": 20 } }));
+        let lanes = &p.tracks[0].lanes;
+        assert_eq!(lanes.iter().map(|l| l.param.as_str()).collect::<Vec<_>>(), ["colour", "intensity"]);
+        assert_eq!(lanes[0].stops.len(), 3);
+        near(lanes[0].stops[1].colour.unwrap()[0], 220.0, 0.01);
+        assert!(lanes[0].values.iter().all(|v| v.is_some()), "once it repeats, each step comes from the last");
+        near(lanes[0].values[0].unwrap(), 2.0, 1e-9);
+        near(lanes[0].values[60].unwrap(), 0.0, 1e-9);
+        near(lanes[0].values[140].unwrap(), 1.0, 1e-9);
+        assert_eq!(p.repeats, Some(1));
+    }
+    let l = load_with(json!({ "c": { "space": "interview", "generator": "chase", "targets": ["bg-1"], "settings": { "steps": steps, "fade": 20 } } }));
+    assert!(preview(&l.show, &l.show.effects["c"], Some(0.0)).tracks[0].lanes[0].values[0].is_none(), "its first step comes up from the look");
+    let level = drawn(json!({ "space": "interview", "generator": "chase", "settings": { "steps": [{ "intensity": 100, "hue": 220, "sat": 85 }, { "intensity": 20, "hue": 220, "sat": 85 }] } }));
+    assert_eq!(level.tracks[0].lanes.iter().map(|l| l.param.as_str()).collect::<Vec<_>>(), ["intensity"]);
+    // A palette step shows the palette's colour on the examples too.
+    let palette = drawn(json!({ "space": "interview", "generator": "chase", "settings": { "steps": [{ "preset": "bg-blue", "intensity": 100 }, { "hue": 0, "sat": 100 }] } }));
+    assert!(palette.tracks[0].samples[80][2] > 20.0, "{:?}", palette.tracks[0].samples[80]);
+}
+
+#[test]
+fn every_template_draws_with_no_targets() {
+    let show = load_with(json!({})).show;
+    for (id, t) in super::demos::fx_templates().as_object().unwrap() {
+        let mut e = t.clone();
+        e["space"] = json!("interview");
+        let p = super::effects::preview::preview_of(&e, &show, None).unwrap_or_else(|m| panic!("{id}: {m}"));
+        assert!(p.example && p.tracks.len() == 4, "{id}");
+        assert!(p.tracks.iter().all(|t| !t.lanes.is_empty() && t.lanes.iter().all(|l| l.values.len() == t.samples.len() && l.hi > l.lo)), "{id}");
+    }
+}
+
+#[test]
+fn punch_hits_carry_the_number_of_their_colour() {
+    let p = drawn(json!({ "space": "interview", "generator": "colour_punch", "targets": ["bg-1"], "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 240, "sat": 100 }], "hits": 3 } }));
+    let hits: Vec<&str> = p.tracks[0].lanes[0].hits.iter().map(|h| h.1.as_str()).collect();
+    assert_eq!(hits, ["1", "2", "1"]);
+    let i = p.tracks[0].lanes[0].hits[1].0;
+    near(p.tracks[0].samples[i][1], 240.0, 0.01);
+}
+
+/// What a running effect reports is where its graph has to stand: every generator's drawing, taken at the reported
+/// cycle, is what the engine puts out then, in the first pass and long after.
+#[test]
+fn the_graph_at_the_reported_cycle_is_the_live_output() {
+    let hue = |h: i32| json!({ "hue": h, "sat": 100 });
+    let mut effects = json!({
+        "w": { "generator": "colour_wave", "period": 3, "settings": { "colours": [hue(0), hue(120), hue(240)], "shape": "ramp" } },
+        "p": { "generator": "colour_punch", "settings": { "colours": [hue(0), hue(240)], "hits": 0 } },
+        "h": { "generator": "pulse", "period": 3, "settings": { "param": "hue", "shape": "triangle", "low": 10, "high": 200 } },
+        "c": { "generator": "chase", "period": 2, "settings": { "steps": [{ "intensity": 100, "hue": 0, "sat": 100 }, { "intensity": 40, "hue": 220, "sat": 85 }], "fade": 40 } },
+        "r": { "generator": "random", "period": 1, "settings": { "param": "hue", "low": 0, "high": 300, "smooth": 50 } },
+        "t": { "generator": "tv", "settings": { "colour": 80 } },
+    });
+    for e in effects.as_object_mut().unwrap().values_mut() {
+        e["space"] = json!("interview");
+        e["targets"] = json!(["bg-1", "bg-2"]);
+    }
+    let (clock, mut eng) = rig_with(effects.clone());
+    for (n, id) in ["w", "p", "h", "c", "r", "t"].into_iter().enumerate() {
+        let t0 = 200_000.0 * (n + 1) as f64;
+        clock.at(t0 - 100_000.0);
+        eng.exec(&json!({ "op": "fx", "space": "interview", "fx": "all", "on": false }));
+        clock.at(t0);
+        take(&mut eng, id);
+        // A punch in its hold: while it fades, what shows depends on the look under it, and the graph assumes white.
+        for ms in if id == "p" { [150.0, 5_150.0, 62_150.0] } else { [700.0, 5_300.0, 61_900.0] } {
+            clock.at(t0 + ms);
+            let status = eng.status(None);
+            let row = status["interview"]["bus"].as_array().unwrap().iter().find(|o| o["recipe"] == id).cloned().unwrap_or_else(|| panic!("{id} at {ms}"));
+            let cycles = row["cycles"].as_f64().unwrap();
+            let show = &eng.show;
+            let first = preview(show, &show.effects[id], Some(0.0));
+            let page = (cycles / first.cycles).floor();
+            let page = first.repeats.map_or(page, |r| page.min(r as f64));
+            let p = preview(show, &show.effects[id], Some(page * first.cycles));
+            let share = (cycles / first.cycles).fract();
+            let i = ((share * p.tracks[1].samples.len() as f64).round() as usize).min(p.tracks[1].samples.len() - 1);
+            let live = eng.space("interview")["bg-2"].clone();
+            let near_by = |n: usize, key: &str| p.tracks[1].samples[i.saturating_sub(1)..=(i + 1).min(p.tracks[1].samples.len() - 1)].iter().map(|s| (s[n] - live[key]).abs()).fold(f64::MAX, f64::min);
+            assert!(near_by(1, "hue") < 4.0, "{id} at {ms} ms: hue {} is not on the graph near {:?}", live["hue"], p.tracks[1].samples[i]);
+        }
+    }
+}
+
+/// The panel's fields go by these limits, so the engine has to take each end of them and refuse just past it.
+#[test]
+fn the_limits_sent_to_the_panel_are_the_ones_the_engine_checks() {
+    let l = super::effects::limits::json();
+    let show = load_with(json!({})).show;
+    let refused = |generator: &str, key: &str, common: bool, v: f64| {
+        let mut e = json!({ "space": "interview", "generator": generator, "targets": ["bg-1"], "settings": { "colours": [{ "hue": 0, "sat": 100 }, { "hue": 90, "sat": 100 }], "steps": [{ "intensity": 100 }] } });
+        let v = if v.fract() == 0.0 && v.abs() < 1e15 { json!(v as i64) } else { json!(v) };
+        if common { e[key] = v } else { e["settings"][key] = v }
+        super::effects::preview::preview_of(&e, &show, None).err()
+    };
+    let check = |generator: &str, key: &str, common: bool, limit: &Value| {
+        let (min, max, above, whole) = (limit["min"].as_f64().unwrap(), limit["max"].as_f64(), limit["above"] == true, limit["whole"] == true);
+        let by = if whole { 1.0 } else { 0.001 };
+        for ok in [Some(if above { min + 0.5 } else { min }), max].into_iter().flatten() {
+            assert_eq!(refused(generator, key, common, ok), None, "{generator} {key} {ok}");
+        }
+        for bad in [Some(if above { min } else { min - by }), max.map(|m| m + by)].into_iter().flatten() {
+            assert!(refused(generator, key, common, bad).is_some(), "{generator} {key} took {bad}");
+        }
+    };
+    for (key, limit) in l["common"].as_object().unwrap() {
+        // A library number is checked when the show loads.
+        if key != "number" { check("colour_wave", key, true, limit); }
+    }
+    check("pulse", "spread", true, &l["common"]["spread"]);
+    for (generator, list) in l["settings"].as_object().unwrap() {
+        for (key, limit) in list.as_object().unwrap() { check(generator, key, false, limit); }
+    }
+    let none = json!({ "attack": 0, "hold": 0, "decay": 0, "gap": 0.019, "colours": [{ "hue": 0, "sat": 100 }] });
+    let e = json!({ "space": "interview", "generator": "colour_punch", "settings": none });
+    assert!(super::effects::preview::preview_of(&e, &show, None).is_err());
 }

@@ -18,7 +18,7 @@ pub struct Lightning {
 
 impl Lightning {
     pub fn from_settings(s: &Value, period: f64) -> Result<Self, String> {
-        Ok(Self { flashes: num(s, "flashes", 3.0, 20.0)? as u32, decay: num(s, "decay", 0.12, 10.0)?, peak: num(s, "peak", 100.0, 100.0)?, period })
+        Ok(Self { flashes: num(s, "lightning", "flashes", 3.0)? as u32, decay: num(s, "lightning", "decay", 0.12)?, peak: num(s, "lightning", "peak", 100.0)?, period })
     }
 
     /// How far toward `peak` at `cf` strikes. The index is not used: a strike lights everything at once.

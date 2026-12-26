@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::limits;
 use super::mix::Colour;
 
 #[derive(Debug, Clone)]
@@ -23,15 +24,15 @@ impl ColourPunch {
         }
         let secs = |k: &str, dflt: f64| match s.get(k) {
             None => Ok(dflt),
-            Some(v) => v.as_f64().filter(|n| *n >= 0.0).ok_or_else(|| format!("{k} must be seconds, 0 or more")),
+            Some(v) => v.as_f64().filter(|n| limits::setting("colour_punch", k).ok(*n)).ok_or_else(|| format!("{k} must be seconds, 0 or more")),
         };
         let hits = match s.get("hits") {
             None => 3,
-            Some(v) => v.as_u64().filter(|n| *n <= 1000).ok_or("hits must be a whole number, 0 to 1000")? as u32,
+            Some(v) => v.as_u64().filter(|n| limits::setting("colour_punch", "hits").ok(*n as f64)).ok_or("hits must be a whole number, 0 to 1000")? as u32,
         };
         let p = Self { colours, hits, attack: secs("attack", 0.05)?, hold: secs("hold", 0.2)?, decay: secs("decay", 0.6)?, gap: secs("gap", 0.15)? };
-        if p.period() < 0.02 {
-            return Err("attack, hold, decay and gap together must be at least 0.02 seconds".into());
+        if p.period() < limits::PUNCH_PERIOD {
+            return Err(format!("attack, hold, decay and gap together must be at least {} seconds", limits::PUNCH_PERIOD));
         }
         Ok(p)
     }

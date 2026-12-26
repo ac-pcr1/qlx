@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### FX editor
+- Colour effects have the waveform graph intensity effects have. Each thing an effect drives has its own line: INTENSITY, HUE, SAT, CCT, or COLOUR, which climbs through the effect's colours by their number in the list and is filled with the colour at that moment. A colour effect whose levels differ shows INTENSITY too.
+- While a saved effect runs, the marker stands where the output is.
+- An effect with no targets is drawn on example fixtures, marked as an example that puts out nothing. A pulse, chase or random drew nothing.
+- Number fields take only what the engine takes, with the limits read from it. A key, step or slider past a limit does nothing and the range shows beside the field (typing 10 on the end of a SPREAD of 100 gave `spread must be 0..100`); a number that is not finished yet is not sent, and leaving the field puts the last good one back.
+- SHAPE's buttons no longer run under the next field.
+- COLOUR WAVE uses PULSE's shapes: SINE, TRIANGLE, SQUARE (SMOOTH, LINEAR, STEP before, same output), plus RAMP and SAW. `FX n SHAPE RAMP` sets it from the line. A show that uses RAMP or SAW on a colour wave does not open in 0.8.2 or older.
+
 ## 0.8.2 (2026-12-26)
 
 ### Demo shows

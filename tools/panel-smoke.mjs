@@ -58,6 +58,92 @@ async function phoneTake(port) {
 }
 await phoneTake(18183);
 
+// The graph's marker while an effect runs: its dot has the colour the engine is putting out at that moment.
+async function waveforms(page, redrawn) {
+  const shot = name => process.env.SHOTS && page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });
+  await page.evaluate(() => window.QLX.send({ op: 'fire', space: 'interview', look: 'day', fade: 0 }));
+  for (const [id, lanes] of [['team-wave', ['colour']], ['bg-rainbow', ['hue']], ['win', ['colour', 'intensity']], ['back-pulse', ['intensity']]]) {
+    await page.click(`.busitem[data-effect="${id}"]`);
+    await redrawn();
+    await page.waitForSelector('svg.fxgraph .fxtrack', { timeout: 8000 });
+    const drawn = await page.locator('svg.fxgraph .fxtrack').first().locator('path.fxline').evaluateAll(l => l.map(p => p.dataset.param));
+    if (drawn.join() !== lanes.join()) throw new Error(`graph ${id}: draws ${drawn}, not ${lanes}`);
+    // In sight, inside the page, and no label over another.
+    const wrong = await page.evaluate(() => {
+      const svg = document.querySelector('svg.fxgraph'), box = svg.getBoundingClientRect(), labels = [...svg.querySelectorAll('text:not(.fxhit)')].map(t => [t.textContent, t.getBoundingClientRect()]);
+      if (box.width < 400 || box.height < 100 || box.right > innerWidth + 1) return `drawn at ${Math.round(box.width)} x ${Math.round(box.height)}`;
+      for (const [a, p] of labels) for (const [b, q] of labels) if (p !== q && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > (p.height + q.height) / 5) return `"${a}" lies over "${b}"`;
+      return null;
+    });
+    if (wrong) throw new Error(`graph ${id}: ${wrong}`);
+    if (id !== 'team-wave') { await page.waitForTimeout(300); await shot(`fx-${id}`); continue; }
+    await page.evaluate(() => window.QLX.send({ op: 'fx', space: 'interview', fx: 'team-wave', on: true }));
+    await page.waitForSelector('svg.fxgraph.live', { timeout: 8000 });
+    await page.waitForTimeout(1200); // its fade in
+    const seen = new Set();
+    for (let i = 0; i < 12; i++) {
+      const at = await page.evaluate(async () => {
+        const levels = await (await fetch('/api/levels?space=interview')).json();
+        const dot = document.querySelector('svg.fxgraph .fxdot.colour');
+        const bg1 = Object.entries((await window.QLX.loadDoc()).fixtures).filter(([, F]) => F.space === 'interview').findIndex(([id]) => id === 'bg-1');
+        return { live: levels.spaces.interview.c[bg1], dot: dot.getAttribute('fill').match(/\d+/g).map(Number), x: dot.getAttribute('cx') };
+      });
+      const off = Math.max(...at.dot.map((v, j) => Math.abs(v - parseInt(at.live.slice(1 + 2 * j, 3 + 2 * j), 16))));
+      if (off > 30) throw new Error(`graph: the marker shows ${at.dot}, the output is ${at.live}`);
+      seen.add(at.x);
+      await page.waitForTimeout(450);
+    }
+    if (seen.size < 10) throw new Error(`graph: the marker stood still (${[...seen]})`);
+    await shot('fx-colour-wave-live');
+    await page.evaluate(() => window.QLX.send({ op: 'fx', space: 'interview', fx: 'team-wave', on: false }));
+  }
+  // No targets: drawn all the same, and said to be an example.
+  await page.click('[data-template="rainbow-chase"]');
+  await redrawn();
+  await page.waitForSelector('.fxexample', { timeout: 8000 });
+  if (await page.locator('svg.fxgraph .fxtrack').count() !== 4) throw new Error('graph: a chase with no targets is not drawn');
+  await shot('fx-no-targets');
+  await page.evaluate(() => document.querySelector('.bushead button.danger').click());
+}
+
+// A number field takes no key, step or paste that makes a refused number, and no control lies over its neighbour.
+async function numberFields(page, redrawn) {
+  await page.click('.busitem[data-effect="back-pulse"]');
+  await redrawn();
+  const spread = page.locator('.busgrid input[type=number][aria-label="SPREAD %"]');
+  const is = async (want, what) => { const v = await spread.inputValue(); if (v !== want) throw new Error(`SPREAD ${what}: holds "${v}", not "${want}"`); };
+  await is('100', 'as saved');
+  await spread.press('End'); await page.keyboard.type('10'); await is('100', '100 then 10');
+  await spread.press('ArrowUp'); await is('100', 'stepped past the top');
+  await spread.press('ControlOrMeta+a'); await page.keyboard.type('-'); await page.keyboard.type('10'); await is('10', '-10');
+  await page.keyboard.type('5'); await is('10', '10 then 5');
+  await spread.press('ControlOrMeta+a'); await spread.press('Delete'); await page.waitForTimeout(300);
+  if (await page.locator('#fxgraphbox .busmsg.bad').count()) throw new Error('SPREAD emptied: the graph shows an error');
+  await page.locator('.busgrid input[aria-label="name"]').click(); await is('10', 'left empty');
+  await spread.click(); await page.keyboard.type('25'); await is('25', 'clicked and typed over');
+  const speed = page.locator('.busgrid input[type=number][aria-label="SPEED"]');
+  await speed.click(); await page.keyboard.type('0.75');
+  if (await speed.inputValue() !== '0.75') throw new Error(`SPEED holds ${await speed.inputValue()}`);
+  await page.waitForTimeout(400);
+  if (await page.locator('.busmsg.bad').count()) throw new Error(`number fields: ${await page.locator('.busmsg.bad').first().innerText()}`);
+  for (const width of [1900, 1400, 1180, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await redrawn();
+    const over = await page.evaluate(() => [...document.querySelectorAll('.busgrid .busfield')].flatMap(f => {
+      const edge = f.getBoundingClientRect().right + 1;
+      return [...f.querySelectorAll('button, input, select')].filter(c => c.getBoundingClientRect().right > edge).map(c => `${f.querySelector('.k')?.textContent}: ${c.textContent || c.ariaLabel}`);
+    }));
+    if (over.length) throw new Error(`at ${width} px these run out of their field: ${over}`);
+    if (width === 1400 && process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'fx-number-fields.png'), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.evaluate(() => window.QLX.go('groups'));
+  await page.locator('dialog[open] button', { hasText: 'DISCARD' }).click({ timeout: 8000 });
+  await page.waitForFunction(() => window.QLX.page === 'groups', null, { timeout: 8000 });
+  await page.evaluate(() => window.QLX.go('bus'));
+  await page.waitForSelector('.busitem[data-effect="team-wave"]', { timeout: 8000 });
+}
+
 // EDIT · FX: build a two-colour punch, see it graphed, save it, and find it again after a reload.
 async function effectEditor(port) {
   const data = mkdtempSync(join(tmpdir(), 'qlx-smoke-'));
@@ -86,7 +172,7 @@ async function effectEditor(port) {
     await redrawn();
     await page.fill('#fxtargets', 'bg-1 bg-2 bg-3');
     await page.press('#fxtargets', 'Enter');
-    await page.waitForFunction(() => document.querySelectorAll('svg.fxgraph path.fxline').length === 3, null, { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelectorAll('svg.fxgraph .fxtrack').length === 3, null, { timeout: 8000 });
     await page.click('[data-action="save-effect"]');
     await page.waitForSelector('.busitem[data-effect="goal-punch"]', { timeout: 8000 });
     await page.reload();
@@ -136,11 +222,13 @@ async function effectEditor(port) {
       await page.click(`#fxgenerator [data-key="${g}"]`);
       await redrawn();
       await page.waitForTimeout(700);
-      const drawn = await page.locator('svg.fxgraph path.fxline').count();
+      const drawn = await page.locator('svg.fxgraph .fxtrack').count();
       if (drawn !== 2) throw new Error(`effect editor ${g}: ${drawn} tracks: ${await page.locator('#fxgraphbox').innerText()}`);
       await page.evaluate(() => document.querySelector('.bushead button.danger').click());
     }
-    if (process.env.FX_SHOT) await page.screenshot({ path: process.env.FX_SHOT });
+    await numberFields(page, redrawn);
+    await waveforms(page, redrawn);
+    if (errors.length) throw new Error(`effect editor: ${JSON.stringify(errors)}`);
     console.log('ok  effect editor');
   } finally { await browser.close(); srv.kill(); }
 }

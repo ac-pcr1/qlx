@@ -354,6 +354,36 @@ fn step_maps(
         .collect()
 }
 
+/// Where a chase stands at `cf` cycles: the step it is on, the step it fades from (-1: what is underneath, at the
+/// very start) and how far that fade is, 0..1. The output and the graph both come from here.
+pub fn chase_at(x: &FxDef, cf: f64) -> (usize, i32, f64) {
+    let n = x.steps.len();
+    let pass = cf.floor() as i32;
+    let (cur, prev, u) = if x.direction.as_deref() == Some("random") {
+        let xx = frac(cf) * n as f64;
+        let j = xx.floor() as usize;
+        let seq = shuffled(n, x.seed, pass);
+        let prev = if j > 0 {
+            seq[j - 1] as i32
+        } else {
+            shuffled(n, x.seed, pass - 1)[n - 1] as i32
+        };
+        (seq[j], if pass == 0 && j == 0 { -1 } else { prev }, xx - j as f64)
+    } else {
+        let mut xx = frac(cf) * x.cycle_weight;
+        let mut j = 0usize;
+        while j + 1 < x.seq.len() && xx >= x.steps[x.seq[j]].weight {
+            xx -= x.steps[x.seq[j]].weight;
+            j += 1;
+        }
+        let cur = x.seq[j];
+        let prev = if j > 0 { x.seq[j - 1] as i32 } else { x.seq[x.seq.len() - 1] as i32 };
+        (cur, if pass == 0 && j == 0 { -1 } else { prev }, (xx / x.steps[cur].weight).min(1.0))
+    };
+    let fd = x.steps[cur].fade.unwrap_or(x.fade.unwrap_or(0.0));
+    (cur, prev, if fd > 0.0 { (u / fd).min(1.0) } else { 1.0 })
+}
+
 /// Apply running recipe instances to a state map (mutates in place), with definitions looked up in `fx`.
 pub fn apply_fx_map(
     show: &Show,
@@ -385,48 +415,10 @@ pub fn apply_fx_map(
         };
         if x.type_ == "chase" {
             let maps = step_maps(show, x);
-            let n = x.steps.len();
             for f in &x.fixtures {
                 let Some(ps) = x.params.get(f) else { continue };
                 let Some(fix) = show.fixtures.get(f) else { continue };
-                let cf = c - x.pos.get(f).copied().unwrap_or(0.0) * sp;
-                let pass = cf.floor() as i32;
-                let (cur, prev, u) = if x.direction.as_deref() == Some("random") {
-                    let xx = frac(cf) * n as f64;
-                    let j = xx.floor() as usize;
-                    let seq = shuffled(n, x.seed, pass);
-                    let cur = seq[j];
-                    let u = xx - j as f64;
-                    let mut prev = if j > 0 {
-                        seq[j - 1] as i32
-                    } else {
-                        shuffled(n, x.seed, pass - 1)[n - 1] as i32
-                    };
-                    if pass == 0 && j == 0 {
-                        prev = -1;
-                    }
-                    (cur, prev, u)
-                } else {
-                    let mut xx = frac(cf) * x.cycle_weight;
-                    let mut j = 0usize;
-                    while j + 1 < x.seq.len() && xx >= x.steps[x.seq[j]].weight {
-                        xx -= x.steps[x.seq[j]].weight;
-                        j += 1;
-                    }
-                    let cur = x.seq[j];
-                    let u = (xx / x.steps[cur].weight).min(1.0);
-                    let mut prev = if j > 0 {
-                        x.seq[j - 1] as i32
-                    } else {
-                        x.seq[x.seq.len() - 1] as i32
-                    };
-                    if pass == 0 && j == 0 {
-                        prev = -1;
-                    }
-                    (cur, prev, u)
-                };
-                let fd = x.steps[cur].fade.unwrap_or(x.fade.unwrap_or(0.0));
-                let kk = if fd > 0.0 { (u / fd).min(1.0) } else { 1.0 };
+                let (cur, prev, kk) = chase_at(x, c - x.pos.get(f).copied().unwrap_or(0.0) * sp);
                 for p in ps {
                     if !fix.params.contains(p) {
                         continue;
@@ -628,7 +620,7 @@ pub fn compile_fx(
             errors.push(format!("{where_}: exclusive must be a name"));
         }
     }
-    if !(fx.spread >= 0.0 && fx.spread <= 100.0) {
+    if !super::effects::limits::common("spread").ok(fx.spread) {
         errors.push(format!("{where_}: spread must be 0..100"));
     }
     if !ORDERS.contains(&fx.order.as_str()) {

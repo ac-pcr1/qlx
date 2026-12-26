@@ -27,7 +27,7 @@ pub struct Bicolour {
     pub cool: f64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Mode {
     pub footprint: u16,
     pub slots: Vec<Slot>,

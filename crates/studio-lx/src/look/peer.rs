@@ -854,8 +854,12 @@ mod order_tests {
         let (a1, a2, lost) = (a.clone(), a.clone(), AtomicBool::new(false));
         let b = start("B", false, &tb, L { sync: Box::new(move |x| Ok(a1.handle_sync(x))),
             apply: Box::new(move |x| { let r = a2.handle_apply(x); if lost.swap(true, SeqCst) { Ok(r) } else { Err("timeout".into()) } }), promote: none() });
-        assert!(wait(|| b.role() == ROLE_FOLLOWER, 3000));
-        for input in ["UNDO", "COPY"] { PairRun::submit(&b.queues(), &b.public, ROLE_FOLLOWER, crate::util::now_ms(), &json!({ "cmd": { "op": "undo" }, "input": input })); }
+        // The leader's name is out a moment after the role is; a command before it is refused, not sent.
+        assert!(wait(|| b.role() == ROLE_FOLLOWER && b.leader_letter().is_some(), 3000));
+        for input in ["UNDO", "COPY"] {
+            let r = PairRun::submit(&b.queues(), &b.public, ROLE_FOLLOWER, crate::util::now_ms(), &json!({ "cmd": { "op": "undo" }, "input": input })).unwrap();
+            assert_eq!(r["ok"], true, "{r}");
+        }
         assert!(wait(|| ta.ran.lock().unwrap().len() >= 2, 2000));
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(*ta.ran.lock().unwrap(), vec!["UNDO".to_string(), "COPY".to_string()]);
