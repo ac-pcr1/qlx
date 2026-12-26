@@ -8,7 +8,7 @@ import { place, moveTo, aimAt, limitShift, sameMap, patchOf, angles, TALENT } fr
 const TOOLS = ['select', 'box', 'move', 'aim', 'pin'];
 const TAP_PX = 5, TAP_TOUCH_PX = 12, NEAR_PX = 12, NEAR_TOUCH_PX = 26, KEEP = 100;
 
-export function createEditor({ S, $, scene, camera, controls, dom, canEdit, setupKey, refresh, hitFloor, onPin, onTool, onClean }) {
+export function createEditor({ S, $, scene, camera, controls, dom, canEdit, small, setupKey, refresh, hitFloor, onPin, onTool, onClean }) {
   const sel = new Set();             // last one in is the one the handles sit on
   const edits = new Map();           // id -> map, or null for "no position"
   const past = [], ahead = [];       // each { id -> [before, after] }
@@ -16,10 +16,11 @@ export function createEditor({ S, $, scene, camera, controls, dom, canEdit, setu
 
   // ---- positions ----
   const saved = id => S.show.fixtures[id]?.map ?? null;
-  const mapOf = id => (edits.has(id) ? edits.get(id) : saved(id));
+  const base = id => saved(id) ?? S.hung.get(id) ?? null;     // the show's position, else where the model hangs it
+  const mapOf = id => (edits.has(id) ? edits.get(id) ?? S.hung.get(id) ?? null : base(id));
   const placeOf = id => place(mapOf(id), S.plan, S.slots.get(id));
   const primary = () => [...sel].at(-1);
-  function put(id, map) { if (sameMap(map, saved(id))) edits.delete(id); else edits.set(id, map); }
+  function put(id, map) { if (sameMap(map, base(id))) edits.delete(id); else edits.set(id, map); }
   function commit(before) {
     const step = new Map();
     for (const [id, was] of before) if (!sameMap(was, mapOf(id))) step.set(id, [was, mapOf(id)]);
@@ -199,6 +200,9 @@ export function createEditor({ S, $, scene, camera, controls, dom, canEdit, setu
     inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
   }
 
+  function foldCard(on) { $('#edit').classList.toggle('fold', on); $('#editfold').textContent = on ? 'NUMBERS' : 'HIDE'; $('#editfold').setAttribute('aria-expanded', !on); }
+  foldCard(small); $('#editfold').onclick = () => foldCard(!$('#edit').classList.contains('fold'));
+
   // ---- buttons ----
   function setTool(t) {
     if (!TOOLS.includes(t)) return;
@@ -241,7 +245,7 @@ export function createEditor({ S, $, scene, camera, controls, dom, canEdit, setu
     get tool() { return tool; }, get dirty() { return edits.size > 0; }, get selection() { return [...sel]; }, get dragging() { return !!drag; },
     // After the rig is drawn again (another station's edit, a new space): keep what is still pending, drop what was saved.
     rebuilt() {
-      for (const id of [...edits.keys()]) if (!S.show.fixtures[id] || sameMap(edits.get(id), saved(id))) edits.delete(id);
+      for (const id of [...edits.keys()]) if (!S.show.fixtures[id] || sameMap(edits.get(id), base(id))) edits.delete(id);
       if ((tool === 'move' || tool === 'aim') && !canEdit()) return setTool('select');
       sync();
     } };

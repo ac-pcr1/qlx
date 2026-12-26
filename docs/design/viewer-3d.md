@@ -52,14 +52,16 @@ Optional, in the GLB: `scenes[0].extras.qlx`. MODEL copies it to the pack's `rig
 | `plan` | `{ min: [x, z], max: [x, z], trim }`, model units: the show's plan map covers this rectangle |
 | `camera` | `{ pos, target }`: what FRAME shows |
 | `layers`, `xray` | As in `rig.json`: node name prefixes |
-| `lights` | `{ "<fixture id>": [x, y, z, aim x, aim y, aim z] }`, y up, z down the plan. Offered as PLACE n LIGHTS FROM MODEL, never applied on its own |
+| `lights` | `{ "<fixture id>": [x, y, z, aim x, aim y, aim z] }`, y up, z down the plan. MODEL writes them to `rig.fixtures`. A light with no position in the show hangs there; one saved in the show wins, and MODEL POSITIONS drops it |
 
 ## Editing positions
 
 - `edit.js`: tool, selection, pending changes, undo, SAVE. `positions.js`: show map to feet and back, no page or three.js (`test/viewer-positions.test.mjs`). `tools/viewer-smoke.mjs` runs it all in a browser.
 - Saved per fixture as `map { x, y, trim, aim, target }` through `POST /api/viewer/map` (Setup PIN). `target` is `[x %, y %, height ft]` and wins over `aim`.
 - Moving a light keeps its aim point. A trim alone writes no aim.
-- Lights hung by a pack's own positions (`rig.fixtures`) can be picked and read, not changed: those belong to the room editor or whatever built the pack. PLAIN shows the show's own positions.
+- A pack with `rig.fixtures` and `area` (`{ min: [x, z], max: [x, z] }`, the room's rectangle) works the same way: its positions are where the lights start, edits go to the show.
+- A pack with `rig.fixtures` and no `area` (the room editor's) can be picked and read, not changed: those positions belong to the room.
+- FILTER hides lights by universe and type, in this browser, by show. It changes the picture and the footcandles, never the output.
 - No CLI commands: the page has no command line, and every action has a button.
 
 ## Open

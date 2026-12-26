@@ -9,8 +9,8 @@
 - Typed X, Y, TRIM and aim point go to every picked light. SNAP 0.5 or 1 ft. Changes wait in the page until SAVE (Setup PIN), then are one UNDO step.
 - Options are grouped (VIEW, LIGHT, FOOTCANDLES, ROOM MODEL) and fold away; folded at first on a small screen. TOP, FRONT and SIDE views.
 - Footcandle pins are numbered, read in FC and stand on the floor. PINS shows or hides them; a list has GO TO, MOVE and remove; CLEAR ALL. They stay with their show, space and room, and a click past the floor drops none. Pins from before are cleared.
-- UNPLACED shows or hides lights with no position. Placing one no longer shifts the others.
-- A model can carry its units, floor rectangle, camera, layers and light positions (`docs/design/viewer-3d.md`). PLACE LIGHTS FROM MODEL puts matching channels there.
+- FILTER hides lights by universe and type (house dimmers), in the viewer only. UNPLACED shows or hides lights with no position. Placing one no longer shifts the others.
+- A model or pack can carry its units, floor rectangle, camera, layers and light positions (`docs/design/viewer-3d.md`). Channels with no position in the show hang there and can be moved.
 - `fixtures.<id>.map.target` `[x %, y %, height ft]`: the point a light is aimed at. `aim` is still read, and still written for older versions. Moving a light on STAGE keeps its trim and aim.
 
 ### Demo

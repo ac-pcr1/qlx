@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { typeFor, prepare, fcAt, rampRGB, STOPS } from './fc.js';
-import { planOf, slotOf, place, moveTo, aimAt } from './positions.js';
+import { planOf, slotOf, place, mapFrom } from './positions.js';
 import { createEditor } from './edit.js';
 
 // Hot links (ROOM EDITOR, SACN, STATUS, PANEL): one named window each. First click opens it; later clicks bring
@@ -115,22 +115,25 @@ const LUX = 15;                                          // light on the target 
 const session = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 const S = { show: null, space: null, pack: null, packOk: false, rig: null, packRig: null, fx: new Map(), order: [], unplaced: 0, linked: false,
   src: store.get('qlx.viewer.src') || 'live', mode: store.get('qlx.viewer.mode') || 'pack',
-  beams: store.get('qlx.viewer.beams') !== '0', pools: store.get('qlx.viewer.light') !== '0', fps: 0, levelsAt: 0, model: null, plan: null, slots: new Map(),
-  loose: store.get('qlx.viewer.unplaced') !== '0' };
+  beams: store.get('qlx.viewer.beams') !== '0', pools: store.get('qlx.viewer.light') !== '0', fps: 0, levelsAt: 0, model: null, plan: null, slots: new Map(), hung: new Map(),
+  loose: store.get('qlx.viewer.unplaced'), hide: new Set(), hideKey: null };
 
 const usePack = () => !!(S.packOk && S.mode !== 'plain' && S.packRig);
 // A dropped-in model (rig.plan): fixtures stay on the show's plan map, over the model's floor rectangle, so position edits work.
-const planned = () => usePack() && !!S.packRig?.plan;
+// rig.area is the same rectangle for a pack that also says where its lights hang (rig.fixtures): those are the starting
+// positions, and one saved in the show wins.
+const roomRect = () => S.packRig?.plan || S.packRig?.area;
+const planned = () => usePack() && !!roomRect();
 
 function info() {
   const noPos = S.plan ? S.order.filter(id => !edit.mapOf(id)).length : 0;
   const placed = S.fx.size - noPos, n = S.order.length;
-  const lit = [...S.fx.values()].filter(f => f.level > 0).length;
+  const lit = [...S.fx.values()].filter(f => f.level > 0 && f.g.visible).length, hid = [...S.fx.values()].filter(f => !f.g.visible).length;
   const lines = [
     S.packOk
       ? (usePack() ? `PACK ${S.pack.name}${S.pack.model ? '' : ' (NO MODEL)'}` : `PLAIN · PACK ${S.pack.name} AVAILABLE`)
       : 'NO PACK · RIG FROM SHOW',
-    `${placed}/${n} PLACED${S.unplaced ? ` · ${S.unplaced} UNPLACED` : ''} · ${lit} LIT`,
+    `${placed}/${n} PLACED${S.unplaced ? ` · ${S.unplaced} UNPLACED` : ''} · ${lit} LIT${hid ? ` · ${hid} HIDDEN` : ''}`,
     S.levelsAt ? `LEVELS ${Math.max(0, Date.now() - S.levelsAt)} MS` : 'LEVELS —',
     ...(S.pack?.problems || []).slice(0, 3).map(p => `! ${p}`),
   ];
@@ -138,6 +141,11 @@ function info() {
 }
 
 // ---- build the rig for one space ----
+// Which lights are drawn. FILTER hides by universe and type; UNPLACED off hides the ones with no position, unless that is
+// all of them. A hidden light gives no light and no footcandles here. Nothing here touches the output.
+const typeKey = id => { const F = S.show.fixtures[id] || {}; return `${F.universe}|${F.type || F.profile || ''}`; };
+const looseOn = () => (S.loose == null ? !S.hung.size : S.loose === '1');
+const shown = id => !S.hide.has(typeKey(id)) && (looseOn() || !!edit.mapOf(id) || !S.order.some(edit.mapOf));
 function clearRig() { for (const f of S.fx.values()) rigG.remove(f.g); S.fx.clear(); }
 function setModelVisible(on) {
   if (S.model) S.model.visible = !!on;
@@ -166,28 +174,32 @@ function buildRig() {
   S.rig = usePack() ? S.packRig : null;
   setModelVisible(!!usePack() && !!S.model);
   const F = S.show.fixtures, scale = S.rig?.units === 'm' ? 3.28084 : 1, v = a => new THREE.Vector3(a[0] * scale, a[1] * scale, a[2] * scale);
-  S.plan = null;
+  S.plan = null; S.hung = new Map();
   if (S.rig && !planned()) {
+    filterLoad();
     for (const id of sp.fixtures) {
       const r = S.rig.fixtures?.[id];
       if (!r?.pos) { S.unplaced++; continue; }
       const pos = v(r.pos), target = r.target ? v(r.target) : pos.clone().setY(TALENT);
       if (target.distanceTo(pos) < 0.01) target.y -= 1;
       S.fx.set(id, makeFixture(id, { pos, target, kind: r.kind || kindOf(r.type || F[id]?.profile), type: r.type || F[id]?.profile || '' }));
+      S.fx.get(id).g.visible = shown(id);
     }
   } else {
     // From the show: map {x, y} in % of the plan, with trim and aim (positions.js). No map: a place in the waiting grid.
     const n = sp.fixtures.length;
-    S.plan = planOf(n, planned() ? S.rig.plan : null, scale, TRIM - 1);
-    S.slots = new Map(sp.fixtures.map((id, k) => [id, slotOf(k, n)]));
+    S.plan = planOf(n, planned() ? roomRect() : null, scale, TRIM - 1);
+    if (S.rig) for (const id of sp.fixtures) { const r = S.rig.fixtures?.[id]; if (r?.pos) { const p = v(r.pos), t = r.target ? v(r.target) : p.clone().setY(TALENT); S.hung.set(id, mapFrom(p.toArray(), t.toArray(), S.plan)); } }
+    S.slots = new Map(sp.fixtures.map((id, k) => [id, slotOf(k, n, S.hung.size > 0)]));
+    filterLoad();
     for (const id of sp.fixtures) {
       const at = place(edit.mapOf(id), S.plan, S.slots.get(id));
-      const f = makeFixture(id, { pos: new THREE.Vector3(...at.pos), target: new THREE.Vector3(...at.target), kind: kindOf(F[id]?.profile || F[id]?.label), type: F[id]?.profile || '' });
-      f.g.visible = S.loose || !!edit.mapOf(id);
+      const f = makeFixture(id, { pos: new THREE.Vector3(...at.pos), target: new THREE.Vector3(...at.target), kind: S.rig?.fixtures?.[id]?.kind || kindOf(F[id]?.type || F[id]?.profile || F[id]?.label), type: F[id]?.type || F[id]?.profile || '' });
+      f.g.visible = shown(id);
       S.fx.set(id, f);
     }
   }
-  const box = new THREE.Box3(); for (const f of S.fx.values()) { box.expandByPoint(f.pos); box.expandByPoint(f.target); }
+  const box = new THREE.Box3(); for (const f of S.fx.values()) if (f.g.visible) { box.expandByPoint(f.pos); box.expandByPoint(f.target); }
   if (box.isEmpty() && S.rig?.clip) { const k = S.rig.units === 'm' ? 3.28084 : 1; box.set(new THREE.Vector3().fromArray(S.rig.clip.min).multiplyScalar(k), new THREE.Vector3().fromArray(S.rig.clip.max).multiplyScalar(k)); }
   if (box.isEmpty()) box.set(new THREE.Vector3(-20, 0, -15), new THREE.Vector3(20, TRIM, 15));
   floorFor(box);
@@ -203,7 +215,7 @@ function rehang(ids) {
     const f = S.fx.get(id); if (!f || !S.plan) continue;
     const at = place(edit.mapOf(id), S.plan, S.slots.get(id));
     f.pos.set(...at.pos); f.target.set(...at.target);
-    f.g.position.copy(f.pos); f.g.visible = S.loose || !!edit.mapOf(id);
+    f.g.position.copy(f.pos); f.g.visible = shown(id);
     f.head.quaternion.setFromUnitVectors(FWD, f.target.clone().sub(f.pos).normalize());
   }
   light(); fcDirty(); roomRow();
@@ -220,7 +232,10 @@ function frame(keep) {
 }
 // Square on: TOP for X and Y, FRONT and SIDE for trim.
 function viewFrom(side) {
-  const b = S.box.clone().expandByScalar(4), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
+  const b = S.box.clone(), p = planned() && S.plan;
+  if (p) b.expandByPoint(new THREE.Vector3(p.cx - p.W / 2, 0, p.cz - p.D / 2)).expandByPoint(new THREE.Vector3(p.cx + p.W / 2, 0, p.cz + p.D / 2));
+  b.expandByScalar(4);
+  const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
   const t = Math.tan(camera.fov * Math.PI / 360), fit = (w, h) => Math.max(h / 2 / t, w / 2 / t / camera.aspect) * 1.08;
   if (side === 'top') camera.position.set(c.x, b.max.y + fit(s.x, s.z), c.z + 0.01);
   else if (side === 'front') camera.position.set(c.x, c.y, b.max.z + fit(s.x, s.y));
@@ -327,7 +342,7 @@ function fold(on) {
   $('#hud').classList.toggle('fold', on);
   const b = $('#fold'); b.textContent = on ? 'OPTIONS' : 'HIDE'; b.setAttribute('aria-expanded', !on);
 }
-const small = () => innerWidth <= 760 || innerHeight <= 520;
+const small = () => innerWidth <= 820 || innerHeight <= 640;
 fold(store.get('qlx.viewer.fold') ? store.get('qlx.viewer.fold') === '1' : small());
 $('#fold').onclick = () => { const on = !$('#hud').classList.contains('fold'); fold(on); store.set('qlx.viewer.fold', on ? '1' : '0'); };
 const shut = new Set((store.get('qlx.viewer.shut') ?? 'fc').split(',').filter(Boolean));
@@ -428,8 +443,9 @@ $('#modelfile').onchange = async e => {
   const own = gltf.scene.userData?.qlx || {}, units = own.units === 'ft' || own.units === 'm' ? own.units : munits;
   const k = units === 'm' ? 3.28084 : 1, r = n => Math.round(n * 100) / 100, h = (box.max.y - box.min.y) * k;
   const rig = { qlxViewerPack: 1, units, name: typeof own.name === 'string' && own.name ? own.name : file.name.replace(/\.[^.]+$/, ''),
-    plan: own.plan || { min: [r(box.min.x), r(box.min.z)], max: [r(box.max.x), r(box.max.z)], trim: r(Math.min(15, Math.max(8, h * 0.7)) / k) }, fixtures: {} };
-  for (const x of ['camera', 'layers', 'xray', 'lights']) if (own[x]) rig[x] = own[x];
+    [own.lights ? 'area' : 'plan']: own.plan || { min: [r(box.min.x), r(box.min.z)], max: [r(box.max.x), r(box.max.z)], trim: r(Math.min(15, Math.max(8, h * 0.7)) / k) }, fixtures: {} };
+  for (const x of ['camera', 'layers', 'xray']) if (own[x]) rig[x] = own[x];
+  for (const [id, l] of Object.entries(own.lights || {})) if (Array.isArray(l) && l.length === 6 && l.every(Number.isFinite)) rig.fixtures[id] = { pos: l.slice(0, 3), target: l.slice(3) };
   const key = await setupKey(); if (!key) { say('SETUP PIN'); return; }
   say('SENDING…');
   const glb = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(file); });
@@ -437,21 +453,35 @@ $('#modelfile').onchange = async e => {
     .then(x => x.json()).catch(x => ({ ok: false, message: x.message }));
   say(res.ok ? 'MODEL SET' : (res.message || 'FAILED').toUpperCase().slice(0, 60));
 };
-// A model that knows where its lights hang (lights: { channel: [x, y, z, aim x, y, z] }): put this space's channels there.
-const lightsHere = () => (planned() && S.packRig.lights ? S.order.filter(id => { const l = S.packRig.lights[id]; return Array.isArray(l) && l.length === 6 && l.every(Number.isFinite); }) : []);
-function roomRow() {
-  const ids = lightsHere(), b = $('#fromroom');
-  b.hidden = !ids.length; b.textContent = `PLACE ${ids.length} LIGHTS FROM MODEL`;
-  const none = S.plan ? S.order.filter(id => !edit.mapOf(id)).length : 0, u = $('#loose');
-  u.hidden = !none; u.textContent = `UNPLACED ${none}`; u.classList.toggle('on', S.loose);
+// FILTER: a button for each universe and type in this space. On = drawn. Kept in this browser, by show.
+function filterLoad() {
+  const k = `qlx.viewer.hide.${S.show.name || ''}`; if (k === S.hideKey) return;
+  S.hideKey = k; try { S.hide = new Set(JSON.parse(store.get(k) || '[]')); } catch { S.hide = new Set(); }
 }
-function showLoose(on) { S.loose = on; store.set('qlx.viewer.unplaced', on ? '1' : '0'); rehang(S.order); edit.sync(); }
-$('#loose').onclick = () => showLoose(!S.loose);
-$('#fromroom').onclick = () => {
-  const k = S.packRig.units === 'm' ? 3.28084 : 1, ids = lightsHere();
-  edit.change(ids, id => { const l = S.packRig.lights[id].map(n => n * k), s = S.slots.get(id); return aimAt(moveTo(edit.mapOf(id), S.plan, s, l.slice(0, 3)), S.plan, s, l.slice(3)); });
-  showLoose(false); edit.pick(ids, 'set');
-};
+function redraw() {
+  for (const [id, f] of S.fx) f.g.visible = shown(id);
+  light(); fcDirty(true); edit.sync(); roomRow(); info();
+}
+function roomRow() {
+  const n = new Map(); for (const id of S.order) { const k = typeKey(id); n.set(k, (n.get(k) || 0) + 1); }
+  const box = $('#types'), keys = [...n.keys()].sort((a, b) => parseInt(a) - parseInt(b) || n.get(b) - n.get(a)), sig = keys.map(k => k + n.get(k)).join();
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.textContent = '';
+    for (const k of keys) {
+      const b = document.createElement('button'), [u, t] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
+      b.dataset.k = k; b.title = `Universe ${u}, ${t}: draw or hide`; b.innerHTML = `<span>U${esc(u)} ${esc(t.replace(/_/g, ' ').trim().toUpperCase())}</span><i>${n.get(k)}</i>`;
+      b.onclick = () => { S.hide.has(k) ? S.hide.delete(k) : S.hide.add(k); store.set(S.hideKey, JSON.stringify([...S.hide])); redraw(); };
+      box.append(b);
+    }
+  }
+  for (const b of box.children) { b.classList.toggle('on', !S.hide.has(b.dataset.k)); b.setAttribute('aria-pressed', !S.hide.has(b.dataset.k)); }
+  const none = S.plan ? S.order.filter(id => !edit.mapOf(id)).length : 0, u = $('#loose');
+  u.hidden = !none; u.textContent = `UNPLACED ${none}`; u.classList.toggle('on', looseOn());
+  const own = S.order.filter(id => S.hung.has(id) && S.show.fixtures[id]?.map).length, b = $('#fromroom');
+  b.hidden = !own; b.textContent = `MODEL POSITIONS ${own}`;
+}
+$('#loose').onclick = () => { S.loose = looseOn() ? '0' : '1'; store.set('qlx.viewer.unplaced', S.loose); redraw(); };
+$('#fromroom').onclick = () => { const ids = S.order.filter(id => S.hung.has(id) && S.show.fixtures[id]?.map); edit.change(ids, () => null); edit.pick(ids, 'set'); };
 
 // Hover: fixture id, label, level and colour.
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -656,7 +686,7 @@ $('#clrpins').onclick = () => {
   clearTimeout(clearAt); clearAt = 0; FCS.pins = []; FCS.moving = null; savePins(); pinsRead();
 };
 const edit = createEditor({ S, $, scene, camera, controls, dom: renderer.domElement, setupKey, hitFloor, refresh: rehang, onPin: dropPin,
-  canEdit: () => !!S.plan,
+  canEdit: () => !!S.plan, small: small(),
   onTool: t => { if (t !== 'pin') FCS.moving = null; if (t === 'pin' && !FCS.on) showPins(true); else pinHud(); },
   onClean: () => { if (S.stale) location.reload(); } });
 fcHud();

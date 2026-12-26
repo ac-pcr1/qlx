@@ -1,7 +1,7 @@
 // node --test test/viewer-positions.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planOf, slotOf, place, moveTo, aimAt, limitShift, sameMap, patchOf, angles, TALENT } from '../public/viewer/positions.js';
+import { planOf, slotOf, mapFrom, place, moveTo, aimAt, limitShift, sameMap, patchOf, angles, TALENT } from '../public/viewer/positions.js';
 const near = (a, b, e = 0.01) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a} is not ${b}`));
 const plan = planOf(0, { min: [0, -71.3], max: [56.3, 0], trim: 14 }), slot = slotOf(3, 10);
 
@@ -41,6 +41,11 @@ test('same and patch', () => {
   assert.ok(!sameMap({ x: 1, y: 2 }, { x: 1, y: 2, trim: 3 }));
   assert.deepEqual(patchOf({ x: 1, y: 2 }, { x: 1, y: 2, trim: 9 }), { x: 1, y: 2, trim: null });
   assert.equal(patchOf(null, { x: 1, y: 2 }), null);
+});
+test('a pack position becomes a map and back; a light set aside comes in to the edge when edited', () => {
+  const p = place(mapFrom([40.94, 14, -31.71], [35.28, 5.2, -26.05], plan), plan, slot);
+  near(p.pos, [40.94, 14, -31.71]); near(p.target, [35.28, 5.2, -26.05]);
+  const far = slotOf(0, 10, true); assert.ok(far.y > 100); assert.equal(aimAt(null, plan, far, [1, 5, -1]).y, 100);
 });
 test('pan, tilt, throw', () => {
   const a = angles({ pos: [0, 15, 0], target: [0, 5, -10] });

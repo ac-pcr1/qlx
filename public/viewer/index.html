@@ -22,7 +22,10 @@
     <div class="seg" id="mode"><button data-v="pack" title="Studio pack">PACK</button><button data-v="plain" title="Show map floor/grid (M)">PLAIN</button></div>
   </div>
   <div class="row" id="layers" data-in="view" hidden><button id="xray" title="See through the set walls (X)">X-RAY</button></div>
-  <div class="row" data-in="view"><button id="loose" title="Lights with no position, in a waiting grid" hidden>UNPLACED</button></div>
+
+  <button class="sec" data-sec="show">FILTER</button>
+  <div class="row" data-in="show"><button id="loose" title="Draw or hide the lights with no position" hidden>UNPLACED</button></div>
+  <div id="types" data-in="show"></div>
 
   <button class="sec" data-sec="light">LIGHT</button>
   <div class="row" data-in="light"><button id="beams" title="Beams (B)">BEAMS</button><button id="pools" title="Fixtures light the set (L)">LIGHT</button></div>
@@ -39,7 +42,7 @@
   <div id="fcleg" class="m" data-in="fc" hidden><div id="fcbar"></div><div class="ticks"><span>0</span><span>50</span><span>100</span><span>150</span><span>200 FC</span></div><div id="fcmax" class="dim"></div><div class="dim">DIRECT ONLY · NO BOUNCE · NO SHADOW</div></div>
 
   <div class="sec">ROOM MODEL</div>
-  <div class="row"><button id="fromroom" title="Put these channels where the model says they hang. SAVE keeps it" hidden></button></div>
+  <div class="row"><button id="fromroom" title="Drop the show's own positions for these channels and hang them where the model does. SAVE keeps it" hidden></button></div>
   <div class="row"><button id="model" title="Use a studio GLB as the room (Setup PIN)">MODEL</button>
     <div class="seg" id="munits"><button data-v="ft" title="Model is in feet">FT</button><button data-v="m" title="Model is in metres">M</button></div><span id="modelsay" class="dim"></span>
     <input type="file" id="modelfile" accept=".glb,model/gltf-binary" hidden></div>
@@ -47,13 +50,13 @@
   <div class="row links"><a href="/viewer/room/editor/" id="editroom" data-win="qlx-room" title="Room builder. SAVE TO QLX (Setup PIN) rebuilds this view" hidden>ROOM EDITOR</a><a href="/sacn" data-win="qlx-sacn">SACN</a><a href="/status" data-win="qlx-status">STATUS</a><a href="/" data-win="qlx-panel">PANEL</a></div>
 </div>
 <div id="edit" class="m" hidden>
-  <div class="row"><span id="editid">—</span><span id="editnote" class="warn"></span></div>
+  <div class="row"><span id="editid">—</span><span id="editnote" class="warn"></span><button id="editfold" aria-expanded="true">HIDE</button></div>
   <div class="xyz"><span class="lab">HANG</span><label class="ax">X<input type="number" id="px" step="0.5" inputmode="decimal"></label><label class="ay">Y<input type="number" id="py" step="0.5" inputmode="decimal"></label><label class="az">TRIM<input type="number" id="trim" min="0.5" max="150" step="0.5" inputmode="decimal"></label></div>
   <div class="xyz"><span class="lab">AIM AT</span><label class="ax">X<input type="number" id="ax" step="0.5" inputmode="decimal"></label><label class="ay">Y<input type="number" id="ay" step="0.5" inputmode="decimal"></label><label class="az">Z<input type="number" id="az" step="0.5" inputmode="decimal"></label></div>
   <div id="editang" class="dim"></div>
   <div class="row" id="snaprow" hidden><span class="lab">SNAP FT</span><div class="seg" id="snap"><button data-v="0">OFF</button><button data-v="0.5">0.5</button><button data-v="1">1</button></div></div>
   <div class="row" id="aimrow" hidden><span class="lab">CLICK AIMS AT</span><div class="seg" id="aimhit"><button data-v="face" title="5.2 ft over the spot">FACE</button><button data-v="spot" title="The surface under the click">SURFACE</button></div></div>
-  <div class="row"><span class="lab">PICK</span><button id="selall" title="Every light shown">ALL</button><button id="seltype" title="Every light of this type">SAME TYPE</button><button id="selnone" title="Let go (Esc)">NONE</button></div>
+  <div class="row pick"><span class="lab">PICK</span><button id="selall" title="Every light shown">ALL</button><button id="seltype" title="Every light of this type">SAME TYPE</button><button id="selnone" title="Let go (Esc)">NONE</button></div>
 </div>
 <div id="tools" role="toolbar" aria-label="Tools">
   <div class="row"><div class="seg"><button data-tool="select" title="Click a light. Shift or Ctrl adds (Q)">SELECT</button><button data-tool="box" title="Drag a box round lights (R)">BOX</button><button data-tool="move" title="Drag the handles to hang it elsewhere (W)">MOVE</button><button data-tool="aim" title="Click where it points, or drag the handles (E)">AIM</button><button data-tool="pin" title="Click the set to drop a footcandle pin (D)">DROP PIN</button></div>

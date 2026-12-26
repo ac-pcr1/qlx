@@ -56,10 +56,10 @@ try {
   // As in the report: footcandles left on from before, with the old one-list-for-everything pins in storage.
   const page = await open({ viewport: { width: 1440, height: 900 } }, () => { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); localStorage.setItem('qlx.viewer.fc', '1'); localStorage.setItem('qlx.viewer.pins', JSON.stringify([{ x: 900, y: 5.2, z: 900, nx: 1, nz: 0 }])); } });
   await fetch(`${url}/api/command`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: { op: 'fire', space: 'studio-a', look: Object.keys(JSON.parse(readFileSync(show)).looks)[0] } }) }).catch(() => {});
-  let a, b;
+  let a, b, other;
   await step('nothing picked: no trim or aim block', async () => assert.equal(await page.isVisible('#edit'), false));
   await step('a click picks a light with footcandles on, and drops no pin', async () => {
-    [a, b] = await clear(page); assert.ok(a && b, 'two lights clear of the panels');
+    [a, b, other] = await clear(page); assert.ok(a && b, 'two lights clear of the panels');
     await page.mouse.click(...await at(page, a)); assert.deepEqual(await picked(page), [a]); assert.equal(await pins(page), 0); assert.ok(await page.isVisible('#edit'));
   });
   await step('Shift adds, ALL and SAME TYPE pick many', async () => {
@@ -119,9 +119,23 @@ try {
     await page.setInputFiles('#modelfile', { name: 'studio.glb', mimeType: 'model/gltf-binary', buffer: studioGlb('SMOKE STUDIO', lights) }); await wait; await ready(page);
     await page.waitForFunction(() => window.viewerTest.S.model, null, { timeout: 10000 });
     assert.equal(await pins(page), 0, 'pins of the plain floor'); assert.match(await page.textContent('#info'), /SMOKE STUDIO/);
-    assert.equal(await page.textContent('#fromroom'), 'PLACE 2 LIGHTS FROM MODEL'); await page.click('#fromroom');
+    assert.equal(await page.textContent('#fromroom'), 'MODEL POSITIONS 2'); await page.click('#fromroom');
     near(await feet(page, a), [12, 13, -30]); near(await feet(page, b, 'target'), [28, 5, -22]); assert.equal((await picked(page)).length, 2);
     await page.click('#savepos'); await page.waitForFunction(() => /^SAVED 2/.test(document.querySelector('#editsay').textContent)); await shot(page, 'wide');
+  });
+  await step('FILTER hides a universe and type here and nowhere else, and stays off after a reload', async () => {
+    const k = await page.evaluate(id => { const F = window.viewerTest.S.show.fixtures[id]; return `${F.universe}|${F.type}`; }, a), off = () => page.evaluate(id => window.viewerTest.S.fx.get(id).g.visible, a);
+    await page.click('[data-sec=show]'); await page.click(`#types [data-k="${k}"]`); assert.equal(await off(), false); assert.match(await page.textContent('#info'), /HIDDEN/); await shot(page, 'filter');
+    await page.reload(); await ready(page); assert.equal(await off(), false); await page.click('[data-sec=show]').catch(() => {}); if (!await page.isVisible('#types')) await page.click('[data-sec=show]');
+    await page.click(`#types [data-k="${k}"]`); assert.equal(await off(), true);
+  });
+  await step('lights with no show position hang where the model has them, the rest wait aside', async () => {
+    await fetch(`${url}/api/command`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: { op: 'place', positions: { [a]: null, [b]: null, [other]: null } } }) });
+    await page.waitForFunction(id => !window.viewerTest.S.show.fixtures[id].map, a); near(await feet(page, a), [12, 13, -30]); near(await feet(page, b, 'target'), [28, 5, -22]);
+    assert.equal(await page.evaluate(id => window.viewerTest.S.fx.get(id).g.visible, other), false); assert.match(await page.textContent('#loose'), /UNPLACED 1/);
+    await page.click('#loose'); assert.ok((await feet(page, other))[2] > 0, 'past the front edge');
+    await page.evaluate(id => window.viewerTest.edit.pick([id], 'set'), a); await page.fill('#px', '20'); await page.press('#px', 'Enter'); near(await feet(page, a), [20, 13, -30]);
+    await page.click('#savepos'); await page.waitForFunction(() => /^SAVED 1/.test(document.querySelector('#editsay').textContent)); near(await feet(page, a), [20, 13, -30]);
   });
   await step('STAGE moves a light on the plan and keeps its trim and aim', async () => {
     await fetch(`${url}/api/command`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: { op: 'place', positions: { [a]: { x: 40, y: 40 } } } }) });
@@ -135,13 +149,14 @@ try {
     await phone.tap('[data-tool=aim]'); await shot(phone, 'phone-picked');
     const over = await phone.evaluate(() => { const r = q => document.querySelector(q).getBoundingClientRect(), e = r('#edit'), t = r('#tools'); return { gap: t.top - e.bottom, right: innerWidth - Math.max(e.right, t.right), bottom: innerHeight - t.bottom }; });
     assert.ok(over.gap >= 0 && over.right >= 0 && over.bottom >= 0, JSON.stringify(over));
+    await phone.tap('#editfold'); assert.ok(await phone.isVisible('#trim')); await shot(phone, 'phone-numbers'); await phone.tap('#editfold');
     await phone.tap('#fold'); assert.ok(await phone.isVisible('#space')); await shot(phone, 'phone-options');
   });
   await phone.context().close();
   const elo = await open({ viewport: { width: 1024, height: 600 }, hasTouch: true });
   await step('small touch screen: the options scroll inside the screen and fold', async () => {
-    await shot(elo, 'small'); await elo.click('#fold').catch(() => {});
-    const h = await elo.evaluate(() => document.querySelector('#hud').getBoundingClientRect().bottom); assert.ok(h <= 600, `ends at ${h}`); await shot(elo, 'small-other');
+    await shot(elo, 'small'); await elo.click('#fold');
+    const h = await elo.evaluate(() => document.querySelector('#hud').getBoundingClientRect().bottom); const t = await elo.evaluate(() => document.querySelector('#tools').getBoundingClientRect().top); assert.ok(h <= t, `options end at ${h}, tools start at ${t}`); await shot(elo, 'small-other');
   });
   await step('no page errors', async () => assert.deepEqual(errors, []));
 } finally { await browser.close(); srv.kill(); }

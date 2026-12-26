@@ -38,7 +38,10 @@ html,body{overflow:hidden;font-family:var(--mono)}
 #editsay.bad{color:#ff8a80}
 #edit{top:10px;right:10px;width:300px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 #editid{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#editnote{margin-left:auto;font-size:10px;white-space:nowrap}
+#editfold{margin-left:auto;flex:none}
+#edit button#editfold{padding:4px 8px;font-size:10px}
+#edit.fold>:not(:first-child):not(#aimrow){display:none}
+#editnote{font-size:10px;white-space:nowrap}
 .xyz{display:grid;grid-template-columns:44px 1fr 1fr 1fr;gap:6px;align-items:end}
 .xyz .lab{padding-bottom:8px}
 .xyz label{display:flex;flex-direction:column;gap:2px;font:600 10px var(--mono);color:var(--mut)}
@@ -50,6 +53,11 @@ html,body{overflow:hidden;font-family:var(--mono)}
 #tip{position:fixed;pointer-events:none;background:#07090bee;border:1px solid var(--ln);border-radius:4px;padding:4px 8px;font-size:11px;white-space:nowrap;z-index:5}
 #tip .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 #hud .lab,#edit .lab{color:var(--mut);font:600 10px var(--mono);letter-spacing:.08em}
+#types{display:flex;flex-direction:column;gap:3px;max-height:230px;overflow-y:auto}
+#hud #types button{display:flex;gap:8px;padding:4px 8px;font-size:10px;text-align:left;opacity:.55;text-decoration:line-through}
+#hud #types button.on{opacity:1;text-decoration:none;border-color:var(--ln);background:var(--p2);color:var(--tx);box-shadow:none}
+#types span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#types i{font-style:normal;color:var(--mut)}
+#hud #types button.on::before{content:"";width:6px;height:6px;align-self:center;border-radius:50%;background:var(--live)}
 #pinlist{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto}
 #pinlist .v{flex:1;font-size:11px;white-space:nowrap}
 #hud #pinlist button{padding:4px 6px;font-size:10px}
@@ -68,6 +76,8 @@ html,body{overflow:hidden;font-family:var(--mono)}
   .xyz input,#hud input[type=number]{font-size:16px}
   .xyz .lab{padding-bottom:16px}
 }
+/* Where the options could reach the tool bar, they stop above it. */
+@media (max-width:1120px){#hud{max-height:calc(100dvh - 20px - var(--tools-h,60px))}}
 /* Phone upright: the picked light sits over the tool bar, the options open over both. */
 @media (max-width:760px) and (orientation:portrait){
   #edit{top:auto;left:10px;right:10px;width:auto;bottom:var(--tools-h,120px);gap:6px}

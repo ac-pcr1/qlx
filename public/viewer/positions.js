@@ -19,10 +19,14 @@ export function planOf(count, rigPlan, k = 1, head = 14) {
   return { W, D: W * 0.75, cx: 0, cz: 0, head };
 }
 // A light with no position waits in a grid. Its place there goes by its order in the space, so placing one light does not
-// shift the others.
-export function slotOf(k, count) {
+// shift the others. aside: past the front edge of a room whose own lights are placed, so the two never mix.
+export function slotOf(k, count, aside) {
   const cols = Math.max(4, Math.ceil(Math.sqrt(count * 1.8))), rows = Math.max(1, Math.ceil(count / cols));
-  return { x: 6 + (88 * ((k % cols) + 0.5)) / cols, y: 8 + (84 * (Math.floor(k / cols) + 0.5)) / rows };
+  return { x: 6 + (88 * ((k % cols) + 0.5)) / cols, y: (aside ? 108 : 8) + (84 * (Math.floor(k / cols) + 0.5)) / rows };
+}
+// A place in feet as a show map: how a pack's own positions become the starting point for edits.
+export function mapFrom(pos, target, plan) {
+  return withTarget({ x: r3(pctX(plan, pos[0])), y: r3(pctY(plan, pos[2])), trim: r3(pos[1]) }, plan, target);
 }
 const toX = (p, x) => (x / 100 - 0.5) * p.W + p.cx, toZ = (p, y) => (y / 100 - 0.5) * p.D + p.cz;
 const pctX = (p, x) => ((x - p.cx) / p.W + 0.5) * 100, pctY = (p, z) => ((z - p.cz) / p.D + 0.5) * 100;
@@ -37,6 +41,7 @@ export function place(map, plan, slot) {
   else target = [plan.cx + (x - plan.cx) * 0.45, TALENT, plan.cz + (z - plan.cz) * 0.45 + plan.D * 0.08];
   return { pos: [x, y, z], target };
 }
+const start = (map, slot) => ({ ...(map || { x: slot.x, y: Math.min(100, slot.y) }) });   // a light set aside comes in to the edge
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const TRIM_MIN = 0.5, TRIM_MAX = 150;
 function withTarget(m, plan, t) {
@@ -47,14 +52,14 @@ function withTarget(m, plan, t) {
 }
 // Hang it at pos. It keeps pointing at the same spot; a change of trim alone writes no aim the light did not have.
 export function moveTo(map, plan, slot, pos) {
-  const now = place(map, plan, slot), m = { ...(map || slot) };
+  const now = place(map, plan, slot), m = start(map, slot);
   m.trim = r3(clamp(pos[1], TRIM_MIN, TRIM_MAX));
   if (Math.hypot(pos[0] - now.pos[0], pos[2] - now.pos[2]) < 0.002) return m;
   m.x = r3(clamp(pctX(plan, pos[0]), 0, 100)); m.y = r3(clamp(pctY(plan, pos[2]), 0, 100));
   return withTarget(m, plan, now.target);
 }
 export function aimAt(map, plan, slot, target) {
-  return withTarget({ ...(map || slot) }, plan, target);
+  return withTarget(start(map, slot), plan, target);
 }
 // How far a group can shift and stay on the plan with its spacing kept.
 export function limitShift(positions, plan, d) {
