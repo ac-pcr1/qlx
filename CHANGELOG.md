@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Demo
+- Output is on in the public demo: the banner reads LIVE and DIAGNOSTICS > sACN shows the levels. Nothing is sent on any network and the demo listens to none.
+
 ## 0.8.1 (2026-12-25)
 
 ### Setup

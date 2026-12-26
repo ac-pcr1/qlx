@@ -307,7 +307,9 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
         super::pair::config(&raw)
     };
+    // The demo shows output as on, so levels can be seen in the sACN monitor, but nothing goes onto a network.
     let mut sacn_out = match &opts.sacn {
+        _ if opts.demo => Some(super::sacn::SacnOut::local_only().map_err(|e| format!("sACN: {e}"))?),
         Some(c) => Some(super::sacn::SacnOut::new(c.clone()).map_err(|e| format!("sACN: {e}"))?),
         None => None,
     };
@@ -321,9 +323,9 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
             engine.lock().unwrap().log_push(json!({ "at": at, "input": "SYSTEM", "by": "system", "cmd": null, "ok": false, "message": format!("SACN CID NOT SAVED: {e}") }));
         }
     }
-    let mon = if opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
+    let mon = if opts.demo || opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
         let us: Vec<u16> = engine.lock().unwrap().show.spaces.values().flat_map(|s| s.universes.keys().copied()).collect();
-        let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, true);
+        let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, !opts.demo); // the demo listens to nothing
         if let Some(o) = sacn_out.as_mut() {
             m.set_own_cid(&o.cid());
             let t = Arc::clone(&m);

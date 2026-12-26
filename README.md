@@ -64,7 +64,7 @@ docker run --rm -p 8080:8080 -v qlx-data:/data qlx
 ```
 
 Only HTTP is published. RossTalk, closures, OSC and sACN need `--network host`. Extra flags go in `LX_ARGS`.
-`-e QLX_DEMO=1` is the public demo: a throwaway show, no output, no inputs; `/data` and the flags are ignored. The demo asks for no PIN: SETTINGS is open to visitors, and a reset puts everything back.
+`-e QLX_DEMO=1` is the public demo: a throwaway show, no inputs; output shows as on and is seen in DIAGNOSTICS > sACN only (nothing is sent on a network); `/data` and the flags are ignored. The demo asks for no PIN: SETTINGS is open to visitors, and a reset puts everything back.
 
 ## Install
 
