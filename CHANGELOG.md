@@ -2,10 +2,6 @@
 
 ## 0.8.2 (2026-12-26)
 
-### 3D viewer
-- A viewer pack that holds none of a space's fixtures (another studio's, in `~/QLX/viewer`) no longer takes over and leaves the set dark: that space draws from the show's plan.
-- Hidden viewer controls (PACK/PLAIN, trim/aim) now stay hidden.
-
 ### Demo shows
 - Five starter shows, built into the program: small remote, film set, corporate install, TV studio, TV station (3 studios). Every install has them.
 - Each starter show has 9 or more effects across its groups (colour waves and punches, chases, pulses, sparkle, fire, flicker, lightning, TV glow), with effect buttons on the kiosk pages of the corporate and TV shows.
@@ -30,6 +26,8 @@
 - FILTER hides lights by universe and type (house dimmers), in the viewer only. Dimmers with a name and dimmers with only a number are separate. UNPLACED shows or hides lights with no position. Placing one no longer shifts the others.
 - A model or pack can carry its units, floor rectangle, camera, layers and light positions (`docs/design/viewer-3d.md`). Channels with no position in the show hang there and can be moved.
 - `fixtures.<id>.map.target` `[x %, y %, height ft]`: the point a light is aimed at. `aim` is still read, and still written for older versions. Moving a light on STAGE keeps its trim and aim.
+- A viewer pack that holds none of a space's fixtures (another studio's, in `~/QLX/viewer`) no longer takes over and leaves the set dark: that space draws from the show's plan.
+- Hidden viewer controls (PACK/PLAIN, trim/aim) now stay hidden.
 
 ### Demo
 - Output is on in the public demo: the banner reads LIVE and DIAGNOSTICS > sACN shows the levels. Nothing is sent on any network and the demo listens to none.
