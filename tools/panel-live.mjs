@@ -300,6 +300,13 @@ test('effect graph: the marker stands where the live output is, for a wave and f
     await T.cmd({ op: 'fx', space: 'interview', fx: id, on: false });
   }
 }, { edit: d => { d.effects.hues = { name: 'Hues', space: 'interview', generator: 'tv', targets: ['bg'], settings: { scene: 0.8, colour: 90, amount: 20 } }; } });
+test('command line: a colour wave takes SHAPE by the names an intensity wave uses', async T => {
+  await T.open('edit', 'bus');
+  for (const [word, kept] of [['RAMP', 'ramp'], ['TRIANGLE', 'linear'], ['SQUARE', 'step'], ['SINE', 'smooth']]) {
+    const r = await QLX.line(`FX team-wave SHAPE ${word}`); must(r?.ok !== false, `${word}: ${r?.message}`);
+    must((await T.doc()).effects['team-wave'].settings.shape === kept, `${word}: saved ${(await T.doc()).effects['team-wave'].settings.shape}`);
+  }
+});
 test('effect graph: every template draws with no targets, and says it puts out nothing', async T => {
   await T.open('edit', 'bus');
   const ids = await until(() => { const l = $$('#fxtemplates [data-template]').map(b => b.dataset.template); return l.length > 5 && l; });
