@@ -285,7 +285,7 @@ async function bigPicker(port) {
             if (!a.contains(b) && Math.min(A.right, B.right) - Math.max(A.left, B.left) > 1 && Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 1) out.push(`${a.className} ${a.textContent.slice(0, 20)} lies over ${b.className} ${b.textContent.slice(0, 20)}`);
           }
           // Names are not cut to nothing, and the map shows its picture.
-          for (const b of document.querySelectorAll('#fxpicker .fxall b')) if (b.getBoundingClientRect().width < Math.min(40, b.scrollWidth)) out.push(`${b.textContent} has no room`);
+          for (const b of document.querySelectorAll('#fxpicker .fxall b')) if (b.clientWidth < 40 && b.scrollWidth > b.clientWidth + 1) out.push(`${b.textContent} has no room`);
           for (const b of document.querySelectorAll('#fxpicker .fxch b')) if (b.scrollWidth > b.clientWidth + 1) out.push(`channel ${b.textContent} is cut`);
           // In each icon: the fixture, its number under it, its place in the spread at the top right.
           for (const el of document.querySelectorAll('#fxpicker .fxch')) {
