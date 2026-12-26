@@ -56,7 +56,7 @@ jobs:
       - run: node tools/panel-live.mjs
       # The 3D viewer: pick, move, aim, save, pins, a dropped-in model, small screens. Pictures are kept as an artifact.
       - run: node --test test/viewer-positions.test.mjs
-      - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" VIEWER_SHOTS="$RUNNER_TEMP/viewer" VIEWER_LOG=1 node tools/viewer-smoke.mjs
+      - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" VIEWER_SHOTS="$RUNNER_TEMP/viewer" node tools/viewer-smoke.mjs
       - if: always()
         uses: actions/upload-artifact@v7
         with:

@@ -133,9 +133,10 @@ function info() {
     S.packOk
       ? (usePack() ? `PACK ${S.pack.name}${S.pack.model ? '' : ' (NO MODEL)'}` : `PLAIN · PACK ${S.pack.name} AVAILABLE`)
       : 'NO PACK · RIG FROM SHOW',
-    `${placed}/${n} PLACED${S.unplaced ? ` · ${S.unplaced} UNPLACED` : ''} · ${lit} LIT${hid ? ` · ${hid} HIDDEN` : ''}`,
+    `${placed}/${n} PLACED${S.unplaced ? ` · ${S.unplaced} UNPLACED` : ''} · ${lit} LIT`,
     S.levelsAt ? `LEVELS ${Math.max(0, Date.now() - S.levelsAt)} MS` : 'LEVELS —',
     ...(S.pack?.problems || []).slice(0, 3).map(p => `! ${p}`),
+    ...(hid ? [`${hid} HIDDEN`] : []),
   ];
   $('#info').textContent = lines.join('\n');
 }
@@ -487,6 +488,7 @@ function filterLoad() {
 }
 function redraw() {
   for (const [id, f] of S.fx) f.g.visible = shown(id);
+  if (!edit.selection.every(shown)) edit.pick(edit.selection.filter(shown), 'set');
   light(); fcDirty(true); edit.sync(); roomRow(); info();
 }
 function roomRow() {

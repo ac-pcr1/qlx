@@ -53,12 +53,12 @@ html,body{overflow:hidden;font-family:var(--mono)}
 #tip{position:fixed;pointer-events:none;background:#07090bee;border:1px solid var(--ln);border-radius:4px;padding:4px 8px;font-size:11px;white-space:nowrap;z-index:5}
 #tip .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 #hud .lab,#edit .lab{color:var(--mut);font:600 10px var(--mono);letter-spacing:.08em}
-#types{display:flex;flex-direction:column;gap:3px;max-height:230px;overflow-y:auto}
+#types{flex:none;display:flex;flex-direction:column;gap:3px;max-height:230px;overflow-y:auto}
 #hud #types button{display:flex;gap:8px;padding:4px 8px;font-size:10px;text-align:left;opacity:.55;text-decoration:line-through}
 #hud #types button.on{opacity:1;text-decoration:none;border-color:var(--ln);background:var(--p2);color:var(--tx);box-shadow:none}
 #types span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#types i{font-style:normal;color:var(--mut)}
 #hud #types button.on::before{content:"";width:6px;height:6px;align-self:center;border-radius:50%;background:var(--live)}
-#pinlist{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto}
+#pinlist{flex:none;display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto}
 #pinlist .v{flex:1;font-size:11px;white-space:nowrap}
 #hud #pinlist button{padding:4px 6px;font-size:10px}
 #pins[hidden]{display:none}
