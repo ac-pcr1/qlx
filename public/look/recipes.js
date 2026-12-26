@@ -49,19 +49,51 @@
   const change = fn => { fn(); dirty = true; remount(); };
 
   // ---- graph: asked of the engine 150 ms after the last change ----
+  // graph: { data, svg, note, page, at } what is drawn; page counts windows from the effect's start.
+  let graph = null, frame = 0, phase = null;
   function schedulePreview() {
     clearTimeout(timer);
-    timer = setTimeout(preview, 150);
+    timer = setTimeout(() => preview(), 150);
   }
-  async function preview() {
+  async function preview(page = null) {
     if (!$('#fxgraphbox') || !draft) return;
-    const n = ++asked;
-    const r = await Q.call('POST', '/api/fx/preview', { effect: draft });
+    const n = ++asked, from = page != null && graph ? page * graph.data.cycles : undefined;
+    const r = await Q.call('POST', '/api/fx/preview', { effect: draft, from });
     const box = $('#fxgraphbox');
     if (n !== asked || !box) return;
+    graph = null;
     if (!r.ok) box.replaceChildren(h('div', { class: 'busmsg bad m', role: 'alert' }, r.message));
-    else if (!r.tracks.length) box.replaceChildren(h('div', { class: 'dim m' }, 'NONE OF THE TARGETS CAN DO COLOUR'));
-    else box.replaceChildren(Q.fxGraph(r), h('div', { class: 'dim busfield-hint' }, `${r.window.toFixed(2)} s · over a white look at 30%`));
+    else if (!r.tracks.length) box.replaceChildren(h('div', { class: 'dim m' }, `NONE OF THE TARGETS CAN DO ${draft.generator.startsWith('colour_') ? 'COLOUR' : up(draft.settings.param || 'INTENSITY')}`));
+    else {
+      const note = h('div', { class: 'dim busfield-hint', id: 'fxgraphnote' });
+      graph = { data: r, svg: Q.fxGraph(r), note, page: Math.round(r.from / r.cycles), at: performance.now() };
+      box.replaceChildren(...[r.example ? h('div', { class: 'fxexample m', role: 'status' }, h('b', {}, 'EXAMPLE FIXTURES'), ' NO TARGETS PICKED: THIS EFFECT PUTS OUT NOTHING') : null, graph.svg, note].filter(Boolean));
+      if (!frame) sweep();
+    }
+  }
+  // Running and saved: the marker stands where the engine says the effect is. Otherwise it plays the draft through.
+  function sweep() {
+    frame = 0;
+    if (!graph?.svg.isConnected) return;
+    frame = requestAnimationFrame(sweep);
+    const { data, svg, note } = graph, now = performance.now();
+    const run = !dirty && Q.connected && Q.spaceState(spaceId()).bus?.find(o => o.recipe === selected);
+    let share;
+    if (run && Number.isFinite(run.cycles)) {
+      if (phase?.run !== run) phase = { run, at: now };
+      const windows = (run.cycles + run.hz * (now - phase.at) / 1000) / data.cycles, page = Math.floor(windows);
+      const want = data.repeats == null ? page : Math.min(page, data.repeats);
+      // An effect that never repeats is asked for again as it goes, a few times a second at most.
+      if (want !== graph.page && !graph.asking && now - graph.at > 250) { graph.asking = true; preview(want); }
+      share = windows - page;
+    } else share = ((now - graph.at) / 1000 / data.window) % 1;
+    svg.mark(share);
+    const live = !!(run && Number.isFinite(run.cycles));
+    if (graph.live !== live) {
+      graph.live = live;
+      svg.classList.toggle('live', live);
+      note.textContent = `${data.window.toFixed(2)} s · over a ${data.under_sat ? 'full colour look at 30% · HUE ALONE DOES NOT SHOW ON WHITE' : 'white look at 30%'}${data.of > data.tracks.length ? ` · ${data.tracks.length} OF ${data.of} FIXTURES` : ''}${live ? ' · MARKER: LIVE OUTPUT' : ''}`;
+    }
   }
 
   // ---- colours ----
@@ -184,10 +216,11 @@
         setting('decay', 'DECAY s', 0.6, time), setting('gap', 'GAP s', 0.15, time),
       ];
     }
+    // The waveforms PULSE has, running through the colours. The file keeps the first three under their older names.
     return [
       speedField(),
       word('blend', 'BLEND', [['straight', 'STRAIGHT'], ['wheel', 'COLOUR WHEEL']]),
-      word('shape', 'SHAPE', [['smooth', 'SMOOTH'], ['linear', 'LINEAR'], ['step', 'STEP']]),
+      word('shape', 'SHAPE', [['smooth', 'SINE'], ['linear', 'TRIANGLE'], ['step', 'SQUARE'], ['ramp', 'RAMP'], ['saw', 'SAW']]),
       word('direction', 'DIRECTION', [['forward', 'FORWARD'], ['reverse', 'REVERSE']]),
     ];
   }
@@ -195,7 +228,7 @@
   function targetsField() {
     const count = h('span', { class: 'dim m' });
     const inp = h('input', { class: 'm', type: 'text', id: 'fxtargets', value: (draft.targets || []).join(' '), placeholder: '1-5+23-30+G3 or group ids', 'aria-label': 'targets' });
-    const say = () => { count.textContent = draft.targets?.length ? `${draft.targets.join(' ')}` : 'NONE YET · THE GRAPH SHOWS FOUR EXAMPLE PLACES'; };
+    const say = () => { count.textContent = draft.targets?.length ? `${draft.targets.join(' ')}` : 'NONE YET · NO OUTPUT'; };
     const commit = () => {
       const raw = inp.value.trim();
       let targets = raw ? raw.split(/[\s,]+/).filter(Boolean) : [];

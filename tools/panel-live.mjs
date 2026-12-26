@@ -276,6 +276,40 @@ test('effect editor: another space asks about unsaved edits', async T => {
   pickOption($('#cmdspace'), 'flash1'); await sleep(200); await answer('DISCARD'); await sleep(500);
   must(QLX.space === 'flash1', 'DISCARD did not go on');
 });
+test('effect graph: the marker stands where the live output is, for a wave and for one that never repeats', async T => {
+  await T.open('edit', 'bus');
+  await T.cmd({ op: 'fire', space: 'interview', look: 'day', fade: 0 });
+  const bg1 = Object.entries((await T.doc()).fixtures).filter(([, F]) => F.space === 'interview').findIndex(([id]) => id === 'bg-1');
+  for (const id of ['team-wave', 'hues']) {
+    await press($(`.busitem[data-effect="${id}"]`));
+    await T.cmd({ op: 'fx', space: 'interview', fx: id, on: true });
+    must(await until(() => $('svg.fxgraph')?.classList.contains('live')), `${id}: the graph does not follow the running effect`);
+    await sleep(1500);
+    const seen = new Set();
+    let far = 0;
+    for (let i = 0; i < 12; i++) {
+      const live = (await T.get('api/levels?space=interview')).spaces.interview.c[bg1];
+      const dot = $('svg.fxgraph .fxdot.colour'), rgb = dot.getAttribute('fill').match(/\d+/g).map(Number);
+      if (Math.max(...rgb.map((v, j) => Math.abs(v - parseInt(live.slice(1 + 2 * j, 3 + 2 * j), 16)))) > 30) { far++; T.note = `${rgb} for ${live}`; }
+      seen.add(dot.getAttribute('cx'));
+      await sleep(330);
+    }
+    // One reading may straddle a scene's cut.
+    must(far <= (id === 'hues' ? 2 : 0), `${id}: the marker was not on the output ${far} times of 12 (${T.note})`);
+    must(seen.size > 9, `${id}: the marker stood still`);
+    await T.cmd({ op: 'fx', space: 'interview', fx: id, on: false });
+  }
+}, { edit: d => { d.effects.hues = { name: 'Hues', space: 'interview', generator: 'tv', targets: ['bg'], settings: { scene: 0.8, colour: 90, amount: 20 } }; } });
+test('effect graph: every template draws with no targets, and says it puts out nothing', async T => {
+  await T.open('edit', 'bus');
+  const ids = await until(() => { const l = $$('#fxtemplates [data-template]').map(b => b.dataset.template); return l.length > 5 && l; });
+  for (const id of ids) {
+    await press($(`[data-template="${id}"]`));
+    must(await until(() => $$('svg.fxgraph .fxtrack').length === 4), `${id}: not drawn`);
+    must($('.fxexample')?.innerText.includes('PUTS OUT NOTHING'), `${id}: not marked as an example`);
+    await press($('.bushead button.danger')); await sleep(60);
+  }
+});
 for (const [page, pickIt] of [['bus', '.busitem[data-effect="bg-wipe"]'], ['recordings', '[data-recording="r1"]']]) test(`${page} editor: typing goes on through another station's edit`, async T => {
   await T.open('edit', page);
   await press($(pickIt)); await sleep(200);

@@ -316,6 +316,8 @@ pub fn bus_status_row(r: &EffectDef, inst: &BusInst, now: f64, fxgm_pct: f64) ->
         "kind": r.kind(),
         "level": lvl,
         "hz": hz,
+        // Where it is now, so the graph's marker stands at what the lights are doing.
+        "cycles": (effects::cycles(inst, now) * 10_000.0).round() / 10_000.0,
     });
     if let Some(rate) = &inst.rate {
         let rate_v = if let Some(hz) = rate.hz {

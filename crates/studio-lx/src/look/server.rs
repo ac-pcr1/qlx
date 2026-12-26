@@ -2366,15 +2366,14 @@ fn route(sh: &Shared, method: &str, path_full: &str, body: Value, ctx: &ReqCtx) 
             }
             // Sampled from a copy, so a slow graph never holds up the frame being sent.
             let show = sh.engine.lock().unwrap().show.clone();
-            let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-            let def = super::effects::compile(body["effect"]["id"].as_str().unwrap_or("preview"), &body["effect"], &show, &mut errors, &mut warnings);
-            match def {
-                Some(def) => {
-                    let mut v = json!(super::effects::preview::preview(&show, &def));
+            let from = body["from"].as_f64().filter(|n| (0.0..=1e9).contains(n));
+            match super::effects::preview::preview_of(&body["effect"], &show, from) {
+                Ok(p) => {
+                    let mut v = json!(p);
                     v["ok"] = json!(true);
                     (200, v)
                 }
-                None => (200, json!({ "ok": false, "message": errors.join("; ") })),
+                Err(m) => (200, json!({ "ok": false, "message": m })),
             }
         }
         "GET /api/capture" => (200, sh.capture.view(q.get("id").map(|s| s.as_str()))),

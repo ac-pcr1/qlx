@@ -943,15 +943,17 @@ fn fx_fields(show: &Value, mut next: Value, cmd: &Value) -> Out {
     let s = &cmd["set"];
     let id = s_of(&cmd["id"]);
     let Some(mut o) = flat_effect(&next["effects"][id]) else {
-        // Colour effects take only the fields every effect has.
+        // Colour effects take the fields every effect has, and a colour wave its SHAPE by the names an intensity wave uses.
+        let wave = next["effects"][id]["generator"] == "colour_wave";
         let colour = up(&s_of(&next["effects"][id]["generator"]).replace('_', " "));
         const COMMON: [&str; 11] = ["name", "spread", "order", "seed", "in", "out", "priority", "stopOnTake", "rate", "duration", "exclusive"];
-        if let Some(bad) = entries(s).into_iter().map(|(k, _)| k).find(|k| !COMMON.contains(&k.as_str())) {
+        if let Some(bad) = entries(s).into_iter().map(|(k, _)| k).find(|k| !COMMON.contains(&k.as_str()) && !(wave && k.as_str() == "shape")) {
             return fail(format!("{} IS A {colour}: NO {}", label("fx", id, show), up(bad)));
         }
         let o = &mut next["effects"][id];
         if !s["name"].is_null() { o["name"] = json!(js_str(&s["name"]).trim()); }
         for k in ["spread", "order", "seed", "in", "out", "priority", "stopOnTake"] { if let Some(v) = s.get(k) { o[k] = v.clone(); } }
+        if let Some(shape) = s["shape"].as_str() { o["settings"]["shape"] = json!(match shape { "sine" => "smooth", "triangle" => "linear", "square" => "step", x => x }); }
         common_fields(o, s);
         return done(next, format!("{} SET", label("fx", id, show)));
     };

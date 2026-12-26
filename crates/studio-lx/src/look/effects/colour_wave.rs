@@ -1,4 +1,4 @@
-//! Colour Wave: two or more colours following each other across the targets.
+//! Colour Wave: a waveform that runs through a list of colours, as an intensity wave runs between LOW and HIGH.
 
 use serde_json::Value;
 
@@ -6,9 +6,13 @@ use super::mix::{mix, Blend, Colour};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaveShape {
+    /// SINE, TRIANGLE and SQUARE on the panel. With three or more colours they go round the list, last to first.
     Smooth,
     Linear,
     Step,
+    /// First colour to last (or last to first), then a jump back.
+    Ramp,
+    Saw,
 }
 
 #[derive(Debug, Clone)]
@@ -34,7 +38,9 @@ impl ColourWave {
             "smooth" => WaveShape::Smooth,
             "linear" => WaveShape::Linear,
             "step" => WaveShape::Step,
-            _ => return Err("shape must be smooth, linear or step".into()),
+            "ramp" => WaveShape::Ramp,
+            "saw" => WaveShape::Saw,
+            _ => return Err("shape must be smooth, linear, step, ramp or saw".into()),
         };
         let reverse = match super::word(s, "direction", "forward") {
             "forward" => false,
@@ -53,14 +59,37 @@ impl ColourWave {
 
     /// `at` with one fixture's own colours (a saved palette gives each its own).
     pub fn at_of(&self, colours: &[Colour], cf: f64) -> Colour {
-        let n = colours.len();
-        let x = (cf - cf.floor()) * n as f64;
+        let (i, j, f) = self.between(colours.len(), cf);
+        mix(colours[i], colours[j], f, self.blend)
+    }
+
+    /// Which two of `n` colours it is between at `cf` cycles, and how far from the first to the second.
+    fn between(&self, n: usize, cf: f64) -> (usize, usize, f64) {
+        let ph = cf - cf.floor();
+        if let WaveShape::Ramp | WaveShape::Saw = self.shape {
+            let x = (if self.shape == WaveShape::Saw { 1.0 - ph } else { ph }) * (n - 1) as f64;
+            let i = (x.floor() as usize).min(n - 2);
+            return (i, i + 1, x - i as f64);
+        }
+        let x = ph * n as f64;
         let i = (x.floor() as usize).min(n - 1);
         let f = match self.shape {
-            WaveShape::Step => 0.0,
             WaveShape::Linear => x - i as f64,
             WaveShape::Smooth => (1.0 - (std::f64::consts::PI * (x - i as f64)).cos()) / 2.0,
+            _ => 0.0,
         };
-        mix(colours[i], colours[(i + 1) % n], f, self.blend)
+        (i, (i + 1) % n, f)
+    }
+
+    /// Goes round the list from the last colour straight to the first (three or more colours that fade).
+    pub fn goes_round(&self) -> bool {
+        self.colours.len() > 2 && matches!(self.shape, WaveShape::Smooth | WaveShape::Linear)
+    }
+
+    /// The waveform itself: 0 is the first colour, 1 the second and so on. Going round, the first is also at the top.
+    pub fn place(&self, cf: f64) -> f64 {
+        let n = self.colours.len();
+        let (i, j, f) = self.between(n, cf);
+        if j < i && !self.goes_round() { i as f64 * (1.0 - f) } else { i as f64 + f }
     }
 }

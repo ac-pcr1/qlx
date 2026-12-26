@@ -1777,10 +1777,20 @@ tr.guarded.unsaved{box-shadow:inset 4px 0 0 var(--edited)}
 
 /* EDIT · FX: the effect graph and its colour list */
 .fxgraphbox{margin:0 0 12px}
-.fxgraph{display:block;width:100%;height:auto;max-height:46vh;background:var(--p2);border:1px solid var(--ln);border-radius:6px;padding:4px}
+.fxexample{margin:0 0 6px;padding:6px 10px;border:1px dashed #e8b14a;border-radius:6px;color:#e8b14a;font-size:12px}
+.fxgraph{display:block;width:100%;height:auto;max-height:52vh;background:var(--p2);border:1px solid var(--ln);border-radius:6px;padding:4px}
 .fxgraph .fxplot{fill:var(--p1);stroke:var(--ln);stroke-width:1}
 .fxgraph .fxgrid{stroke:var(--ln);stroke-dasharray:3 4}
 .fxgraph .fxline{fill:none;stroke:var(--layer-color,#5fd4c8);stroke-width:2;vector-effect:non-scaling-stroke}
+.fxgraph .fxline.colour{stroke:#fff}
+.fxgraph .fxhalo{fill:none;stroke:#000;stroke-width:4.5;opacity:.65;vector-effect:non-scaling-stroke}
+.fxgraph .fxfill{opacity:.8}
+.fxgraph .fxchip{stroke:var(--ln);stroke-width:1}
+.fxgraph .fxdot{stroke:#fff;stroke-width:1.5}
+.fxgraph .fxdot:not(.colour){fill:var(--layer-color,#5fd4c8)}
+.fxgraph.live .fxmarker{stroke:var(--air);stroke-width:2.5;opacity:1}
+.fxgraph .fxparam,.fxgraph .fxstop{fill:currentColor;font:600 9px var(--mono);opacity:.75}
+.fxgraph .fxhit{fill:#fff;stroke:#000;stroke-width:3;paint-order:stroke;font:700 11px var(--mono)}
 .fxgraph .fxmarker{stroke:currentColor;stroke-width:1.5;opacity:.7}
 .fxgraph .fxlabel,.fxgraph .fxaxis{fill:currentColor;font:600 10px var(--mono);opacity:.7}
 .fxcolours{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
