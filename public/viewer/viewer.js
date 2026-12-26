@@ -45,6 +45,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;   // nothing that casts one moves by itself: redrawn when the lights or the model change (shadows())
 $('#c').append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07090b);
@@ -151,6 +152,7 @@ const shown = id => !S.hide.has(typeKey(id)) && (looseOn() || !!edit.mapOf(id) |
 function clearRig() { for (const f of S.fx.values()) rigG.remove(f.g); S.fx.clear(); }
 function setModelVisible(on) {
   if (S.model) S.model.visible = !!on;
+  shadows();
   if (on) for (const o of [...world.children]) if (o.userData.floor) world.remove(o);
 }
 function floorFor(box) {
@@ -300,7 +302,11 @@ function light() {
     L.angle = b.a; L.penumbra = 0.55;
     L.intensity = LUX * S.hold * b.e * b.d * b.d;
   });
+  const key = pools.slice(0, SHADOWS).map(L => (L.intensity ? [...L.position.toArray(), ...L.target.position.toArray(), L.angle].map(n => n.toFixed(2)) : 0)).join();
+  if (key !== shadowKey) { shadowKey = key; shadows(); }
 }
+let shadowKey = '';
+const shadows = () => { renderer.shadowMap.needsUpdate = true; };
 
 // ---- feed ----
 let ws = null, dropped = false;
@@ -377,6 +383,7 @@ function modelVis() {
   if (!S.model) return;
   const L = Object.entries(S.packRig?.layers || {});
   for (const o of S.model.children) o.visible = o.userData.base !== false && !L.some(([k, ps]) => S.off.has(k) && startsAny(o.name, ps));
+  shadows();
   for (const b of $('#layers').querySelectorAll('[data-layer]')) b.classList.toggle('on', !S.off.has(b.dataset.layer));
 }
 // X-RAY without a list from the model: the parts named as the shell of the room, else the tall thin parts on its outline.
@@ -666,7 +673,7 @@ function mapRun() {
     mapCv = document.createElement('canvas'); mapCv.width = G.nx; mapCv.height = G.nz;
     const tex = new THREE.CanvasTexture(mapCv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
     mapMesh = new THREE.Mesh(new THREE.PlaneGeometry(G.W, G.D), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    mapMesh.rotation.x = -Math.PI / 2; mapMesh.position.set(G.x0 + G.W / 2, 0.08, G.z0 + G.D / 2); mapMesh.renderOrder = 2; mapMesh.userData.fcmap = true;
+    mapMesh.rotation.x = -Math.PI / 2; mapMesh.position.set(G.x0 + G.W / 2, 0.15, G.z0 + G.D / 2); mapMesh.renderOrder = 2; mapMesh.userData.fcmap = true;
     scene.add(mapMesh); mapGrid = key;
   }
   mapMesh.visible = true;

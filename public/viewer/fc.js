@@ -111,5 +111,5 @@ export function autoTop(values) {
 // Light for the picture, not a reading: many lights on one spot add up past what a screen can show and the set goes
 // white. e is the light on a spot in units of one fixture at full. Up to KEY it is drawn as it is; past it, it still
 // grows, but slowly, so a brighter look stays brighter and the set keeps its shape.
-export const KEY = 0.35;
-export const holdBack = e => (e > KEY ? Math.pow(KEY / e, 0.8) : 1);
+export const KEY = 0.15;
+export const holdBack = e => (e > KEY ? Math.pow(KEY / e, 0.9) : 1);

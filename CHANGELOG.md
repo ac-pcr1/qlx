@@ -11,6 +11,7 @@
 - Footcandle pins are numbered, read in FC and stand on the floor. PINS shows or hides them; a list has GO TO, MOVE and remove; CLEAR ALL. They stay with their show, space and room, and a click past the floor drops none. Pins from before are cleared.
 - The lit set no longer goes solid white with many lights on: the picture holds back as light adds up. EXP still sets it by hand.
 - The footcandle map shows the floor through it (SEE THROUGH), and its scale fits the room: AUTO, 100, 200, 500 or 1000 FC. It stopped at 200, in white.
+- The viewer draws about a quarter less each frame: shadows are redrawn only when the lights or the model change.
 - X-RAY fades only the outside walls of a model that doesn't say which parts to fade. It faded the whole model.
 - FILTER hides lights by universe and type (house dimmers), in the viewer only. Dimmers with a name and dimmers with only a number are separate. UNPLACED shows or hides lights with no position. Placing one no longer shifts the others.
 - A model or pack can carry its units, floor rectangle, camera, layers and light positions (`docs/design/viewer-3d.md`). Channels with no position in the show hang there and can be moved.
