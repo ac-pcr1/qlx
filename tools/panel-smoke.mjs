@@ -68,6 +68,14 @@ async function waveforms(page, redrawn) {
     await page.waitForSelector('svg.fxgraph .fxtrack', { timeout: 8000 });
     const drawn = await page.locator('svg.fxgraph .fxtrack').first().locator('path.fxline').evaluateAll(l => l.map(p => p.dataset.param));
     if (drawn.join() !== lanes.join()) throw new Error(`graph ${id}: draws ${drawn}, not ${lanes}`);
+    // In sight, inside the page, and no label over another.
+    const wrong = await page.evaluate(() => {
+      const svg = document.querySelector('svg.fxgraph'), box = svg.getBoundingClientRect(), labels = [...svg.querySelectorAll('text:not(.fxhit)')].map(t => [t.textContent, t.getBoundingClientRect()]);
+      if (box.width < 400 || box.height < 100 || box.right > innerWidth + 1) return `drawn at ${Math.round(box.width)} x ${Math.round(box.height)}`;
+      for (const [a, p] of labels) for (const [b, q] of labels) if (p !== q && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > (p.height + q.height) / 5) return `"${a}" lies over "${b}"`;
+      return null;
+    });
+    if (wrong) throw new Error(`graph ${id}: ${wrong}`);
     if (id !== 'team-wave') { await page.waitForTimeout(300); await shot(`fx-${id}`); continue; }
     await page.evaluate(() => window.QLX.send({ op: 'fx', space: 'interview', fx: 'team-wave', on: true }));
     await page.waitForSelector('svg.fxgraph.live', { timeout: 8000 });
@@ -131,6 +139,7 @@ async function numberFields(page, redrawn) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.evaluate(() => window.QLX.go('groups'));
   await page.locator('dialog[open] button', { hasText: 'DISCARD' }).click({ timeout: 8000 });
+  await page.waitForFunction(() => window.QLX.page === 'groups', null, { timeout: 8000 });
   await page.evaluate(() => window.QLX.go('bus'));
   await page.waitForSelector('.busitem[data-effect="team-wave"]', { timeout: 8000 });
 }
