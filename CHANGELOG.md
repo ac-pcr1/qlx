@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### FX editor
+- Picking through templates, effects and effect types no longer asks to discard when nothing was changed. A template or new effect can still be saved as it is.
+- Back on a saved effect's own type, its settings come back instead of the defaults.
+- A real change asks once, and the item you clicked opens after DISCARD.
+
 ### Demo
 - Output is on in the public demo: the banner reads LIVE and DIAGNOSTICS > sACN shows the levels. Nothing is sent on any network and the demo listens to none.
 
