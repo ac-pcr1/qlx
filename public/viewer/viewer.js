@@ -604,6 +604,21 @@ $('#cal').onchange = e => { const v = +e.target.value; if (v > 0 && v <= 20) { F
 $('#clrpins').onclick = () => { FCS.pins = []; savePins(); pinsRead(); };
 fcHud();
 
+// ---- SpaceMouse ----
+// Off until SPACEMOUSE is pressed in this browser. SpaceMouse Control on the same PC reads the puck and keeps the settings;
+// this only moves the camera. FRAME is the puck's home button.
+if (window.SpaceMouse) {
+  const SAY = { off: '', connecting: '…', waiting: 'START SPACEMOUSE CONTROL ON THIS PC', nopuck: 'PLUG IN THE PUCK', ready: 'READY' };
+  const sm = window.SpaceMouse.connect({ target: 'qlx', title: 'QLX viewer', onState: s => {
+    const on = s !== 'off';
+    $('#smouse').classList.toggle('on', on); $('#smouse').setAttribute('aria-pressed', on);
+    $('#smsay').textContent = SAY[s]; $('#smset').hidden = !(s === 'ready' || s === 'nopuck');
+  } });
+  window.SpaceMouse.driveCamera(sm, { camera, controls, home: () => frame() });
+  $('#smouse').onclick = () => sm.toggle();
+  $('#smset').onclick = () => openWin(sm.setupUrl, 'spacemouse-setup');
+} else $('#smrow').hidden = true;
+
 // ---- start ----
 async function start() {
   const [look, vw] = await Promise.all([fetch('/api/look').then(r => r.json()), fetch('/api/viewer').then(r => r.json()).catch(() => ({}))]);
