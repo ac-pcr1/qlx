@@ -352,7 +352,7 @@ test('channel picker: icons by type, only what can do the effect, a tap in and a
 test('channel picker: a hundred channels, each in the map, one open as a waveform', async T => {
   await T.open('edit', 'bus');
   await newEffect();
-  must(!ch('201'), 'a type of over 96 channels should open folded');
+  must(ch('201') && ch('300'), 'a hundred icons should all show');
   await press($('#fxpicker .fxtype .fxall')); // the whole type
   const map = await until(() => $('.fxmap')); must(map, 'no map');
   must(map.dataset.rows === '103', `${map.dataset.rows} rows for 103 channels`);

@@ -10,7 +10,7 @@
   const Q = window.QLX, { h } = Q;
   const NS = 'http://www.w3.org/2000/svg';
   const up = s => String(s ?? '').toUpperCase();
-  const FOLD_OVER = 96;   // a type with more channels than this opens folded
+  const FOLD_OVER = 240;  // a type with more channels than this opens folded: under it, every icon shows
   const BLOCK_OVER = 48, BLOCK = 32; // a longer run of icons is cut into blocks, so a part of it can be picked in one tap
   const UNDO_MAX = 50;
 

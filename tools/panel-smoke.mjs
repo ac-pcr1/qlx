@@ -268,7 +268,6 @@ async function bigPicker(port) {
     const box = await page.locator('.fxmapplot').boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 10.5 / 80);
     await page.waitForFunction(() => document.querySelector('#fxopen')?.textContent === 'CH 211', null, { timeout: 8000 });
-    await page.locator('#fxpicker .fxfold[aria-expanded="false"]').first().click();
     const shot = async name => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name), fullPage: true }); };
     for (const width of [1920, 1400, 1180, 1000]) {
       await page.setViewportSize({ width, height: 900 });
@@ -288,6 +287,11 @@ async function bigPicker(port) {
           // Names are not cut to nothing, and the map shows its picture.
           for (const b of document.querySelectorAll('#fxpicker .fxall b')) if (b.getBoundingClientRect().width < Math.min(40, b.scrollWidth)) out.push(`${b.textContent} has no room`);
           for (const b of document.querySelectorAll('#fxpicker .fxch b')) if (b.scrollWidth > b.clientWidth + 1) out.push(`channel ${b.textContent} is cut`);
+          // In each icon: the fixture, its number under it, its place in the spread at the top right.
+          for (const el of document.querySelectorAll('#fxpicker .fxch')) {
+            const t = el.getBoundingClientRect(), [pic, num, at] = [...el.children].map(x => x.getBoundingClientRect());
+            if (num.top < pic.top + pic.height / 2 || num.bottom > t.bottom + 1 || pic.left < t.left || pic.right > t.right || (at.width && (at.top > t.top + 6 || at.right < t.right - 6))) { out.push(`${el.dataset.ch}: number or place out of position`); break; }
+          }
           const c = document.querySelector('.fxmapplot canvas'), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
           if (new Set(Array.from({ length: c.height }, (_, y) => px.slice(y * c.width * 4, y * c.width * 4 + 3).join())).size < 10) out.push('the map is one colour from top to bottom');
           const lit = [...document.querySelectorAll('#fxpicker .fxch.on .lit')];
