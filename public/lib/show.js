@@ -15,7 +15,8 @@
 //                                  "home": { <target>: { <param>: value } }, "safe": { <target>: {...} } } },
 //     "profiles": { "<id>": { "name", "modes": { "<mode>": { ... see profile.js } } } },
 //     "fixtures": { "<id>": { "label", "profile", "mode", "space", "universe", "address", "also": ["1/101"], "trim": { "intensity": 90 },
-//                             "map": { "x", "y", "trim?", "aim?" } (plan %; optional head height ft + aim ° for /viewer),
+//                             "map": { "x", "y", "trim?", "aim?", "target?" } (plan %; for /viewer: head height ft, aim °, and the point
+//                              aimed at as [x %, y %, height ft], which wins over aim),
 //                             "curve": "linear"|"s"|"square"|"log" or [[in, out], ...] 0..100 (custom) } },
 //     "groups":   { "<id>": { "name", "members": ["<fixture or group id>", ...] } },
 //     "presets":  { "<id>": { "name", "profiles": { "<profile id>": { <param>: number } },
@@ -229,6 +230,10 @@ export function compileShow(raw) {
         if (f.map.aim != null) {
           if (!num(f.map.aim) || !Number.isFinite(f.map.aim)) err(`Fixture ${id}: map.aim is plan degrees`);
           else map.aim = f.map.aim;
+        }
+        if (f.map.target != null) {
+          if (!Array.isArray(f.map.target) || f.map.target.length !== 3 || !f.map.target.every(num)) err(`Fixture ${id}: map.target is [x %, y %, height ft]`);
+          else map.target = [...f.map.target];
         }
       }
     }

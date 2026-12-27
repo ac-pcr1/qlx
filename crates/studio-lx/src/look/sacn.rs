@@ -280,6 +280,8 @@ struct Out {
 
 pub struct SacnOut {
     cfg: SacnConfig,
+    /// The public demo: frames reach the monitor (`tap`) only. No socket and no serial port is ever opened.
+    local: bool,
     cid: [u8; 16],
     seq: HashMap<u16, u8>,
     sync_seq: HashMap<u16, u8>,
@@ -354,8 +356,17 @@ pub fn stored_cid(dir: &Path, node: &str, host: &str) -> ([u8; 16], Option<Strin
 impl SacnOut {
     /// One default target (the OS route, or `--iface`); `set_targets` replaces it with the OUTPUTS list.
     pub fn new(cfg: SacnConfig) -> std::io::Result<SacnOut> {
+        SacnOut::make(cfg, false)
+    }
+
+    /// Output that goes nowhere but the monitor (see `local`): no target, however it is set up, can send.
+    pub fn local_only() -> std::io::Result<SacnOut> {
+        SacnOut::make(SacnConfig::default(), true)
+    }
+
+    fn make(cfg: SacnConfig, local: bool) -> std::io::Result<SacnOut> {
         let mut o = SacnOut {
-            cid: random_cid(), seq: HashMap::new(), sync_seq: HashMap::new(), art_seq: HashMap::new(), outs: vec![], stats: Stats::default(),
+            local, cid: random_cid(), seq: HashMap::new(), sync_seq: HashMap::new(), art_seq: HashMap::new(), outs: vec![], stats: Stats::default(),
             last_send: None, last: HashMap::new(), hold: false, killed: false, terminated: false, backup: false, backup_offset: 10, priority_offset: 0, source_suffix: None, tap: None, usb_opener: usbdmx::real_opener(), rdm_hold: HashSet::new(), discovery_at: None, cfg,
         };
         let t = SendTarget { id: String::new(), ip: None, protocol: "sacn".into(), universes: None, priority: None, dest: None, serial: None };
@@ -373,6 +384,10 @@ impl SacnOut {
 
     fn open(&self, t: SendTarget) -> Out {
         let mut st = TargetStats::default();
+        if self.local {
+            st.ready = true;
+            return Out { t, sock: None, st, usb: None };
+        }
         if let Some(kind) = usbdmx::Kind::from_protocol(&t.protocol) {
             if self.rdm_hold.contains(&t.id) { st.last_error = Some("RDM SESSION".into()); return Out { t, sock: None, st, usb: None }; }
             let usb = match t.serial.as_deref() {
@@ -574,7 +589,7 @@ impl SacnOut {
                     if first { if let Some(t) = &self.tap { t(&pkt); } first = false; }
                     let mut any = false;
                     for i in idxs {
-                        any |= self.outs[i].sock.is_some();
+                        any |= self.local || self.outs[i].sock.is_some();
                         self.send_on(i, &pkt, *u, &[*u], &mc);
                     }
                     if any { sent.entry(*u).or_default().push(Sent::Pri(p)); }

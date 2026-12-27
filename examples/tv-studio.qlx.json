@@ -1,0 +1,842 @@
+{
+  "_about": "Demo show: TV studio. Made-up studio: desk, couch, weather wall and cyc; 2 universes, dayparts, hits, effects and talent positions.",
+  "qlx": 1,
+  "name": "Demo: TV studio",
+  "showKind": "tv-studio",
+  "output": {"rateHz": 40, "sourceName": "QLX demo", "priority": 100},
+  "homePalette": "home-white",
+  "spaces": {
+    "studio-a": {
+      "name": "Studio A",
+      "universes": {"1": {"priority": 100}, "2": {"priority": 100}},
+      "sync": 1,
+      "fade": {"intensity": 3, "color": 3, "other": 0, "delay": 0},
+      "safe": {"a-work": {"intensity": 100}},
+      "talentPositions": {
+        "desk_a": {"name": "Desk A", "key": "a-desk-keys", "fill": "a-desk-fill", "back": "a-desk-backs"},
+        "desk_b": {"name": "Desk B", "key": "a-desk-keys", "fill": "a-desk-fill", "back": "a-desk-backs"},
+        "couch": {"name": "Couch", "key": "a-couch-keys", "fill": "a-couch-fill", "back": "a-couch-backs"},
+        "weather": {"name": "Weather", "key": "a-weather-keys"}
+      }
+    }
+  },
+  "profiles": {
+    "dimmer": {"name": "Dimmer", "modes": {"1ch": {"footprint": 1, "slots": [{"param": "intensity", "ch": 1}]}}},
+    "bicolour-panel": {
+      "name": "Bicolour panel (dimmer + CCT)",
+      "modes": {
+        "3ch": {
+          "footprint": 3,
+          "slots": [{"param": "intensity", "ch": 1, "bits": 16}, {"param": "cct", "ch": 3, "min": 2700, "max": 6500}]
+        }
+      }
+    },
+    "bicolour-raw": {
+      "name": "Bicolour, one channel per emitter",
+      "modes": {
+        "2ch": {
+          "footprint": 2,
+          "bicolour": {"warm": 3200, "cool": 5600},
+          "slots": [{"param": "warm", "ch": 1}, {"param": "cool", "ch": 2}]
+        }
+      }
+    },
+    "rgbw-par": {
+      "name": "RGBW par (no dimmer channel)",
+      "modes": {
+        "4ch": {
+          "footprint": 4,
+          "slots": [{"param": "red", "ch": 1}, {"param": "green", "ch": 2}, {"param": "blue", "ch": 3}, {"param": "white", "ch": 4}]
+        }
+      }
+    }
+  },
+  "fixtures": {
+    "a-key-1": {
+      "label": "Desk key 1",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 1,
+      "map": {"x": 53.3, "y": 70.5}
+    },
+    "a-key-2": {
+      "label": "Desk key 2",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 4,
+      "map": {"x": 60.0, "y": 70.5}
+    },
+    "a-key-3": {
+      "label": "Desk key 3",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 7,
+      "map": {"x": 66.7, "y": 70.5}
+    },
+    "a-key-4": {
+      "label": "Desk key 4",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 10,
+      "trim": {"intensity": 92},
+      "map": {"x": 73.3, "y": 70.5}
+    },
+    "a-fill-1": {
+      "label": "Desk fill 1",
+      "profile": "bicolour-raw",
+      "mode": "2ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 13,
+      "map": {"x": 55.0, "y": 43.2}
+    },
+    "a-fill-2": {
+      "label": "Desk fill 2",
+      "profile": "bicolour-raw",
+      "mode": "2ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 15,
+      "map": {"x": 68.3, "y": 43.2}
+    },
+    "a-back-1": {
+      "label": "Desk back 1",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 17,
+      "map": {"x": 51.7, "y": 22.7}
+    },
+    "a-back-2": {
+      "label": "Desk back 2",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 18,
+      "map": {"x": 58.3, "y": 22.7}
+    },
+    "a-back-3": {
+      "label": "Desk back 3",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 19,
+      "map": {"x": 65.0, "y": 22.7}
+    },
+    "a-back-4": {
+      "label": "Desk back 4",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 20,
+      "map": {"x": 71.7, "y": 22.7}
+    },
+    "a-couch-key-1": {
+      "label": "Couch key 1",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 21,
+      "map": {"x": 20.0, "y": 70.5}
+    },
+    "a-couch-key-2": {
+      "label": "Couch key 2",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 24,
+      "map": {"x": 33.3, "y": 70.5}
+    },
+    "a-couch-fill-1": {
+      "label": "Couch fill",
+      "profile": "bicolour-raw",
+      "mode": "2ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 27,
+      "map": {"x": 26.7, "y": 43.2}
+    },
+    "a-couch-back-1": {
+      "label": "Couch back",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 29,
+      "map": {"x": 26.7, "y": 22.7}
+    },
+    "a-wx-key-1": {
+      "label": "Weather key 1",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 30,
+      "map": {"x": 73.3, "y": 43.2}
+    },
+    "a-wx-key-2": {
+      "label": "Weather key 2",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 33,
+      "map": {"x": 81.7, "y": 43.2}
+    },
+    "a-wx-key-3": {
+      "label": "Weather key 3",
+      "profile": "bicolour-panel",
+      "mode": "3ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 36,
+      "map": {"x": 90.0, "y": 43.2}
+    },
+    "a-wx-bg-1": {
+      "label": "Weather wall 1",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 1,
+      "map": {"x": 73.3, "y": 22.7}
+    },
+    "a-wx-bg-2": {
+      "label": "Weather wall 2",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 5,
+      "map": {"x": 80.0, "y": 22.7}
+    },
+    "a-wx-bg-3": {
+      "label": "Weather wall 3",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 9,
+      "map": {"x": 86.7, "y": 22.7}
+    },
+    "a-wx-bg-4": {
+      "label": "Weather wall 4",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 13,
+      "map": {"x": 93.3, "y": 22.7}
+    },
+    "a-cyc-1": {
+      "label": "Cyc 1",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 17,
+      "map": {"x": 10.0, "y": 9.1}
+    },
+    "a-cyc-2": {
+      "label": "Cyc 2",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 21,
+      "map": {"x": 21.7, "y": 9.1}
+    },
+    "a-cyc-3": {
+      "label": "Cyc 3",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 25,
+      "map": {"x": 33.3, "y": 9.1}
+    },
+    "a-cyc-4": {
+      "label": "Cyc 4",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 29,
+      "map": {"x": 45.0, "y": 9.1}
+    },
+    "a-cyc-5": {
+      "label": "Cyc 5",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 33,
+      "map": {"x": 56.7, "y": 9.1}
+    },
+    "a-cyc-6": {
+      "label": "Cyc 6",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 37,
+      "map": {"x": 68.3, "y": 9.1}
+    },
+    "a-cyc-7": {
+      "label": "Cyc 7",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 41,
+      "map": {"x": 80.0, "y": 9.1}
+    },
+    "a-cyc-8": {
+      "label": "Cyc 8",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 45,
+      "map": {"x": 91.7, "y": 9.1}
+    },
+    "a-accent-1": {
+      "label": "Set accent 1",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 49,
+      "map": {"x": 6.7, "y": 22.7}
+    },
+    "a-accent-2": {
+      "label": "Set accent 2",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 53,
+      "map": {"x": 6.7, "y": 40.9}
+    },
+    "a-accent-3": {
+      "label": "Set accent 3",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 57,
+      "map": {"x": 6.7, "y": 59.1}
+    },
+    "a-accent-4": {
+      "label": "Set accent 4",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 61,
+      "map": {"x": 96.7, "y": 22.7}
+    },
+    "a-accent-5": {
+      "label": "Set accent 5",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 65,
+      "map": {"x": 96.7, "y": 40.9}
+    },
+    "a-accent-6": {
+      "label": "Set accent 6",
+      "profile": "rgbw-par",
+      "mode": "4ch",
+      "space": "studio-a",
+      "universe": 2,
+      "address": 69,
+      "map": {"x": 96.7, "y": 59.1}
+    },
+    "a-work-1": {
+      "label": "Work light 1",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 100,
+      "map": {"x": 30.0, "y": 43.2}
+    },
+    "a-work-2": {
+      "label": "Work light 2",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "studio-a",
+      "universe": 1,
+      "address": 101,
+      "map": {"x": 70.0, "y": 43.2}
+    }
+  },
+  "groups": {
+    "a-desk-keys": {"name": "A desk keys", "members": ["a-key-1", "a-key-2", "a-key-3", "a-key-4"]},
+    "a-desk-fill": {"name": "A desk fill", "members": ["a-fill-1", "a-fill-2"]},
+    "a-desk-backs": {"name": "A desk backs", "members": ["a-back-1", "a-back-2", "a-back-3", "a-back-4"]},
+    "a-couch-keys": {"name": "A couch keys", "members": ["a-couch-key-1", "a-couch-key-2"]},
+    "a-couch-fill": {"name": "A couch fill", "members": ["a-couch-fill-1"]},
+    "a-couch-backs": {"name": "A couch backs", "members": ["a-couch-back-1"]},
+    "a-weather-keys": {"name": "A weather keys", "members": ["a-wx-key-1", "a-wx-key-2", "a-wx-key-3"]},
+    "a-weather-wall": {"name": "A weather wall", "members": ["a-wx-bg-1", "a-wx-bg-2", "a-wx-bg-3", "a-wx-bg-4"]},
+    "a-cyc": {"name": "A cyc", "members": ["a-cyc-1", "a-cyc-2", "a-cyc-3", "a-cyc-4", "a-cyc-5", "a-cyc-6", "a-cyc-7", "a-cyc-8"]},
+    "a-accents": {"name": "A set accents", "members": ["a-accent-1", "a-accent-2", "a-accent-3", "a-accent-4", "a-accent-5", "a-accent-6"]},
+    "a-work": {"name": "A work lights", "members": ["a-work-1", "a-work-2"]},
+    "a-desk": {"name": "A desk", "members": ["a-desk-keys", "a-desk-fill", "a-desk-backs"]},
+    "a-couch": {"name": "A couch", "members": ["a-couch-keys", "a-couch-fill", "a-couch-backs"]},
+    "a-weather": {"name": "A weather", "members": ["a-weather-keys", "a-weather-wall"]},
+    "a-set": {"name": "A set", "members": ["a-cyc", "a-accents", "a-weather-wall"]}
+  },
+  "presets": {
+    "home-white": {"name": "Home: 5600 K white", "profiles": {"bicolour-panel": {"cct": 5600}, "bicolour-raw": {"cct": 5450}}},
+    "key-day": {
+      "name": "Key day 5600",
+      "values": {"a-desk-keys": {"intensity": 75, "cct": 5600}, "a-couch-keys": {"intensity": 70, "cct": 5600}}
+    },
+    "key-news": {"name": "Key news 4300", "values": {"a-desk-keys": {"intensity": 80, "cct": 4300}}},
+    "key-night": {"name": "Key night 3600", "values": {"a-desk-keys": {"intensity": 65, "cct": 3600}}},
+    "key-warm": {"name": "Key warm 3200", "values": {"a-couch-keys": {"intensity": 60, "cct": 3200}}},
+    "cyc-blue": {"name": "Cyc blue", "values": {"a-cyc": {"hue": 220, "sat": 85}}},
+    "cyc-teal": {"name": "Cyc teal", "values": {"a-cyc": {"hue": 175, "sat": 80}}},
+    "cyc-red": {"name": "Cyc red", "values": {"a-cyc": {"hue": 0, "sat": 100}}},
+    "cyc-amber": {"name": "Cyc amber", "values": {"a-cyc": {"hue": 35, "sat": 95}}},
+    "cyc-magenta": {"name": "Cyc magenta", "values": {"a-cyc": {"hue": 310, "sat": 85}}},
+    "cyc-green": {"name": "Chroma green", "values": {"a-cyc": {"hue": 120, "sat": 100}}},
+    "wall-blue": {"name": "Wall blue", "values": {"a-weather-wall": {"hue": 215, "sat": 80}}},
+    "accent-warm": {"name": "Accent warm", "values": {"a-accents": {"hue": 28, "sat": 70}}}
+  },
+  "looks": {
+    "a-news-day": {
+      "name": "News day",
+      "space": "studio-a",
+      "tags": ["news", "2shot"],
+      "set": {
+        "a-desk-keys": {"preset": "key-news"},
+        "a-desk-fill": {"intensity": 40, "cct": 5600},
+        "a-desk-backs": {"intensity": 70},
+        "a-cyc": {"intensity": 55, "hue": {"preset": "cyc-blue"}, "sat": {"preset": "cyc-blue"}},
+        "a-accents": {"intensity": 45, "hue": {"preset": "accent-warm"}, "sat": {"preset": "accent-warm"}},
+        "a-weather-wall": {"intensity": 40, "hue": {"preset": "wall-blue"}, "sat": {"preset": "wall-blue"}}
+      }
+    },
+    "a-news-night": {
+      "name": "News night",
+      "space": "studio-a",
+      "tags": ["news", "night"],
+      "timing": {"intensity": {"up": 2, "down": 4}, "color": 4},
+      "set": {
+        "a-desk-keys": {"preset": "key-night"},
+        "a-desk-fill": {"intensity": 30, "cct": 3600},
+        "a-desk-backs": {"intensity": 60},
+        "a-cyc": {"intensity": 60, "hue": {"preset": "cyc-blue"}, "sat": {"preset": "cyc-blue"}},
+        "a-accents": {"intensity": 55, "hue": {"preset": "accent-warm"}, "sat": {"preset": "accent-warm"}}
+      }
+    },
+    "a-desk-solo": {
+      "name": "Desk solo",
+      "space": "studio-a",
+      "tags": ["news", "1shot"],
+      "set": {
+        "a-desk-keys": {"preset": "key-news"},
+        "a-desk-fill": {"intensity": 35, "cct": 5600},
+        "a-desk-backs": {"intensity": 65},
+        "a-cyc": {"intensity": 40, "hue": {"preset": "cyc-teal"}, "sat": {"preset": "cyc-teal"}}
+      }
+    },
+    "a-couch": {
+      "name": "Couch",
+      "space": "studio-a",
+      "tags": ["talk"],
+      "set": {
+        "a-couch-keys": {"preset": "key-warm"},
+        "a-couch-fill": {"intensity": 35, "cct": 3600},
+        "a-couch-backs": {"intensity": 55},
+        "a-accents": {"intensity": 60, "hue": {"preset": "accent-warm"}, "sat": {"preset": "accent-warm"}},
+        "a-cyc": {"intensity": 35, "hue": {"preset": "cyc-amber"}, "sat": {"preset": "cyc-amber"}}
+      }
+    },
+    "a-weather": {
+      "name": "Weather",
+      "space": "studio-a",
+      "tags": ["weather"],
+      "set": {
+        "a-weather-keys": {"intensity": 80, "cct": 5600},
+        "a-weather-wall": {"intensity": 70, "hue": {"preset": "wall-blue"}, "sat": {"preset": "wall-blue"}},
+        "a-cyc": {"intensity": 50, "hue": {"preset": "cyc-blue"}, "sat": {"preset": "cyc-blue"}}
+      }
+    },
+    "a-chroma": {
+      "name": "Chroma",
+      "space": "studio-a",
+      "tags": ["weather", "chroma"],
+      "set": {
+        "a-weather-keys": {"intensity": 85, "cct": 5600},
+        "a-cyc": {"intensity": 80, "hue": {"preset": "cyc-green"}, "sat": {"preset": "cyc-green"}}
+      }
+    },
+    "a-breaking": {
+      "name": "Breaking",
+      "space": "studio-a",
+      "tags": ["news", "alert"],
+      "timing": {"intensity": {"up": 0.5, "down": 2}, "color": 0.5},
+      "set": {
+        "a-desk-keys": {"intensity": 90, "cct": 5600},
+        "a-desk-fill": {"intensity": 45, "cct": 5600},
+        "a-desk-backs": {"intensity": 80},
+        "a-cyc": {"intensity": 85, "hue": {"preset": "cyc-red"}, "sat": {"preset": "cyc-red"}},
+        "a-accents": {"intensity": 70, "hue": {"preset": "cyc-red"}, "sat": {"preset": "cyc-red"}}
+      }
+    },
+    "a-sports": {
+      "name": "Sports",
+      "space": "studio-a",
+      "tags": ["sports"],
+      "set": {
+        "a-desk-keys": {"preset": "key-day"},
+        "a-desk-fill": {"intensity": 40, "cct": 5600},
+        "a-desk-backs": {"intensity": 75},
+        "a-cyc": {"intensity": 80, "hue": {"preset": "cyc-magenta"}, "sat": {"preset": "cyc-magenta"}},
+        "a-accents": {"intensity": 70, "hue": {"preset": "cyc-blue"}, "sat": {"preset": "cyc-blue"}}
+      }
+    },
+    "a-work": {"name": "Work lights", "space": "studio-a", "tags": ["house"], "set": {"a-work": {"intensity": 100}}},
+    "a-black": {
+      "name": "Black",
+      "space": "studio-a",
+      "tags": ["house"],
+      "timing": {"intensity": 1, "color": 1},
+      "set": {
+        "a-desk-keys": {"intensity": 0},
+        "a-desk-fill": {"intensity": 0},
+        "a-desk-backs": {"intensity": 0},
+        "a-couch": {"intensity": 0},
+        "a-set": {"intensity": 0},
+        "a-weather-keys": {"intensity": 0}
+      }
+    }
+  },
+  "overlays": {
+    "a-cyc-red": {
+      "name": "Cyc red",
+      "space": "studio-a",
+      "priority": 1,
+      "in": 0.5,
+      "out": 1,
+      "exclusive": "a-cyc-colour",
+      "set": {"a-cyc": {"hue": 0, "sat": 100}}
+    },
+    "a-cyc-gold": {
+      "name": "Cyc gold",
+      "space": "studio-a",
+      "priority": 1,
+      "in": 0.5,
+      "out": 1,
+      "exclusive": "a-cyc-colour",
+      "set": {"a-cyc": {"hue": 45, "sat": 90}}
+    },
+    "a-score": {
+      "name": "Score hit",
+      "space": "studio-a",
+      "priority": 5,
+      "merge": "htp",
+      "in": 0,
+      "out": 1.5,
+      "hit": {"hold": 2, "retrigger": "restart"},
+      "set": {"a-cyc": {"intensity": 100}, "a-accents": {"intensity": 100}}
+    },
+    "a-tease": {
+      "name": "Tease",
+      "space": "studio-a",
+      "priority": 2,
+      "in": 0.5,
+      "out": 1,
+      "set": {"a-desk-keys": {"intensity": 45}, "a-cyc": {"intensity": 100}}
+    }
+  },
+  "effects": {
+    "a-colour-roll": {
+      "name": "Colour roll",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-cyc"],
+      "period": 12,
+      "spread": 100,
+      "in": 1,
+      "out": 1.5,
+      "exclusive": "a-cyc-fx",
+      "settings": {
+        "colours": [
+          {"hue": 0, "sat": 100},
+          {"hue": 60, "sat": 100},
+          {"hue": 120, "sat": 100},
+          {"hue": 180, "sat": 100},
+          {"hue": 240, "sat": 100},
+          {"hue": 300, "sat": 100}
+        ],
+        "blend": "wheel",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-rainbow": {
+      "name": "Rainbow",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-cyc"],
+      "period": 8,
+      "spread": 100,
+      "in": 1,
+      "out": 1.5,
+      "exclusive": "a-cyc-fx",
+      "settings": {"colours": [{"hue": 0, "sat": 100}, {"hue": 360, "sat": 100}], "blend": "wheel", "shape": "linear", "direction": "forward"}
+    },
+    "a-team-wave": {
+      "name": "Team wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-cyc"],
+      "period": 6,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "exclusive": "a-cyc-fx",
+      "settings": {
+        "colours": [{"hue": 220, "sat": 85}, {"hue": 45, "sat": 100}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-team-punch": {
+      "name": "Team punch",
+      "space": "studio-a",
+      "generator": "colour_punch",
+      "targets": ["a-cyc", "a-accents"],
+      "priority": 5,
+      "settings": {
+        "colours": [{"hue": 220, "sat": 85}, {"hue": 45, "sat": 100}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 0.6,
+        "gap": 0.15
+      }
+    },
+    "a-cyc-chase": {
+      "name": "Cyc chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-cyc"],
+      "bpm": 120,
+      "spread": 100,
+      "exclusive": "a-cyc-fx",
+      "settings": {
+        "steps": [{"preset": "cyc-blue", "intensity": 100}, {"preset": "cyc-blue", "intensity": 0}],
+        "fade": 30,
+        "direction": "bounce"
+      }
+    },
+    "a-back-pulse": {
+      "name": "Back pulse",
+      "space": "studio-a",
+      "generator": "pulse",
+      "targets": ["a-desk-backs"],
+      "period": 2,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "a-sparkle": {
+      "name": "Sparkle",
+      "space": "studio-a",
+      "generator": "random",
+      "targets": ["a-accents"],
+      "rate": 8,
+      "seed": 7,
+      "settings": {"param": "intensity", "low": 30, "high": 100, "smooth": 50}
+    },
+    "a-fire": {
+      "name": "Fire",
+      "space": "studio-a",
+      "generator": "fire",
+      "targets": ["a-accents"],
+      "period": 1,
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 60, "shift": 20}
+    },
+    "a-flicker": {
+      "name": "Flicker",
+      "space": "studio-a",
+      "generator": "flicker",
+      "targets": ["a-accents"],
+      "period": 0.15,
+      "in": 0.5,
+      "out": 1,
+      "settings": {"amount": 40, "dips": 20}
+    },
+    "a-storm": {
+      "name": "Lightning",
+      "space": "studio-a",
+      "generator": "lightning",
+      "targets": ["a-cyc", "a-weather-wall"],
+      "period": 6,
+      "settings": {"flashes": 3, "decay": 0.12, "peak": 100}
+    },
+    "a-tv-glow": {
+      "name": "TV glow",
+      "space": "studio-a",
+      "generator": "tv",
+      "targets": ["a-accents"],
+      "in": 1,
+      "out": 1.5,
+      "settings": {"amount": 50, "scene": 2.5, "colour": 30}
+    },
+    "a-backs-chase": {
+      "name": "Backlight chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-desk-backs", "a-couch-backs"],
+      "bpm": 90,
+      "spread": 100,
+      "in": 1,
+      "out": 1,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 25}], "fade": 30, "direction": "forward"}
+    },
+    "a-wall-wave": {
+      "name": "Weather wall wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-weather-wall"],
+      "period": 10,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 205, "sat": 90}, {"hue": 165, "sat": 80}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-accent-wave": {
+      "name": "Accent wave",
+      "space": "studio-a",
+      "generator": "colour_wave",
+      "targets": ["a-accents"],
+      "period": 9,
+      "spread": 100,
+      "exclusive": "a-accent-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "colours": [{"hue": 220, "sat": 85}, {"hue": 280, "sat": 75}, {"hue": 35, "sat": 90}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "a-accent-chase": {
+      "name": "Accent chase",
+      "space": "studio-a",
+      "generator": "chase",
+      "targets": ["a-accents"],
+      "bpm": 100,
+      "spread": 100,
+      "exclusive": "a-accent-fx",
+      "in": 0.5,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 220, "sat": 85}, {"intensity": 100, "hue": 45, "sat": 100}],
+        "fade": 20,
+        "direction": "bounce"
+      }
+    },
+    "a-cyc-breathe": {
+      "name": "Cyc breathe",
+      "space": "studio-a",
+      "generator": "pulse",
+      "targets": ["a-cyc"],
+      "period": 5,
+      "spread": 0,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    }
+  },
+  "triggers": {
+    "gpi": {
+      "1": {"op": "fire", "space": "studio-a", "look": "a-news-day"},
+      "2": {"op": "fire", "space": "studio-a", "look": "a-news-night"},
+      "3": {"op": "fire", "space": "studio-a", "look": "a-couch"},
+      "4": {"op": "fire", "space": "studio-a", "look": "a-weather"},
+      "5": {"op": "fire", "space": "studio-a", "look": "a-sports"},
+      "6": {"op": "fire", "space": "studio-a", "look": "a-breaking"},
+      "7": {"op": "overlay", "space": "studio-a", "overlay": "a-cyc-red", "on": true},
+      "8": {"op": "overlay", "space": "studio-a", "overlay": "a-cyc-red", "on": false},
+      "9": {"op": "overlay", "space": "studio-a", "overlay": "a-score", "on": true},
+      "10": {"op": "fx", "space": "studio-a", "fx": "a-team-punch", "on": true},
+      "11": {"op": "fx", "space": "studio-a", "fx": "a-storm", "on": true},
+      "12": {"op": "fx", "space": "studio-a", "fx": "all", "on": false},
+      "13": {"op": "release", "space": "studio-a"}
+    },
+    "rosstalk": {
+      "macro on A-NEWS-DAY": {"op": "fire", "space": "studio-a", "look": "a-news-day"},
+      "macro on A-BREAKING": {"op": "fire", "space": "studio-a", "look": "a-breaking"}
+    }
+  },
+  "kiosks": {
+    "a-desk": {
+      "name": "A desk",
+      "space": "studio-a",
+      "items": [
+        {"look": "a-news-day"},
+        {"look": "a-news-night"},
+        {"look": "a-desk-solo"},
+        {"look": "a-couch"},
+        {"look": "a-work"},
+        {"overlay": "a-cyc-red"},
+        {"fx": "a-team-wave"},
+        {"fx": "a-team-punch"},
+        {"fx": "a-accent-chase"}
+      ]
+    }
+  },
+  "talent": {
+    "avery": {
+      "name": "Avery Stone",
+      "short": "Avery",
+      "tags": ["evening"],
+      "trims": {"key": -15, "fill": -10, "back": 5, "side": 0},
+      "cct": 200
+    },
+    "blake": {"name": "Blake Rivera", "short": "Blake", "tags": ["evening"], "trims": {"key": -5, "fill": 0, "back": 0, "side": 0}},
+    "casey": {"name": "Casey Nguyen", "short": "Casey", "tags": ["morning"], "trims": {"key": -8, "fill": -4, "back": 0, "side": 0}},
+    "devon": {"name": "Devon Park", "short": "Devon", "tags": ["morning"], "trims": {"key": 0, "fill": 0, "back": 0, "side": 0}},
+    "emery": {"name": "Emery Cole", "short": "Emery", "tags": ["weekend"], "trims": {"key": -10, "fill": -5, "back": 5, "side": 0}},
+    "frankie": {
+      "name": "Frankie Osei",
+      "short": "Frankie",
+      "tags": ["weekend", "sports"],
+      "trims": {"key": 0, "fill": -5, "back": 10, "side": 0}
+    }
+  }
+}

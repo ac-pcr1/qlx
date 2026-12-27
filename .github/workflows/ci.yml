@@ -54,6 +54,15 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tools/panel-smoke.mjs
       # The panel's scripts against a live engine and a second operator; no browser (tools/minidom.mjs).
       - run: node tools/panel-live.mjs
+      # The 3D viewer: pick, move, aim, save, pins, a dropped-in model, small screens. Pictures are kept as an artifact.
+      - run: node --test test/viewer-positions.test.mjs
+      - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" VIEWER_SHOTS="$RUNNER_TEMP/viewer" node tools/viewer-smoke.mjs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: viewer-pictures
+          path: ${{ runner.temp }}/viewer
+          if-no-files-found: ignore
   versions:
     # The desktop shell refuses an engine of another version, so the two crates must carry the same one.
     runs-on: ubuntu-latest

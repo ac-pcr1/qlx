@@ -837,7 +837,7 @@ fn https_serves_the_panel_api_and_ca_with_a_chain_a_tablet_can_trust() {
     assert!(body["https"]["names"].as_array().unwrap().iter().any(|n| n == "localhost"));
     // The service worker, from the root.
     let sw = https_get(port, &ca_der, "/sw.js", "");
-    assert!(sw.contains("Service-Worker-Allowed: /") && sw.contains("qlx-0.8.1-"), "{sw}");
+    assert!(sw.contains("Service-Worker-Allowed: /") && sw.contains("qlx-0.8.2-"), "{sw}");
     // The CA certificate is the DER the browser downloads, the same bytes on https.
     let der_resp = {
         use std::io::{Read, Write};
@@ -1006,6 +1006,37 @@ fn kiosk_extended_mode_allow_list_manual_layer_and_lockouts() {
     // never on air
     s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "onair", "space": "interview", "on": true } })));
     assert_eq!(post("ext", &ke, json!({ "ext": "set", "groups": ["keys"], "intensity": 10 }))["message"], "ON AIR");
+    s.close();
+}
+
+#[test]
+fn viewer_positions_come_back_and_survive_a_stage_move() {
+    let show = sample_copy();
+    let mut o = LookServerOpts::for_tests(&show);
+    o.setup_pin = Some("2468".into());
+    let s = start_look_server(o).expect("start");
+    let key = s.unlock_setup("2468").unwrap();
+    let ctx = super::server::ReqCtx { setup: Some(key), local: true, ..Default::default() };
+    let map = |s: &super::server::LookServer| s.request("GET", "/api/look", None).1["show"]["fixtures"]["key-l"]["map"].clone();
+    let full = json!({ "x": 10, "y": 20, "trim": 12.5, "aim": 90, "target": [10, 5, 5.2] });
+    // the PIN is still needed
+    assert_eq!(s.request("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": full } }))).1["ok"], false);
+    let (_, r) = s.request_as("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": full } })), ctx.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    // the panels and the viewer read height and aim back (they were left out, so a saved trim was drawn at the default)
+    let m = map(&s);
+    assert_eq!((m["trim"].as_f64(), m["aim"].as_f64(), m["target"].clone()), (Some(12.5), Some(90.0), json!([10, 5, 5.2])));
+    // dragging on STAGE keeps them
+    s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "place", "positions": { "key-l": { "x": 30, "y": 40 } } } })));
+    let m = map(&s);
+    assert_eq!((m["x"].as_f64(), m["trim"].as_f64(), m["target"].clone()), (Some(30.0), Some(12.5), json!([10, 5, 5.2])));
+    // null takes one off; a bad value is refused and changes nothing
+    let (_, r) = s.request_as("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": { "x": 30, "y": 40, "target": null } } })), ctx.clone());
+    assert!(r["ok"] == true && r["fixtures"]["key-l"].get("target").is_none(), "{r}");
+    for bad in [json!({ "trim": -1 }), json!({ "target": [1, 2] }), json!({ "aim": "north" })] {
+        assert_eq!(s.request_as("POST", "/api/viewer/map", Some(json!({ "fixtures": { "key-l": bad } })), ctx.clone()).1["ok"], false);
+    }
+    assert_eq!(map(&s)["trim"].as_f64(), Some(12.5));
     s.close();
 }
 
@@ -1856,6 +1887,25 @@ fn the_demo_asks_for_no_pin_and_still_opens_only_its_own_routes() {
     assert_eq!(s.request("POST", "/api/setup/lock", None).1["ok"], true);
     assert_eq!(s.request("GET", "/api/setup/whoami", None).1["setup"], true);
     assert!(!show.with_file_name("show.access.json").exists());
+    // output shows as on and the monitor sees it, with no socket to send or listen on
+    let t = std::time::Instant::now();
+    let mon = loop {
+        let v = s.request("GET", "/api/sacn", None).1;
+        if v["sources"].as_array().map_or(false, |a| !a.is_empty()) || t.elapsed() > Duration::from_secs(5) { break v; }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!((mon["ok"].as_bool(), mon["listening"].as_bool()), (Some(true), Some(false)), "{mon}");
+    assert_eq!(mon["sources"].as_array().map(|a| a.len()), Some(1), "{mon}");
+    let h = s.request("GET", "/api/health", None).1;
+    assert_eq!(h["sacn"]["packets"], 0, "{h}");
+    let look = s.request("GET", "/api/look", None).1;
+    assert_eq!(look["state"]["output"]["state"], "live", "{}", look["state"]["output"]);
+    // turning output off and on again stays inside the demo too
+    for action in ["off", "on"] {
+        let r = s.request("POST", "/api/command", Some(json!({ "cmd": { "op": "output", "action": action, "confirm": true } }))).1;
+        assert_eq!(r["ok"], true, "{action} {r}");
+    }
+    assert_eq!(s.request("GET", "/api/health", None).1["sacn"]["packets"], 0);
     // nothing else opens up
     for p in ["/api/setup/pin", "/api/setup/override", "/api/paths", "/api/outputs", "/api/backup", "/api/show/open", "/api/auth/user", "/api/pair", "/api/viewer/model"] {
         assert_eq!(s.request("POST", p, Some(json!({}))).0, 403, "{p}");

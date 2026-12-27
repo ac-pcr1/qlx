@@ -307,7 +307,9 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
         if let (Some(c), Some(r)) = (opts.pair_cli.as_object(), raw.as_object_mut()) { for (k, v) in c { r.insert(k.clone(), v.clone()); } if c.get("peer").and_then(|p| p.as_str()).map_or(false, |p| !p.is_empty()) { r.insert("enabled".into(), json!(true)); } }
         super::pair::config(&raw)
     };
+    // The demo shows output as on, so levels can be seen in the sACN monitor, but nothing goes onto a network.
     let mut sacn_out = match &opts.sacn {
+        _ if opts.demo => Some(super::sacn::SacnOut::local_only().map_err(|e| format!("sACN: {e}"))?),
         Some(c) => Some(super::sacn::SacnOut::new(c.clone()).map_err(|e| format!("sACN: {e}"))?),
         None => None,
     };
@@ -321,9 +323,9 @@ pub fn start_look_server(opts: LookServerOpts) -> Result<LookServer, String> {
             engine.lock().unwrap().log_push(json!({ "at": at, "input": "SYSTEM", "by": "system", "cmd": null, "ok": false, "message": format!("SACN CID NOT SAVED: {e}") }));
         }
     }
-    let mon = if opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
+    let mon = if opts.demo || opts.sacn_monitor.unwrap_or(opts.sacn.is_some()) {
         let us: Vec<u16> = engine.lock().unwrap().show.spaces.values().flat_map(|s| s.universes.keys().copied()).collect();
-        let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, true);
+        let m = super::sacn_monitor::SacnMonitor::new(&us, opts.sacn.as_ref().and_then(|c| c.iface), opts.monitor_port, !opts.demo); // the demo listens to nothing
         if let Some(o) = sacn_out.as_mut() {
             m.set_own_cid(&o.cid());
             let t = Arc::clone(&m);
@@ -1119,7 +1121,7 @@ fn room_dir(sh: &Shared, pack: Option<&Path>) -> PathBuf {
     match pack { Some(d) if d.join("room.json").exists() => d.to_path_buf(), _ => sh.show_pack.clone() }
 }
 
-/// STAGE plan placement on the show file: map { x, y } plus optional trim and aim. Kept undo (a Setup step).
+/// STAGE plan placement on the show file: map { x, y } plus optional trim, aim and target. Kept undo (a Setup step).
 fn viewer_map(sh: &Shared, b: &Value) -> Value {
     let fail = |m: String| json!({ "ok": false, "message": m });
     let maps: Option<Map<String, Value>> = match (b.get("fixtures"), b.get("id"), b.get("map")) {
@@ -1127,7 +1129,7 @@ fn viewer_map(sh: &Shared, b: &Value) -> Value {
         (_, Some(id), Some(m)) if crate::util::truthy(m) => { let mut o = Map::new(); o.insert(qlx_cli::util::js_str(id), m.clone()); Some(o) }
         _ => None,
     };
-    let Some(maps) = maps.filter(|m| !m.is_empty()) else { return fail("fixtures: { <id>: { x, y, trim?, aim? } }".into()) };
+    let Some(maps) = maps.filter(|m| !m.is_empty()) else { return fail("fixtures: { <id>: { x, y, trim?, aim?, target? } }".into()) };
     let mut eng = sh.engine.lock().unwrap();
     let before = sh.doc.lock().unwrap().clone();
     let mut doc = before.clone();
@@ -1135,13 +1137,16 @@ fn viewer_map(sh: &Shared, b: &Value) -> Value {
         let up = id.to_uppercase();
         if !doc["fixtures"].get(id).map_or(false, |f| f.is_object()) { return fail(format!("NO FIXTURE {up}")); }
         if raw.is_null() { doc["fixtures"][id].as_object_mut().unwrap().shift_remove("map"); continue; }
-        let Some(r) = raw.as_object() else { return fail(format!("FIXTURE {up}: map must be {{ x, y, trim?, aim? }}")) };
+        let Some(r) = raw.as_object() else { return fail(format!("FIXTURE {up}: map must be {{ x, y, trim?, aim?, target? }}")) };
+        if let Some(k) = super::edit::VIEW_KEYS.into_iter().find(|k| r.get(*k).map_or(false, |v| !v.is_null() && !super::edit::view_ok(k, v))) {
+            return fail(format!("FIXTURE {up}: {}", match k { "trim" => "TRIM IS 0..200 FT", "aim" => "AIM IS DEGREES", _ => "TARGET IS [X %, Y %, HEIGHT FT]" }));
+        }
         let cur = doc["fixtures"][id]["map"].as_object().cloned().unwrap_or_default();
         let pick = |k: &str| -> Option<Value> { match r.get(k) { Some(v) if !v.is_null() => Some(v.clone()), _ => cur.get(k).filter(|v| !v.is_null()).cloned() } };
         let mut m = Map::new();
         for k in ["x", "y"] { if let Some(v) = pick(k) { m.insert(k.into(), v); } }
-        for k in ["trim", "aim"] { if let Some(v) = pick(k) { m.insert(k.into(), v); } }
-        for k in ["trim", "aim"] { if r.get(k).map_or(false, |v| v.is_null()) { m.shift_remove(k); } }
+        for k in super::edit::VIEW_KEYS { if let Some(v) = pick(k) { m.insert(k.into(), v); } }
+        for k in super::edit::VIEW_KEYS { if r.get(k).map_or(false, |v| v.is_null()) { m.shift_remove(k); } }
         doc["fixtures"][id]["map"] = Value::Object(m);
     }
     let loaded = load_show(doc);

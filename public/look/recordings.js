@@ -5,6 +5,8 @@
   const Q = window.QLX, { h, $ } = Q;
   const up = s => String(s ?? '').toUpperCase();
   let selected = null, draft = null, dirty = false, message = null, loading = false, sig = '';
+  let base = null; // the draft as copied from the show: a field put back to what it was is not a change
+  const edited = () => dirty && !!draft && Q.stable(draft) !== base;
   let lastDoc = null;    // the page goes on with this while a changed show is fetched, so nothing being typed is taken down
   let copiedFrom = null;
 
@@ -51,11 +53,11 @@
     box.replaceChildren(...[
       h('b', {}, up(draft.name || selected)),
       live ? h('span', { class: 'tag hit' }, `LIVE ${(live.ms / 1000).toFixed(1)} S`) : null,
-      dirty ? h('span', { class: 'tag live' }, 'UNSAVED') : null,
+      edited() ? h('span', { class: 'tag live' }, 'UNSAVED') : null,
       h('span', { class: 'sp1' }),
-      h('button', { type: 'button', class: 'mini', title: dirty ? 'Runs the saved version' : 'Run it in this space', onclick: () => Q.send({ op: 'rec', space: spaceId(), rec: selected, on: !live }) }, live ? 'STOP TEST' : 'TEST'),
+      h('button', { type: 'button', class: 'mini', title: edited() ? 'Runs the saved version' : 'Run it in this space', onclick: () => Q.send({ op: 'rec', space: spaceId(), rec: selected, on: !live }) }, live ? 'STOP TEST' : 'TEST'),
       h('button', { type: 'button', class: 'mini danger', onclick: remove }, 'DELETE'),
-      h('button', { type: 'button', class: 'act', 'data-action': 'save-recording', disabled: !dirty, onclick: save }, 'SAVE'),
+      h('button', { type: 'button', class: 'act', 'data-action': 'save-recording', disabled: !edited(), onclick: save }, 'SAVE'),
     ].filter(Boolean));
   }
 
@@ -86,13 +88,13 @@
         number('fadeOut', 'FADE OUT s', '0')),
       h('div', { class: 'busfoot' }, h('span', { class: 'dim m' }, `ID ${selected} · ${up(draft.space)}`)));
     Q.watchForm({ id: 'recording', label: `RECORDING ${up(draft.name || selected)}`, scope: section, bar: section.querySelector('#rechead'), compact: true, perSpace: true,
-      save, dirty: () => dirty, discard: () => { dirty = false; message = null; draft = null; sig = ''; } });
+      save, dirty: edited, discard: () => { dirty = false; message = null; draft = null; sig = ''; } });
     return section;
   }
 
   function library() {
     const list = mine();
-    return h('aside', { class: 'buslib' },
+    return h('aside', { class: 'buslib', 'data-asks': '' }, // its own clicks ask (Q.leaving)
       h('div', { class: 'k' }, `RECORDINGS · ${up(Q.spaceOf()?.name)}`),
       h('div', { class: 'buslist' },
         ...list.map(([id, R]) => h('button', { type: 'button', class: 'busitem' + (id === selected ? ' sel' : ''), 'data-recording': id,
@@ -114,8 +116,8 @@
       if (selected && !saved()[selected]) { selected = null; draft = null; dirty = false; }
       if (draft && draft.space !== spaceId()) { selected = null; draft = null; dirty = false; }
       // UNDO or another station changed the show: with nothing unsaved, show what is saved now.
-      if (selected && !dirty && draft && copiedFrom !== Q.doc) { draft = null; sig = ''; }
-      if (selected && !draft) { draft = structuredClone(saved()[selected]); copiedFrom = Q.doc; }
+      if (selected && !edited() && draft && copiedFrom !== Q.doc) { draft = null; dirty = false; sig = ''; }
+      if (selected && !draft) { draft = structuredClone(saved()[selected]); draft.loop = !!draft.loop; base = Q.stable(draft); copiedFrom = Q.doc; }
       const want = `${Q.show.seq}|${spaceId()}|${selected}|${!!draft}|${mine().map(([id, R]) => `${id}:${R.name}:${R.loop}:${R.number}`).join(',')}`;
       if (want !== sig) {
         sig = want;

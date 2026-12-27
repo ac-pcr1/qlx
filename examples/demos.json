@@ -5,33 +5,45 @@
       "file": "remote-show.qlx.json",
       "name": "Small remote",
       "showKind": "remote",
-      "description": "Small remote kit: LED panels, bicolour fresnels, RGBW tubes. 9 fixtures, 1 universe.",
+      "description": "Kit show: LED panels, fresnels and RGBW tubes. One space, 1 universe.",
       "fixtures": 9,
-      "universes": [
-        1
-      ]
+      "universes": [1]
     },
     {
       "id": "film",
       "file": "film-set.qlx.json",
       "name": "Film set",
       "showKind": "film",
-      "description": "Aputure rig with day, golden hour and night looks, lightning and TV FX. 16 fixtures, 1 universe.",
+      "description": "One stage: day, golden hour and night looks, lightning and TV effects. 1 universe.",
       "fixtures": 16,
-      "universes": [
-        1
-      ]
+      "universes": [1]
     },
     {
       "id": "corporate",
       "file": "corporate-install.qlx.json",
       "name": "Corporate install",
       "showKind": "corporate",
-      "description": "Lobby and boardroom: downlights, table panels, a brand wall. 11 fixtures, 1 universe.",
-      "fixtures": 11,
-      "universes": [
-        1
-      ]
+      "description": "Lobby and boardroom: downlights, table panels, brand wall, wall keypads. 2 universes.",
+      "fixtures": 28,
+      "universes": [1, 2]
+    },
+    {
+      "id": "studio",
+      "file": "tv-studio.qlx.json",
+      "name": "TV studio",
+      "showKind": "tv-studio",
+      "description": "One studio: desk, couch, weather wall and cyc; dayparts, hits, talent positions. 2 universes.",
+      "fixtures": 37,
+      "universes": [1, 2]
+    },
+    {
+      "id": "studio-multi",
+      "file": "tv-station.qlx.json",
+      "name": "TV station (3 studios)",
+      "showKind": "tv-studio",
+      "description": "Three studios from one station: kiosks, triggers, talent. 4 universes.",
+      "fixtures": 57,
+      "universes": [1, 2, 3, 4]
     }
   ]
 }

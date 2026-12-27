@@ -1,0 +1,630 @@
+{
+  "_about": "Demo show: corporate install. Made-up rig: lobby and boardroom, 2 universes, downlights, table panels, a brand wall, wall keypads.",
+  "qlx": 1,
+  "name": "Demo: corporate install",
+  "showKind": "corporate",
+  "output": {"rateHz": 40, "sourceName": "QLX demo", "priority": 100},
+  "homePalette": "home",
+  "spaces": {
+    "lobby": {
+      "name": "Lobby",
+      "universes": {"1": {"priority": 100}},
+      "fade": {"intensity": 3, "color": 3, "other": 0, "delay": 0},
+      "safe": {"lobby-down": {"intensity": 100, "cct": 4000}}
+    },
+    "boardroom": {
+      "name": "Boardroom",
+      "universes": {"2": {"priority": 100}},
+      "fade": {"intensity": 3, "color": 3, "other": 0, "delay": 0},
+      "safe": {"room-down": {"intensity": 100, "cct": 4000}}
+    }
+  },
+  "profiles": {
+    "downlight": {
+      "name": "Downlight, tunable white (dim, CCT)",
+      "modes": {"2ch": {"footprint": 2, "slots": [{"param": "intensity", "ch": 1}, {"param": "cct", "ch": 2, "min": 2700, "max": 6500}]}}
+    },
+    "panel": {
+      "name": "Table panel, bicolour (16-bit dim, CCT)",
+      "modes": {
+        "3ch": {
+          "footprint": 3,
+          "slots": [{"param": "intensity", "ch": 1, "bits": 16}, {"param": "cct", "ch": 3, "min": 2700, "max": 6500}]
+        }
+      }
+    },
+    "wall-bar": {
+      "name": "RGBW wall bar (dim, R, G, B, W)",
+      "modes": {
+        "5ch": {
+          "footprint": 5,
+          "slots": [
+            {"param": "intensity", "ch": 1},
+            {"param": "red", "ch": 2},
+            {"param": "green", "ch": 3},
+            {"param": "blue", "ch": 4},
+            {"param": "white", "ch": 5}
+          ]
+        }
+      }
+    },
+    "dimmer": {"name": "Dimmer", "modes": {"1ch": {"footprint": 1, "slots": [{"param": "intensity", "ch": 1}]}}}
+  },
+  "fixtures": {
+    "l-down-1": {
+      "label": "Lobby down 1",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 1,
+      "map": {"x": 14, "y": 40}
+    },
+    "l-down-2": {
+      "label": "Lobby down 2",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 3,
+      "map": {"x": 38, "y": 40}
+    },
+    "l-down-3": {
+      "label": "Lobby down 3",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 5,
+      "map": {"x": 62, "y": 40}
+    },
+    "l-down-4": {
+      "label": "Lobby down 4",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 7,
+      "map": {"x": 86, "y": 40}
+    },
+    "l-down-5": {
+      "label": "Lobby down 5",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 9,
+      "map": {"x": 14, "y": 70}
+    },
+    "l-down-6": {
+      "label": "Lobby down 6",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 11,
+      "map": {"x": 38, "y": 70}
+    },
+    "l-down-7": {
+      "label": "Lobby down 7",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 13,
+      "map": {"x": 62, "y": 70}
+    },
+    "l-down-8": {
+      "label": "Lobby down 8",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 15,
+      "map": {"x": 86, "y": 70}
+    },
+    "l-wall-1": {
+      "label": "Brand wall 1",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 17,
+      "map": {"x": 15, "y": 12}
+    },
+    "l-wall-2": {
+      "label": "Brand wall 2",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 22,
+      "map": {"x": 29, "y": 12}
+    },
+    "l-wall-3": {
+      "label": "Brand wall 3",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 27,
+      "map": {"x": 43, "y": 12}
+    },
+    "l-wall-4": {
+      "label": "Brand wall 4",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 32,
+      "map": {"x": 57, "y": 12}
+    },
+    "l-wall-5": {
+      "label": "Brand wall 5",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 37,
+      "map": {"x": 71, "y": 12}
+    },
+    "l-wall-6": {
+      "label": "Brand wall 6",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 42,
+      "map": {"x": 85, "y": 12}
+    },
+    "l-desk-lamp": {
+      "label": "Reception lamp",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 47,
+      "map": {"x": 30, "y": 88}
+    },
+    "l-shelf": {
+      "label": "Display shelf",
+      "profile": "dimmer",
+      "mode": "1ch",
+      "space": "lobby",
+      "universe": 1,
+      "address": 48,
+      "map": {"x": 70, "y": 88}
+    },
+    "r-down-1": {
+      "label": "Room down 1",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 1,
+      "map": {"x": 20, "y": 35}
+    },
+    "r-down-2": {
+      "label": "Room down 2",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 3,
+      "map": {"x": 50, "y": 35}
+    },
+    "r-down-3": {
+      "label": "Room down 3",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 5,
+      "map": {"x": 80, "y": 35}
+    },
+    "r-down-4": {
+      "label": "Room down 4",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 7,
+      "map": {"x": 20, "y": 75}
+    },
+    "r-down-5": {
+      "label": "Room down 5",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 9,
+      "map": {"x": 50, "y": 75}
+    },
+    "r-down-6": {
+      "label": "Room down 6",
+      "profile": "downlight",
+      "mode": "2ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 11,
+      "map": {"x": 80, "y": 75}
+    },
+    "r-table-1": {
+      "label": "Table panel 1",
+      "profile": "panel",
+      "mode": "3ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 13,
+      "map": {"x": 23, "y": 55}
+    },
+    "r-table-2": {
+      "label": "Table panel 2",
+      "profile": "panel",
+      "mode": "3ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 16,
+      "map": {"x": 41, "y": 55}
+    },
+    "r-table-3": {
+      "label": "Table panel 3",
+      "profile": "panel",
+      "mode": "3ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 19,
+      "map": {"x": 59, "y": 55}
+    },
+    "r-table-4": {
+      "label": "Table panel 4",
+      "profile": "panel",
+      "mode": "3ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 22,
+      "map": {"x": 77, "y": 55}
+    },
+    "r-screen-l": {
+      "label": "Screen wash L",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 25,
+      "map": {"x": 25, "y": 10}
+    },
+    "r-screen-r": {
+      "label": "Screen wash R",
+      "profile": "wall-bar",
+      "mode": "5ch",
+      "space": "boardroom",
+      "universe": 2,
+      "address": 30,
+      "map": {"x": 75, "y": 10}
+    }
+  },
+  "groups": {
+    "lobby-down": {
+      "name": "Lobby downlights",
+      "number": 1,
+      "members": ["l-down-1", "l-down-2", "l-down-3", "l-down-4", "l-down-5", "l-down-6", "l-down-7", "l-down-8"]
+    },
+    "brand-wall": {"name": "Brand wall", "number": 2, "members": ["l-wall-1", "l-wall-2", "l-wall-3", "l-wall-4", "l-wall-5", "l-wall-6"]},
+    "reception": {"name": "Reception practicals", "number": 3, "members": ["l-desk-lamp", "l-shelf"]},
+    "room-down": {
+      "name": "Boardroom downlights",
+      "number": 4,
+      "members": ["r-down-1", "r-down-2", "r-down-3", "r-down-4", "r-down-5", "r-down-6"]
+    },
+    "table": {"name": "Table panels", "number": 5, "members": ["r-table-1", "r-table-2", "r-table-3", "r-table-4"]},
+    "screen-wall": {"name": "Screen wall", "number": 6, "members": ["r-screen-l", "r-screen-r"]}
+  },
+  "presets": {
+    "home": {"name": "Home 4000 K", "profiles": {"downlight": {"cct": 4000}, "panel": {"cct": 4500}}},
+    "brand-blue": {
+      "name": "Brand blue",
+      "palette": "color",
+      "number": 1,
+      "values": {"brand-wall": {"hue": 215, "sat": 90}, "screen-wall": {"hue": 215, "sat": 70}}
+    },
+    "brand-teal": {
+      "name": "Brand teal",
+      "palette": "color",
+      "number": 2,
+      "values": {"brand-wall": {"hue": 175, "sat": 85}, "screen-wall": {"hue": 175, "sat": 65}}
+    },
+    "evening-amber": {
+      "name": "Evening amber",
+      "palette": "color",
+      "number": 3,
+      "values": {"brand-wall": {"hue": 32, "sat": 90}, "screen-wall": {"hue": 32, "sat": 70}}
+    }
+  },
+  "looks": {
+    "lobby-open": {
+      "name": "Open",
+      "space": "lobby",
+      "tags": ["daytime"],
+      "set": {
+        "lobby-down": {"intensity": 75, "cct": 4500},
+        "brand-wall": {"intensity": 70, "hue": {"preset": "brand-blue"}, "sat": {"preset": "brand-blue"}},
+        "reception": {"intensity": 60}
+      }
+    },
+    "lobby-event": {
+      "name": "Event",
+      "space": "lobby",
+      "tags": ["event"],
+      "set": {
+        "lobby-down": {"intensity": 40, "cct": 3500},
+        "brand-wall": {"intensity": 100, "hue": {"preset": "brand-teal"}, "sat": {"preset": "brand-teal"}},
+        "reception": {"intensity": 80}
+      }
+    },
+    "lobby-evening": {
+      "name": "Evening",
+      "space": "lobby",
+      "tags": ["night"],
+      "set": {
+        "lobby-down": {"intensity": 35, "cct": 3000},
+        "brand-wall": {"intensity": 45, "hue": {"preset": "evening-amber"}, "sat": {"preset": "evening-amber"}},
+        "reception": {"intensity": 70}
+      }
+    },
+    "lobby-cleaning": {
+      "name": "Cleaning",
+      "space": "lobby",
+      "tags": ["house"],
+      "set": {"lobby-down": {"intensity": 100, "cct": 5000}, "brand-wall": {"intensity": 0}, "reception": {"intensity": 0}}
+    },
+    "lobby-closed": {
+      "name": "Closed",
+      "space": "lobby",
+      "tags": ["night"],
+      "set": {
+        "lobby-down": {"intensity": 8, "cct": 3000},
+        "brand-wall": {"intensity": 20, "hue": {"preset": "brand-blue"}, "sat": {"preset": "brand-blue"}},
+        "reception": {"intensity": 0}
+      }
+    },
+    "room-meeting": {
+      "name": "Meeting",
+      "space": "boardroom",
+      "tags": ["meeting"],
+      "set": {
+        "room-down": {"intensity": 70, "cct": 4000},
+        "table": {"intensity": 45, "cct": 4500},
+        "screen-wall": {"intensity": 30, "hue": {"preset": "brand-blue"}, "sat": {"preset": "brand-blue"}}
+      }
+    },
+    "room-video": {
+      "name": "Video call",
+      "space": "boardroom",
+      "tags": ["video"],
+      "set": {
+        "room-down": {"intensity": 40, "cct": 4500},
+        "table": {"intensity": 75, "cct": 4500},
+        "screen-wall": {"intensity": 50, "hue": {"preset": "brand-blue"}, "sat": {"preset": "brand-blue"}}
+      }
+    },
+    "room-present": {
+      "name": "Presentation",
+      "space": "boardroom",
+      "tags": ["screen"],
+      "set": {
+        "room-down": {"intensity": 20, "cct": 3500},
+        "table": {"intensity": 25, "cct": 4000},
+        "screen-wall": {"intensity": 10, "hue": {"preset": "brand-blue"}, "sat": {"preset": "brand-blue"}}
+      }
+    },
+    "room-off": {
+      "name": "Off",
+      "space": "boardroom",
+      "tags": ["house"],
+      "set": {"room-down": {"intensity": 0}, "table": {"intensity": 0}, "screen-wall": {"intensity": 0}}
+    }
+  },
+  "overlays": {
+    "wall-teal": {
+      "name": "Wall teal",
+      "space": "lobby",
+      "priority": 1,
+      "in": 1,
+      "out": 1,
+      "exclusive": "wall-colour",
+      "set": {"brand-wall": {"hue": 175, "sat": 85}}
+    },
+    "wall-amber": {
+      "name": "Wall amber",
+      "space": "lobby",
+      "priority": 1,
+      "in": 1,
+      "out": 1,
+      "exclusive": "wall-colour",
+      "set": {"brand-wall": {"hue": 32, "sat": 90}}
+    },
+    "welcome": {
+      "name": "Welcome hit",
+      "space": "lobby",
+      "priority": 5,
+      "merge": "htp",
+      "in": 0.5,
+      "out": 2,
+      "hit": {"hold": 4, "retrigger": "restart"},
+      "set": {"brand-wall": {"intensity": 100}}
+    },
+    "screen-dim": {"name": "Screen wall off", "space": "boardroom", "priority": 2, "in": 1, "out": 1, "set": {"screen-wall": {"intensity": 0}}}
+  },
+  "effects": {
+    "wall-wave": {
+      "name": "Wall wave",
+      "space": "lobby",
+      "generator": "colour_wave",
+      "targets": ["brand-wall"],
+      "exclusive": "wall-fx",
+      "period": 14,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 215, "sat": 90}, {"hue": 175, "sat": 85}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "wall-rainbow": {
+      "name": "Wall rainbow",
+      "space": "lobby",
+      "generator": "colour_wave",
+      "targets": ["brand-wall"],
+      "period": 10,
+      "spread": 100,
+      "exclusive": "wall-fx",
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 0, "sat": 100}, {"hue": 360, "sat": 100}],
+        "blend": "wheel",
+        "shape": "linear",
+        "direction": "forward"
+      }
+    },
+    "wall-chase": {
+      "name": "Brand chase",
+      "space": "lobby",
+      "generator": "chase",
+      "targets": ["brand-wall"],
+      "bpm": 60,
+      "spread": 100,
+      "exclusive": "wall-fx",
+      "in": 1,
+      "out": 1,
+      "settings": {
+        "steps": [{"intensity": 100, "hue": 215, "sat": 90}, {"intensity": 100, "hue": 175, "sat": 85}],
+        "fade": 40,
+        "direction": "forward"
+      }
+    },
+    "wall-punch": {
+      "name": "Arrival punch",
+      "space": "lobby",
+      "generator": "colour_punch",
+      "targets": ["brand-wall"],
+      "priority": 10,
+      "settings": {
+        "colours": [{"hue": 175, "sat": 85}, {"hue": 215, "sat": 90}],
+        "hits": 3,
+        "attack": 0.05,
+        "hold": 0.3,
+        "decay": 0.8,
+        "gap": 0.15
+      }
+    },
+    "wall-sparkle": {
+      "name": "Wall sparkle",
+      "space": "lobby",
+      "generator": "random",
+      "targets": ["brand-wall"],
+      "rate": 4,
+      "seed": 9,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "low": 30, "high": 100, "smooth": 60}
+    },
+    "down-breathe": {
+      "name": "Downlight breathe",
+      "space": "lobby",
+      "generator": "pulse",
+      "targets": ["lobby-down"],
+      "period": 8,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {"param": "intensity", "shape": "sine", "size": 15}
+    },
+    "desk-candle": {
+      "name": "Desk lamp warmth",
+      "space": "lobby",
+      "generator": "fire",
+      "targets": ["reception"],
+      "period": 1.5,
+      "in": 1,
+      "out": 1,
+      "settings": {"amount": 30, "shift": 0}
+    },
+    "screen-wave": {
+      "name": "Screen wave",
+      "space": "boardroom",
+      "generator": "colour_wave",
+      "targets": ["screen-wall"],
+      "period": 12,
+      "spread": 100,
+      "in": 2,
+      "out": 2,
+      "settings": {
+        "colours": [{"hue": 215, "sat": 85}, {"hue": 265, "sat": 70}],
+        "blend": "straight",
+        "shape": "smooth",
+        "direction": "forward"
+      }
+    },
+    "table-pulse": {
+      "name": "Table pulse",
+      "space": "boardroom",
+      "generator": "pulse",
+      "targets": ["table"],
+      "period": 4,
+      "spread": 0,
+      "in": 1,
+      "out": 1,
+      "settings": {"param": "intensity", "shape": "sine", "size": 20}
+    },
+    "room-ripple": {
+      "name": "Ceiling ripple",
+      "space": "boardroom",
+      "generator": "chase",
+      "targets": ["room-down"],
+      "bpm": 60,
+      "spread": 100,
+      "in": 1,
+      "out": 2,
+      "settings": {"steps": [{"intensity": 100}, {"intensity": 55}], "fade": 60, "direction": "forward"}
+    }
+  },
+  "triggers": {
+    "gpi": {
+      "1": {"op": "fire", "space": "lobby", "look": "lobby-open"},
+      "2": {"op": "fire", "space": "lobby", "look": "lobby-evening"},
+      "3": {"op": "fire", "space": "lobby", "look": "lobby-closed"},
+      "4": {"op": "fire", "space": "boardroom", "look": "room-meeting"},
+      "5": {"op": "fire", "space": "boardroom", "look": "room-video"},
+      "6": {"op": "fire", "space": "boardroom", "look": "room-present"},
+      "7": {"op": "fire", "space": "boardroom", "look": "room-off"}
+    },
+    "closures": {"1": {"op": "overlay", "space": "lobby", "overlay": "welcome", "on": true}}
+  },
+  "kiosks": {
+    "reception": {
+      "name": "Reception",
+      "space": "lobby",
+      "items": [
+        {"look": "lobby-open"},
+        {"look": "lobby-event"},
+        {"look": "lobby-evening"},
+        {"look": "lobby-closed"},
+        {"overlay": "wall-teal"},
+        {"overlay": "welcome"},
+        {"fx": "wall-rainbow"},
+        {"fx": "wall-chase"},
+        {"fx": "wall-punch"}
+      ]
+    },
+    "boardroom": {
+      "name": "Boardroom",
+      "space": "boardroom",
+      "items": [{"look": "room-meeting"}, {"look": "room-video"}, {"look": "room-present"}, {"look": "room-off"}, {"fx": "screen-wave"}, {"fx": "table-pulse"}]
+    }
+  }
+}
